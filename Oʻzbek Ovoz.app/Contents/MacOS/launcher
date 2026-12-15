@@ -1,0 +1,38 @@
+#!/bin/bash
+# Oʻzbek Ovoz: Terminal'siz ishga tushirish. Ilova ozbek-ovoz papkasi ichida turishi kerak.
+cd "$(dirname "$0")/../../.." || exit 1
+PORT=8000; URL="http://localhost:$PORT"; LOG="$PWD/ozbek-ovoz.log"
+export PATH="$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+dialog() { osascript -e "display dialog \"$1\" with title \"Oʻzbek Ovoz\" buttons {$2} default button 1" -e 'button returned of result' 2>/dev/null; }
+notify() { osascript -e "display notification \"$1\" with title \"Oʻzbek Ovoz\"" 2>/dev/null; }
+responding() { c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$URL/api/status"); [ "$c" = 200 ] || [ "$c" = 401 ]; }
+
+if [ ! -f start-mac.command ]; then
+  dialog "Ilovani ozbek-ovoz papkasidan tashqariga olib chiqmang. Uni papka ichidan oching." '"OK"'; exit 1
+fi
+
+if responding; then
+  ans=$(dialog "Sayt ishlayapti." '"Saytni ochish", "Toʻxtatish"')
+  if [ "$ans" = "Toʻxtatish" ]; then
+    pids=$(lsof -nP -tiTCP:$PORT -sTCP:LISTEN); [ -n "$pids" ] && kill $pids
+    notify "Sayt toʻxtatildi"
+  else
+    open "$URL"
+  fi
+  exit 0
+fi
+
+[ -d .venv ] || notify "Birinchi ishga tushirish: 2–5 daqiqa kuting, sayt oʻzi ochiladi."
+nohup bash start-mac.command > "$LOG" 2>&1 &
+SP=$!
+for _ in $(seq 1 600); do
+  responding && exit 0          # brauzerni start-mac.command oʻzi ochadi
+  if ! kill -0 $SP 2>/dev/null; then
+    err=$(sed 's/\x1b\[[0-9;]*m//g' "$LOG" | grep -v '^\s*$' | tail -4 | tr '"\\' "'/" | tr '\n' ' ')
+    dialog "Sayt ishga tushmadi. Internet ulanishini tekshirib, qayta oching. Xato: $err" '"OK"'
+    exit 1
+  fi
+  sleep 1
+done
+dialog "Sayt juda uzoq ishga tushyapti. Internetni tekshirib, qayta oching. Batafsil: ozbek-ovoz.log" '"OK"'

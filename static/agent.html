@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agentni sinash</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=Unbounded:wght@500;700&display=swap">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><img class="brand-mark" src="/static/favicon.svg" alt=""><span>Oʻzbek Ovoz</span></a>
+  <nav class="nav" aria-label="Boʻlimlar">
+    <a href="/" data-page="studio">Studiya</a>
+    <a href="/agent" data-page="agent">Agent</a>
+    <a href="/calls" data-page="calls">Qoʻngʻiroqlar</a>
+  </nav>
+  <div class="engines" id="engine-dots" aria-label="Dvigatellar holati"></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <h1>Agentni sinash</h1>
+    <p>Agent bilan telefondagidek yoki saytdagidek gaplashib koʻring. Mijoz oʻrnida yozing yoki mikrofonga gapiring: agent ssenariy boʻyicha javob beradi, yozib qoʻyadi va natijani saqlaydi.</p>
+  </div>
+  <div class="callout" id="key-callout" hidden style="margin-bottom:20px"></div>
+
+  <div class="split wide-left">
+    <aside class="panel" aria-label="Suhbat sozlamalari">
+      <h2>Suhbat sozlamalari</h2>
+      <div class="field">
+        <label for="scenario">Ssenariy</label>
+        <select id="scenario"></select>
+        <p class="scenario-note" id="scenario-note"></p>
+      </div>
+      <div class="field">
+        <span id="channel-label">Qayerda gaplashadi</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="channel-label">
+          <label><input type="radio" name="channel" value="phone" checked><span>Telefon qoʻngʻirogʻi</span></label>
+          <label><input type="radio" name="channel" value="web"><span>Sayt chati</span></label>
+        </div>
+      </div>
+      <div class="field"><label for="name">Mijoz ismi</label><input type="text" id="name" maxlength="80" placeholder="Masalan: Dilshod Karimov"></div>
+      <div class="field"><label for="phone">Mijoz telefoni</label><input type="tel" id="phone" maxlength="20" placeholder="+998 90 123 45 67"></div>
+      <div class="field">
+        <label for="vars">Mijoz maʼlumotlari</label>
+        <textarea id="vars" rows="4" spellcheck="false"></textarea>
+        <span class="hint">Har qatorda «kalit: qiymat». Kampaniyada bular jadval ustunlaridan olinadi.</span>
+      </div>
+      <div class="field">
+        <label for="instructions">Qoʻshimcha koʻrsatma</label>
+        <textarea id="instructions" rows="3"></textarea>
+        <span class="hint">Kompaniya qoidalari, taklif matni yoki oʻz ssenariyingiz uchun suhbat rejasi.</span>
+      </div>
+      <label class="check"><input type="checkbox" id="speak" checked><span>Javoblarni ovozda eshitish</span></label>
+      <div class="field" id="voice-fields">
+        <label for="engine">Agent ovozi</label>
+        <select id="engine"></select>
+        <select id="voice" aria-label="Ovoz"></select>
+      </div>
+      <p class="tiny muted" id="model-note"></p>
+    </aside>
+
+    <section class="panel chat-panel" aria-label="Suhbat">
+      <div class="chat-head">
+        <div class="grow">
+          <h2 id="agent-title">Agent</h2>
+          <span class="tiny muted" id="chat-sub"></span>
+        </div>
+        <span class="badge" id="chat-state">Kutmoqda</span>
+        <button class="btn secondary small" type="button" id="reset">Yangi suhbat</button>
+      </div>
+      <div class="chat-log" id="log" aria-live="polite"></div>
+      <form class="chat-input" id="chat-form">
+        <button type="button" class="icon-btn" id="mic" aria-label="Mikrofonga gapirish">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+        </button>
+        <label class="sr-only" for="msg">Xabar</label>
+        <textarea id="msg" rows="1" maxlength="2000" placeholder="Mijoz nomidan yozing"></textarea>
+        <button class="btn" type="submit" id="send">Yuborish</button>
+      </form>
+    </section>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+<script src="/static/agent.js"></script>
+</body>
+</html>

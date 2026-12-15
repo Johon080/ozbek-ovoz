@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ovoz studiyasi</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=Unbounded:wght@500;700&display=swap">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><img class="brand-mark" src="/static/favicon.svg" alt=""><span>Oʻzbek Ovoz</span></a>
+  <nav class="nav" aria-label="Boʻlimlar">
+    <a href="/" data-page="studio">Studiya</a>
+    <a href="/agent" data-page="agent">Agent</a>
+    <a href="/calls" data-page="calls">Qoʻngʻiroqlar</a>
+  </nav>
+  <div class="engines" id="engine-dots" aria-label="Dvigatellar holati"></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <h1>Ovoz studiyasi</h1>
+    <p>Matnni yozing, kerakli joyga emotsiya qoʻying va ovozlashtiring. Tayyor MP3 va SRT subtitrni videoga toʻgʻridan-toʻgʻri qoʻyish mumkin.</p>
+  </div>
+
+  <div class="split">
+    <section class="stack" aria-label="Matn">
+      <div class="panel editor">
+        <div class="toolbar">
+          <div class="chips" id="emotion-chips" role="group" aria-label="Emotsiyalar"></div>
+          <div class="chips" id="event-chips" role="group" aria-label="Tovushlar va pauza"></div>
+          <p class="tiny muted">Teg shu qator oxirigacha amal qiladi. Matnni belgilab tegni bossangiz, faqat oʻsha qism shu ohangda oʻqiladi.</p>
+        </div>
+        <label class="sr-only" for="text">Matn</label>
+        <textarea id="text" spellcheck="false" placeholder="Masalan: [xursand] Assalomu alaykum! [pichirlab] Sizga bir sir aytaman..."></textarea>
+        <div class="editor-foot">
+          <span id="char-count">0 belgi</span>
+          <label class="sr-only" for="examples">Namuna</label>
+          <select id="examples">
+            <option value="">Namuna qoʻyish</option>
+            <option value="reklama">Reklama</option>
+            <option value="dialog">Dialog (ikki ovoz)</option>
+            <option value="hikoya">Hikoya</option>
+            <option value="video">Video uchun ovoz</option>
+          </select>
+        </div>
+      </div>
+
+      <section class="player" id="player" hidden aria-label="Tayyor ovoz">
+        <div class="player-head">
+          <button class="play-btn" id="play" type="button" aria-label="Ijro etish">
+            <svg id="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>
+            <svg id="icon-pause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>
+          </button>
+          <div>
+            <h2>Tayyor ovoz</h2>
+            <span class="time" id="time">0:00 / 0:00</span>
+          </div>
+          <div class="downloads">
+            <a class="btn secondary small" id="dl-mp3" href="#" download="ovoz.mp3">MP3 yuklab olish</a>
+            <a class="btn secondary small" id="dl-srt" href="#" download="ovoz.srt">SRT subtitr</a>
+          </div>
+        </div>
+        <div class="wave-wrap">
+          <canvas class="wave" id="wave" tabindex="0" role="slider" aria-label="Ijro joyi"
+                  aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas>
+        </div>
+        <p class="caption" id="caption"></p>
+        <details class="read-text">
+          <summary>Qanday oʻqildi</summary>
+          <p id="read-text"></p>
+        </details>
+        <audio id="audio" preload="auto"></audio>
+      </section>
+    </section>
+
+    <aside class="panel" aria-label="Sozlamalar">
+      <h2>Sozlamalar</h2>
+      <div class="field">
+        <label for="engine">Dvigatel</label>
+        <select id="engine"></select>
+        <span class="hint" id="engine-note"></span>
+      </div>
+      <div class="field">
+        <label for="voice">Ovoz</label>
+        <select id="voice"></select>
+      </div>
+      <div class="field">
+        <div class="range-row"><label for="speed">Tezlik</label><output id="speed-out" for="speed">1.00×</output></div>
+        <input type="range" id="speed" min="0.5" max="2" step="0.05" value="1">
+      </div>
+      <label class="check"><input type="checkbox" id="dialog"><span>Dialog: «Ism: gap» qatorlari turli ovozda oʻqiladi</span></label>
+      <div class="speakers" id="speakers" hidden></div>
+      <label class="check"><input type="checkbox" id="read-numbers" checked><span>Raqam, sana va summalarni soʻz bilan oʻqish</span></label>
+
+      <div class="field">
+        <label for="music-file">Fon musiqasi</label>
+        <input type="file" id="music-file" accept="audio/*">
+        <div class="music-picked" id="music-picked" hidden>
+          <span id="music-name"></span>
+          <button class="btn secondary small" type="button" id="music-remove">Olib tashlash</button>
+        </div>
+        <span class="hint">Faqat oʻzingizga tegishli yoki litsenziyali musiqani qoʻying.</span>
+      </div>
+      <div class="field" id="music-volume-field" hidden>
+        <div class="range-row"><label for="music-volume">Musiqa balandligi</label><output id="music-volume-out" for="music-volume">25%</output></div>
+        <input type="range" id="music-volume" min="0" max="1" step="0.05" value="0.25">
+      </div>
+
+      <button class="btn block" type="button" id="render" data-busy="Tayyorlanmoqda…">Ovozlashtirish</button>
+    </aside>
+  </div>
+
+  <details class="panel" id="voices-panel">
+    <summary><h2>Oʻz ovozingizni qoʻshish</h2></summary>
+    <div class="two-col">
+      <form id="clone-form">
+        <h3>Ovozni klonlash</h3>
+        <p class="small muted" style="margin:6px 0 14px">ElevenLabs orqali. 1–3 daqiqalik toza yozuv yetarli: shovqinsiz, bitta odam gapirgan.</p>
+        <div class="callout" id="clone-blocked" hidden></div>
+        <div class="field"><label for="clone-name">Ovoz nomi</label><input type="text" id="clone-name" required maxlength="60" placeholder="Masalan: Mening ovozim"></div>
+        <div class="field"><label for="clone-files">Audio namunalar</label><input type="file" id="clone-files" accept="audio/*" multiple required></div>
+        <div class="field"><label for="clone-by">Ovoz egasi (rozilik bergan odam)</label><input type="text" id="clone-by" required maxlength="120" placeholder="Ism va familiya"></div>
+        <label class="check"><input type="checkbox" id="clone-consent" required><span>Ovoz egasi uni klonlash va ishlatishga ruxsat bergan. Boshqa odamning ovozini ruxsatsiz klonlamayman.</span></label>
+        <button class="btn" type="submit" data-busy="Klonlanmoqda…">Klonlash</button>
+      </form>
+      <form id="custom-form">
+        <h3>Akkauntingizdagi ovoz</h3>
+        <p class="small muted" style="margin:6px 0 14px">Aisha (VoiceLab) yoki ElevenLabs kabinetingizda yaratilgan ovozning voice_id raqamini qoʻshing.</p>
+        <div class="field"><label for="custom-engine">Xizmat</label>
+          <select id="custom-engine"><option value="aisha">Aisha / VoiceLab</option><option value="elevenlabs">ElevenLabs</option></select></div>
+        <div class="field"><label for="custom-id">voice_id</label><input type="text" id="custom-id" required maxlength="80"></div>
+        <div class="field"><label for="custom-name">Nomi</label><input type="text" id="custom-name" required maxlength="60"></div>
+        <div class="field"><label for="custom-by">Ovoz egasi</label><input type="text" id="custom-by" required maxlength="120"></div>
+        <label class="check"><input type="checkbox" id="custom-consent" required><span>Bu ovozdan foydalanishga ruxsatim bor.</span></label>
+        <button class="btn" type="submit" data-busy="Qoʻshilmoqda…">Roʻyxatga qoʻshish</button>
+      </form>
+    </div>
+    <div class="table-wrap" style="margin-top:20px">
+      <table>
+        <thead><tr><th>Nomi</th><th>Xizmat</th><th>voice_id</th><th>Rozilik bergan</th><th>Qoʻshilgan</th></tr></thead>
+        <tbody id="clones"><tr><td colspan="5" class="empty">Hali oʻz ovozingiz yoʻq.</td></tr></tbody>
+      </table>
+    </div>
+  </details>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+<script src="/static/studio.js"></script>
+</body>
+</html>

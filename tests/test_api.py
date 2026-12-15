@@ -1,0 +1,387 @@
+"""HTTP API: himoya, studiya, agent chati, kampaniya importi/eksporti, Twilio vebxuklari va oqimi."""
+import base64
+import hashlib
+import hmac
+import io
+import json
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+import app.main as main
+from app.audio import encode_wav, ulaw_encode
+from app.config import settings
+from app.tts import ENGINES
+from app.tts.base import AudioChunk, TTSEngine, Voice
+from conftest import FakeBrain, FakeSTT, tone
+
+
+@pytest.fixture
+def client():
+    with TestClient(main.app) as c:
+        yield c
+
+
+@pytest.fixture
+def auth(monkeypatch):
+    monkeypatch.setattr(settings, "ADMIN_PASSWORD", "maxfiy-parol")
+    token = base64.b64encode(b"admin:maxfiy-parol").decode()
+    return {"Authorization": f"Basic {token}"}
+
+
+# ---------------------------------------------------------------- himoya
+def test_open_mode_blocks_dangerous_actions(client):
+    assert client.get("/api/status").status_code == 200
+    assert client.post("/api/calls/test", json={"phone": "901234567"}).status_code == 403
+    r = client.post("/api/voices/clone", data={"name": "x", "consent_by": "men", "consent": "true"},
+                    files={"files": ("a.mp3", b"123")})
+    assert r.status_code == 403
+
+
+def test_password_and_api_key(client, auth, monkeypatch):
+    r = client.get("/api/status")
+    assert r.status_code == 401 and "Basic" in r.headers["www-authenticate"]
+    assert client.get("/", headers=auth).status_code == 200
+    bad = {"Authorization": "Basic " + base64.b64encode(b"admin:xato").decode()}
+    assert client.get("/api/status", headers=bad).status_code == 401
+    monkeypatch.setattr(settings, "API_KEY", "kalit-123")
+    assert client.get("/api/status", headers={"X-API-Key": "kalit-123"}).status_code == 200
+    assert client.get("/api/status", headers={"Authorization": "Bearer kalit-123"}).status_code == 200
+    assert client.get("/api/status", headers={"X-API-Key": "boshqa"}).status_code == 401
+
+
+def test_widget_disabled_by_default(client):
+    assert client.get("/widget").status_code == 404
+    assert client.post("/api/widget/chat", json={"message": "salom"}).status_code == 404
+
+
+# ---------------------------------------------------------------- studiya
+class BeepEngine(TTSEngine):
+    name = "beep"
+    label = "Beep"
+    emotion_support = "full"
+
+    async def voices(self):
+        return [Voice("v1", "Bir", "ayol"), Voice("v2", "Ikki", "erkak")]
+
+    async def synth_segment(self, seg, voice, opts):
+        return AudioChunk(encode_wav(tone(0.25, rate=24000), 24000), "wav")
+
+
+@pytest.fixture
+def beep(monkeypatch):
+    monkeypatch.setitem(ENGINES, "beep", BeepEngine())
+
+
+def test_tts_endpoints(client, beep):
+    r = client.post("/api/tts", json={"text": "[xursand] Salom 2026-yil!", "engine": "beep"})
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg" and len(r.content) > 1000
+    r = client.post("/api/tts/full", json={"text": "Salom!\nYana bir gap.", "engine": "beep", "style": "reklama",
+                                           "include_base64": False})
+    data = r.json()
+    assert r.status_code == 200 and "audio_base64" not in data and data["duration"] > 0.4
+    assert client.get(data["audio_url"]).status_code == 200
+    assert client.get(data["srt_url"]).text.startswith("1\n")
+    assert client.get("/api/renders/../../etc/passwd").status_code == 404
+    v1 = client.post("/api/tts/full", json={"text": "Salom", "engine": "beep", "rate": "+10%"}).json()
+    assert base64.b64decode(v1["audio_base64"])[:3] in (b"ID3", b"\xff\xfb", b"\xff\xf3")
+
+
+def test_music_upload_and_mix(client, beep):
+    r = client.post("/api/music", files={"file": ("fon.wav", encode_wav(tone(2, rate=24000, freq=220), 24000))})
+    mid = r.json()["music_id"]
+    r = client.post("/api/tts/full", json={"text": "Reklama matni", "engine": "beep", "music_id": mid,
+                                           "music_volume": 0.3, "include_base64": False})
+    assert r.status_code == 200
+    assert client.post("/api/tts/full", json={"text": "x", "engine": "beep", "music_id": "../x"}).status_code == 400
+
+
+def test_voices_include_registered_custom_voice(client):
+    r = client.post("/api/voices/custom", data={"engine": "aisha", "voice_id": "abc-123", "name": "Mening ovozim",
+                                               "consent_by": "Men o'zim", "consent": "true"})
+    assert r.status_code == 200
+    voices = client.get("/api/voices?engine=aisha").json()["voices"]
+    assert voices[0]["id"] == "abc-123" and voices[0]["cloned"]
+    no_consent = client.post("/api/voices/custom", data={"engine": "aisha", "voice_id": "zzz", "name": "x",
+                                                         "consent_by": "", "consent": "false"})
+    assert no_consent.status_code == 400
+
+
+# ---------------------------------------------------------------- agent chati
+def test_agent_chat_with_fake_brain(client, monkeypatch, beep):
+    brains = []
+
+    class Brain(FakeBrain):
+        def __init__(self, system, tools, ctx, **kw):
+            super().__init__([(["[mehribon] Assalomu alaykum!", "Qanday yordam bera olaman?"], None),
+                              (["Xayr!"], lambda c: setattr(c, "ended", True))])
+            self.system, self.ctx = system, ctx
+            brains.append(self)
+    monkeypatch.setattr(main, "AgentBrain", Brain)
+    r = client.post("/api/agent/chat", json={"message": "__start__", "scenario": "qarz", "channel": "phone",
+                                             "name": "Aziz", "vars": {"summa": "1 000 000"}, "speak": True,
+                                             "engine": "beep", "voice": "v1"}).json()
+    assert r["reply"] == "Assalomu alaykum! Qanday yordam bera olaman?" and r["audio_url"].startswith("/api/renders/")
+    assert brains[0].heard[0].startswith("[Qoʻngʻiroq ulandi")
+    assert "summa: 1 000 000" in brains[0].system and "outbound" in brains[0].system
+    r2 = client.post("/api/agent/chat", json={"message": "Rahmat", "session_id": r["session_id"]}).json()
+    assert r2["ended"] and r2["session_id"] == r["session_id"]
+    r3 = client.post("/api/agent/chat", json={"message": "Yana", "session_id": r["session_id"]}).json()
+    assert r3["reply"] == "" and r3["ended"]
+
+
+def test_widget_chat_rate_limit(client, monkeypatch):
+    monkeypatch.setattr(settings, "WIDGET_ENABLED", True)
+
+    class Brain(FakeBrain):
+        def __init__(self, system, tools, ctx, **kw):
+            super().__init__([])
+            self.ctx = ctx
+    monkeypatch.setattr(main, "AgentBrain", Brain)
+    monkeypatch.setattr(main, "widget_limiter", main.RateLimiter(3))
+    assert client.get("/widget").status_code == 200
+    codes = [client.post("/api/widget/chat", json={"message": "salom"}).status_code for _ in range(4)]
+    assert codes == [200, 200, 200, 429]
+
+
+def test_widget_limit_ignores_spoofed_forwarded_for(client, monkeypatch):
+    monkeypatch.setattr(settings, "WIDGET_ENABLED", True)
+
+    class Brain(FakeBrain):
+        def __init__(self, system, tools, ctx, **kw):
+            super().__init__([])
+            self.ctx = ctx
+    monkeypatch.setattr(main, "AgentBrain", Brain)
+    monkeypatch.setattr(main, "widget_limiter", main.RateLimiter(2))
+    codes = [client.post("/api/widget/chat", json={"message": "salom"},
+                         headers={"X-Forwarded-For": f"10.0.0.{i}"}).status_code for i in range(3)]
+    assert codes == [200, 200, 429]
+
+
+def test_widget_global_hourly_cap(client, monkeypatch):
+    monkeypatch.setattr(settings, "WIDGET_ENABLED", True)
+
+    class Brain(FakeBrain):
+        def __init__(self, system, tools, ctx, **kw):
+            super().__init__([])
+            self.ctx = ctx
+    monkeypatch.setattr(main, "AgentBrain", Brain)
+    monkeypatch.setattr(main, "widget_limiter", main.RateLimiter(100))
+    monkeypatch.setattr(main, "widget_global_limiter", main.RateLimiter(2, window=3600, message="band"))
+    codes = [client.post("/api/widget/chat", json={"message": "salom"}).status_code for _ in range(3)]
+    assert codes == [200, 200, 429]
+
+
+# ---------------------------------------------------------------- kampaniyalar
+def test_campaign_csv_import_and_export(client):
+    csv_text = ("telefon;ism;summa;muddat\n"
+                "+998 90 123 45 67;Aziz;1 200 000;2026-12-20\n"
+                "901234567;Takror;1;x\n"
+                "12345;Xato;1;x\n"
+                "93 111 22 33;Dilnoza;500 000;2026-12-25\n")
+    r = client.post("/api/campaigns", data={"name": "Dekabr qarzlari", "scenario": "qarz", "instructions": "Muloyim"},
+                    files={"file": ("ro'yxat.csv", csv_text.encode("cp1251"))})
+    data = r.json()
+    assert r.status_code == 200 and data["added"] == 2 and data["skipped_count"] == 2
+    cid = data["campaign_id"]
+    camp = client.get(f"/api/campaigns/{cid}").json()
+    phones = sorted(c["phone"] for c in camp["calls"])
+    assert phones == ["+998901234567", "+998931112233"]
+    assert {c["vars"]["summa"] for c in camp["calls"]} == {"1 200 000", "500 000"}
+    assert client.post(f"/api/campaigns/{cid}/start").status_code == 403   # parol yo'q
+    export = client.get(f"/api/campaigns/{cid}/export.csv")
+    assert export.status_code == 200 and export.text.startswith("﻿telefon,ism,summa,muddat,holat")
+
+
+def test_campaign_xlsx_import(client):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Telefon", "Ism", "Voqea", "Vaqt"])
+    ws.append([998901234567, "Aziz", "Stomatolog qabuli", "2026-12-20 14:30"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    r = client.post("/api/campaigns", data={"name": "Eslatma", "scenario": "eslatma"},
+                    files={"file": ("list.xlsx", buf.getvalue())})
+    assert r.json()["added"] == 1
+    calls = client.get(f"/api/campaigns/{r.json()['campaign_id']}").json()["calls"]
+    assert calls[0]["phone"] == "+998901234567" and calls[0]["vars"]["Voqea"] == "Stomatolog qabuli"
+
+
+def test_start_requires_telephony(client, auth):
+    r = client.post("/api/campaigns", headers=auth, data={"name": "X", "scenario": "zapis"},
+                    files={"file": ("a.csv", b"phone\n901234567\n")})
+    cid = r.json()["campaign_id"]
+    r = client.post(f"/api/campaigns/{cid}/start", headers=auth)
+    assert r.status_code == 400 and "Telefoniya" in r.json()["detail"]
+
+
+def test_optouts_api(client):
+    assert client.post("/api/optouts", json={"phone": "90 123 45 67"}).json()["phone"] == "+998901234567"
+    assert client.get("/api/optouts").json()["optouts"][0]["phone"] == "+998901234567"
+    client.delete("/api/optouts/+998901234567")
+    assert client.get("/api/optouts").json()["optouts"] == []
+
+
+# ---------------------------------------------------------------- Twilio
+def sign(url, params, token):
+    data = url + "".join(k + params[k] for k in sorted(params))
+    return base64.b64encode(hmac.new(token.encode(), data.encode(), hashlib.sha1).digest()).decode()
+
+
+@pytest.fixture
+def twilio_env(monkeypatch):
+    monkeypatch.setattr(settings, "PUBLIC_URL", "https://ovoz.example.uz")
+    monkeypatch.setattr(settings, "TWILIO_AUTH_TOKEN", "tw-secret")
+
+
+def test_twilio_voice_webhook(client, twilio_env):
+    call = main.db().create_call("zapis", "901234567", status="calling")
+    url = f"https://ovoz.example.uz/twilio/voice?call_id={call['id']}"
+    params = {"CallSid": "CA1", "AnsweredBy": "human"}
+    assert client.post(f"/twilio/voice?call_id={call['id']}", data=params).status_code == 403
+    r = client.post(f"/twilio/voice?call_id={call['id']}", data=params,
+                    headers={"X-Twilio-Signature": sign(url, params, "tw-secret")})
+    assert r.status_code == 200 and "<Stream" in r.text and call["token"] in r.text
+    assert main.db().call(call["id"])["status"] == "in_progress"
+
+
+def test_twilio_voicemail_is_retried(client, twilio_env):
+    call = main.db().create_call("zapis", "901234567", status="calling")
+    main.db().update_call(call["id"], attempts=1)
+    url = f"https://ovoz.example.uz/twilio/voice?call_id={call['id']}"
+    params = {"CallSid": "CA2", "AnsweredBy": "machine_end_beep"}
+    r = client.post(f"/twilio/voice?call_id={call['id']}", data=params,
+                    headers={"X-Twilio-Signature": sign(url, params, "tw-secret")})
+    assert "<Hangup/>" in r.text
+    row = main.db().call(call["id"])
+    assert row["status"] == "retry" and row["outcome"] == "voicemail"
+
+
+def test_twilio_status_no_answer(client, twilio_env):
+    call = main.db().create_call("zapis", "901234567", status="calling")
+    main.db().update_call(call["id"], attempts=1)
+    url = f"https://ovoz.example.uz/twilio/status?call_id={call['id']}"
+    params = {"CallSid": "CA3", "CallStatus": "busy"}
+    client.post(f"/twilio/status?call_id={call['id']}", data=params,
+                headers={"X-Twilio-Signature": sign(url, params, "tw-secret")})
+    row = main.db().call(call["id"])
+    assert row["status"] == "retry" and row["outcome"] == "busy"
+
+
+def test_twilio_media_stream_end_to_end(client, monkeypatch):
+    """Twilio WebSocket: start -> agent salomlashadi (audio qaytadi) -> mijoz gapiradi -> agent yakunlaydi."""
+    spoken = []
+
+    async def fake_speak(text, engine, voice, rate=8000, speed=1.0):
+        spoken.append(text)
+        return np.zeros(1600, np.int16)
+    from app.agent import session as session_mod
+    monkeypatch.setattr(session_mod, "speak_pcm", fake_speak)
+    monkeypatch.setattr(main, "get_stt", lambda: FakeSTT(["Ha, ertaga kelaman"]))
+    hung = []
+
+    async def fake_update(sid, **fields):
+        hung.append((sid, fields))
+        return True
+    monkeypatch.setattr(main.twilio, "update_call", fake_update)
+
+    original = main.CallSession
+
+    def session_factory(transport, database, call, stt, **kw):
+        def finish(ctx):
+            ctx.ended, ctx.outcome, ctx.summary = True, "confirmed", "Keladi"
+        brain = FakeBrain([(["Assalomu alaykum! Ertangi qabulni eslatmoqchiman."], None), (["Rahmat, xayr!"], finish)])
+        return original(transport, database, call, stt, brain=brain, **kw)
+    monkeypatch.setattr(main, "CallSession", session_factory)
+
+    call = main.db().create_call("eslatma", "901234567", "Aziz", status="calling")
+    with client.websocket_connect("/twilio/stream") as ws:
+        ws.send_text(json.dumps({"event": "connected"}))
+        ws.send_text(json.dumps({"event": "start", "streamSid": "MZ1",
+                                 "start": {"streamSid": "MZ1", "callSid": "CA9",
+                                           "customParameters": {"call_id": call["id"], "token": call["token"]}}}))
+        first = json.loads(ws.receive_text())
+        assert first["event"] == "media" and first["streamSid"] == "MZ1"
+        mark = json.loads(ws.receive_text())
+        assert mark["event"] == "mark"
+        ws.send_text(json.dumps({"event": "mark", "mark": {"name": mark["mark"]["name"]}}))
+        pcm = np.concatenate([np.zeros(1600, np.int16), tone(0.8), np.zeros(8000, np.int16)])
+        payload = ulaw_encode(pcm)
+        for i in range(0, len(payload), 160):
+            ws.send_text(json.dumps({"event": "media", "media": {"payload": base64.b64encode(payload[i:i + 160]).decode()}}))
+        events = []
+        for _ in range(20):
+            msg = json.loads(ws.receive_text())
+            events.append(msg["event"])
+            if msg["event"] == "mark":
+                ws.send_text(json.dumps({"event": "mark", "mark": {"name": msg["mark"]["name"]}}))
+                if len([e for e in events if e == "mark"]) >= 1:
+                    break
+        import time
+        for _ in range(50):
+            if hung:
+                break
+            time.sleep(0.05)
+        ws.send_text(json.dumps({"event": "stop"}))
+    assert spoken == ["Assalomu alaykum! Ertangi qabulni eslatmoqchiman.", "Rahmat, xayr!"]
+    assert hung and hung[0] == ("CA9", {"Status": "completed"})
+    row = main.db().call(call["id"])
+    assert row["status"] == "completed" and row["outcome"] == "confirmed"
+    assert [t["role"] for t in row["transcript"]] == ["event", "agent", "user", "agent"]
+
+
+def test_twilio_stream_rejects_bad_token(client):
+    call = main.db().create_call("eslatma", "901234567", status="calling")
+    with client.websocket_connect("/twilio/stream") as ws:
+        ws.send_text(json.dumps({"event": "start", "start": {"streamSid": "MZ", "callSid": "CA",
+                                                             "customParameters": {"call_id": call["id"], "token": "xato"}}}))
+        with pytest.raises(Exception):
+            ws.receive_text()
+
+
+# ---------------------------------------------------------------- Asterisk HTTP
+def test_asterisk_endpoints(client):
+    from app.telephony import asterisk
+    main.app.dependency_overrides[main.local_only] = lambda: None
+    try:
+        import uuid
+        cid = str(uuid.uuid4())
+        assert client.get(f"/asterisk/inbound?call_id={cid}&phone=901234567").text == "OK"
+        assert main.db().call(cid)["direction"] == "inbound"
+        asterisk.TRANSFERS[cid] = "+998901112233"
+        assert client.get(f"/asterisk/next?call_id={cid}").text == "+998901112233"
+        assert client.get(f"/asterisk/next?call_id={cid}").text == ""
+    finally:
+        main.app.dependency_overrides.clear()
+    assert client.get("/asterisk/next?call_id=x").status_code == 403
+
+
+def test_gemini_key_rotation(monkeypatch):
+    """Birinchi kalit limiti tugasa (429), keyingisiga o'tadi va o'shani eslab qoladi."""
+    import asyncio
+    from app.tts import gemini
+
+    used = []
+
+    class Resp:
+        def __init__(self, status): self.status = status
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def json(self, content_type=None): return {"ok": self.status}
+
+    class Sess:
+        def post(self, url, json=None, headers=None):
+            used.append(headers["x-goog-api-key"])
+            return Resp(429 if headers["x-goog-api-key"] == "k1" else 200)
+
+    async def fake_http(): return Sess()
+
+    monkeypatch.setattr(gemini, "http", fake_http)
+    monkeypatch.setattr(gemini.settings, "GEMINI_API_KEY", "k1, k2,k3")
+    monkeypatch.setattr(gemini, "_key_index", 0)
+    assert gemini.gemini_keys() == ["k1", "k2", "k3"]
+    assert asyncio.run(gemini.gemini_post("u", {}))[0] == 200
+    assert asyncio.run(gemini.gemini_post("u", {}))[0] == 200
+    assert used == ["k1", "k2", "k2"]
