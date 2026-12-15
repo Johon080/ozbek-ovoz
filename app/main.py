@@ -37,7 +37,7 @@ from .emotions import EMOTIONS, catalog, strip_tags
 from .stt import STTError, get_stt, stt_available
 from .telephony import asterisk, twilio
 from .telephony.scheduler import RETRY_OUTCOMES, Dialer, place_call, schedule_retry, telephony_configured
-from .tts import ENGINES, TTSError, close_http, get_engine, render_script
+from .tts import ALL_ENGINES, DEFAULT_ENGINE, ENGINES, TTSError, close_http, get_engine, render_script
 
 log = logging.getLogger("ozbek-ovoz")
 STATIC = BASE_DIR / "static"
@@ -288,7 +288,7 @@ V1_STYLES = {"tabiiy": None, "oddiy": None, "diktor": "jiddiy", "reklama": "rekl
 
 class TTSRequest(BaseModel):
     text: str = Field(..., description="O'zbekcha matn (lotin yoki kirill), emotsiya teglari bilan")
-    engine: str = Field("edge", description="edge | gemini | elevenlabs | aisha")
+    engine: str = Field(DEFAULT_ENGINE, description="edge | gemini | elevenlabs | aisha")
     voice: str | None = Field(None, description="Ovoz id (bo'sh bo'lsa dvigatelning standart ovozi)")
     style: str | None = Field(None, description="Butun matn uchun emotsiya: xursand, reklama, pichirlab ...")
     speed: float = Field(1.0, ge=0.5, le=2.0)
@@ -346,7 +346,7 @@ async def _render(req: TTSRequest):
 
 
 @app.get("/api/voices", dependencies=[Depends(admin)])
-async def api_voices(engine: str = "edge"):
+async def api_voices(engine: str = DEFAULT_ENGINE):
     eng = get_engine(engine)
     voices = [v.as_dict() for v in await eng.voices()]
     known = {v["id"] for v in voices}
@@ -418,7 +418,7 @@ async def api_clone(name: str = Form(...), consent_by: str = Form(""), consent: 
     """ElevenLabs Instant Voice Cloning - faqat ovoz egasining roziligi bilan."""
     if not consent or not consent_by.strip():
         raise HTTPException(400, "Ovoz egasining roziligi kerak: belgini qo'ying va kim rozi bo'lganini yozing.")
-    engine = ENGINES["elevenlabs"]
+    engine = ALL_ENGINES["elevenlabs"]
     if not engine.available():
         raise HTTPException(400, "Klonlash uchun ELEVENLABS_API_KEY kerak")
     blobs, total = [], 0

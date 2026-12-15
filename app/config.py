@@ -72,6 +72,7 @@ class Settings:
         self.AISHA_MODEL = e("AISHA_MODEL", "Gulnoza")
 
         # --- Qo'ng'iroq uchun standart ovoz/eshitish ---
+        self.ENABLED_ENGINES = e("ENABLED_ENGINES", "")   # masalan: gemini
         self.CALL_TTS_ENGINE = e("CALL_TTS_ENGINE", "edge")
         self.CALL_TTS_VOICE = e("CALL_TTS_VOICE", "madina")
         self.CALL_STT_ENGINE = e("CALL_STT_ENGINE", "auto")   # auto | elevenlabs | gemini

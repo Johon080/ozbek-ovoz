@@ -516,7 +516,7 @@ async function init() {
   buildChips();
 
   const savedEngine = store("engine");
-  const engine = STATUS.engines.some((e) => e.name === savedEngine && e.available) ? savedEngine : "edge";
+  const engine = STATUS.engines.some((e) => e.name === savedEngine && e.available) ? savedEngine : (STATUS.engines.find((e) => e.available) || STATUS.engines[0]).name;
   engineOptions($("#engine"), { selected: engine });
   $("#engine").addEventListener("change", onEngineChange);
   $("#voice").addEventListener("change", () => store("voice." + $("#engine").value, $("#voice").value));

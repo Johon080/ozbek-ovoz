@@ -12,19 +12,24 @@ from ..audio import FX_FILTERS, decode_to_pcm, encode_mp3, mix_music, silence, t
 from ..emotions import Segment, parse_script, strip_tags
 from ..normalize import cyr_to_lat, normalize
 from .aisha import AishaEngine
+from ..config import settings
 from .base import AudioChunk, SynthOptions, TTSEngine, TTSError, Voice, close_http
 from .edge import EdgeEngine
 from .elevenlabs import ElevenLabsEngine
 from .gemini import GeminiEngine
 
-ENGINES: dict[str, TTSEngine] = {
-    "edge": EdgeEngine(),
+ALL_ENGINES: dict[str, TTSEngine] = {
     "gemini": GeminiEngine(),
+    "edge": EdgeEngine(),
     "elevenlabs": ElevenLabsEngine(),
     "aisha": AishaEngine(),
 }
+# ENABLED_ENGINES=gemini bo'lsa, saytda faqat Google ovozlari ko'rinadi
+_enabled = [n.strip() for n in settings.ENABLED_ENGINES.split(",") if n.strip() in ALL_ENGINES]
+ENGINES: dict[str, TTSEngine] = {n: ALL_ENGINES[n] for n in _enabled} or dict(ALL_ENGINES)
+DEFAULT_ENGINE = next(iter(ENGINES)) if "edge" not in ENGINES else "edge"
 
-__all__ = ["ENGINES", "get_engine", "render_script", "speak_pcm", "TTSError", "Voice", "AudioChunk",
+__all__ = ["ENGINES", "ALL_ENGINES", "DEFAULT_ENGINE", "get_engine", "render_script", "speak_pcm", "TTSError", "Voice", "AudioChunk",
            "SynthOptions", "close_http", "make_srt"]
 
 
