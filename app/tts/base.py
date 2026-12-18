@@ -16,6 +16,8 @@ class AudioChunk:
     data: bytes
     fmt: str = "mp3"            # mp3 | wav | pcm_s16le_24000 ...
     fx: str | None = None       # whisper/shout effekti (faqat taqlid qiluvchi dvigatellar)
+    pitch: float = 0.0          # ton siljishi, yarim tonlarda (personajlar: bola +, yo'g'on -)
+    tremor: bool = False        # keksa ovoz uchun yengil titroq
 
 
 @dataclass
@@ -25,9 +27,12 @@ class Voice:
     gender: str = ""
     note: str = ""
     cloned: bool = False
+    tone: str = ""              # yo'g'on | o'rta | ingichka (o'lchangan)
+    group: str = ""             # ro'yxatdagi guruh: Ayol ovozlari, Erkak ovozlari, Personajlar
 
     def as_dict(self) -> dict:
-        return {"id": self.id, "name": self.name, "gender": self.gender, "note": self.note, "cloned": self.cloned}
+        return {"id": self.id, "name": self.name, "gender": self.gender, "note": self.note, "cloned": self.cloned,
+                "tone": self.tone, "group": self.group}
 
 
 @dataclass

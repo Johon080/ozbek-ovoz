@@ -88,10 +88,16 @@
       <div class="field">
         <label for="voice">Ovoz</label>
         <select id="voice"></select>
+        <span class="hint">Bola, bobo, buvi va reklama diktori — roʻyxat oxiridagi «Personajlar» boʻlimida.</span>
       </div>
       <div class="field">
         <div class="range-row"><label for="speed">Tezlik</label><output id="speed-out" for="speed">1.00×</output></div>
         <input type="range" id="speed" min="0.5" max="2" step="0.05" value="1">
+      </div>
+      <div class="field">
+        <div class="range-row"><label for="pitch">Ovoz toni</label><output id="pitch-out" for="pitch">asl</output></div>
+        <input type="range" id="pitch" min="-4" max="4" step="0.5" value="0">
+        <span class="hint">Chapga — yoʻgʻonroq, oʻngga — ingichkaroq. Oʻrtada ovoz oʻz holicha.</span>
       </div>
       <label class="check"><input type="checkbox" id="dialog"><span>Dialog: «Ism: gap» qatorlari turli ovozda oʻqiladi</span></label>
       <div class="speakers" id="speakers" hidden></div>

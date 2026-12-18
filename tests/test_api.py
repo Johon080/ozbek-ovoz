@@ -385,3 +385,82 @@ def test_gemini_key_rotation(monkeypatch):
     assert asyncio.run(gemini.gemini_post("u", {}))[0] == 200
     assert asyncio.run(gemini.gemini_post("u", {}))[0] == 200
     assert used == ["k1", "k2", "k2"]
+
+
+def _pcm_chunk(seconds: float):
+    from app.tts.base import AudioChunk
+    return AudioChunk(b"\0\0" * int(24000 * seconds), "pcm_s16le_24000")
+
+
+def test_gemini_retries_looped_or_cut_audio(monkeypatch):
+    """Audio matnga nisbatan juda uzun (takror) yoki juda qisqa (uzilgan) bo'lsa, qayta so'raladi."""
+    import asyncio
+    from app.tts import gemini
+
+    eng = gemini.GeminiEngine()
+    text = "a" * 300                       # odatda ~20 soniya
+
+    def run(durations, slow=False):
+        calls = iter(durations)
+
+        async def fake(self, text, voice, style):
+            return _pcm_chunk(next(calls))
+
+        monkeypatch.setattr(gemini.GeminiEngine, "_request", fake)
+        return gemini._seconds(asyncio.run(eng._request_checked(text, "Kore", "s", slow)))
+
+    assert run([21]) == 21                 # yaxshi: bitta so'rov
+    assert run([48, 20]) == 20             # takrorlangan -> qayta so'rov
+    assert run([4, 22]) == 22              # uzilgan -> qayta so'rov
+    assert run([48], slow=True) == 48      # sekin uslubda uzunroq audio normal
+    assert run([90, 60, 50]) == 50         # hammasi shubhali: eng yaqini olinadi
+
+
+def test_gemini_characters_and_pitch(monkeypatch):
+    """Personaj (bola, bobo) asosiy Google ovoziga, uslubga va ton siljishiga aylanadi."""
+    import asyncio
+    from app.emotions import Segment
+    from app.tts import gemini
+    from app.tts.base import SynthOptions
+
+    seen = []
+
+    async def fake(self, text, voice, style):
+        seen.append((voice, style))
+        return _pcm_chunk(1)
+
+    monkeypatch.setattr(gemini.GeminiEngine, "_request", fake)
+    eng = gemini.GeminiEngine()
+    out = asyncio.run(eng.synth_line([Segment("text", "Salom bolalar", None)], "@bobo", SynthOptions()))
+    assert seen[0][0] == "Algenib" and "grandfather" in seen[0][1]
+    assert out[0].pitch < 0 and out[0].tremor
+    out = asyncio.run(eng.synth_line([Segment("text", "Salom", None)], "Kore", SynthOptions()))
+    assert seen[1][0] == "Kore" and out[0].pitch == 0 and not out[0].tremor
+
+    voices = asyncio.run(eng.voices())
+    assert len([v for v in voices if not v.id.startswith("@")]) == 30
+    assert {v.group for v in voices} == {"Ayol ovozlari", "Erkak ovozlari", "Personajlar"}
+    assert all(v.tone for v in voices if not v.id.startswith("@"))
+    for cid, c in gemini.CHARACTERS.items():
+        assert any(c[2] == v[0] for v in gemini.VOICES), cid
+
+
+def test_voice_fx_keeps_duration():
+    """Ton o'zgarganda davomiylik saqlanadi, balandlik esa o'zgaradi."""
+    import asyncio
+    import numpy as np
+    from app.audio import voice_fx
+
+    rate = 24000
+    t = np.arange(rate * 2) / rate
+    pcm = (np.sin(2 * np.pi * 200 * t) * 12000).astype(np.int16)
+
+    def peak_hz(x):
+        spec = np.abs(np.fft.rfft(x.astype(np.float64)))
+        return np.argmax(spec) * rate / len(x)
+
+    up = asyncio.run(voice_fx(pcm, rate, 4))
+    down = asyncio.run(voice_fx(pcm, rate, -3))
+    assert abs(len(up) - len(pcm)) < rate * 0.1 and abs(len(down) - len(pcm)) < rate * 0.1
+    assert 240 < peak_hz(up) < 265 and 160 < peak_hz(down) < 176
+    assert asyncio.run(voice_fx(pcm, rate, 0)) is pcm

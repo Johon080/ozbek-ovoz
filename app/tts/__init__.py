@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..audio import FX_FILTERS, decode_to_pcm, encode_mp3, mix_music, silence, trim_silence
+from ..audio import FX_FILTERS, decode_to_pcm, encode_mp3, mix_music, silence, trim_silence, voice_fx
 from ..emotions import Segment, parse_script, strip_tags
 from ..normalize import cyr_to_lat, normalize
 from .aisha import AishaEngine
@@ -84,12 +84,12 @@ def make_srt(items: list[tuple[float, float, str]], max_chars: int = 84) -> str:
     return "\n".join(f"{i}\n{_fmt_ts(a)} --> {_fmt_ts(b)}\n{txt}\n" for i, (a, b, txt) in enumerate(entries, 1))
 
 
-async def _decode_chunks(chunks: list[AudioChunk], rate: int, fx_allowed: bool) -> np.ndarray:
+async def _decode_chunks(chunks: list[AudioChunk], rate: int, fx_allowed: bool, pitch: float = 0.0) -> np.ndarray:
     parts = []
     for c in chunks:
         filt = FX_FILTERS.get(c.fx) if (fx_allowed and c.fx) else None
-        pcm = await decode_to_pcm(c.data, rate, c.fmt, filt)
-        parts.append(trim_silence(pcm, rate))
+        pcm = trim_silence(await decode_to_pcm(c.data, rate, c.fmt, filt), rate)
+        parts.append(await voice_fx(pcm, rate, c.pitch + pitch, c.tremor))
     if not parts:
         return np.zeros(0, np.int16)
     gap = silence(60, rate)
@@ -139,7 +139,7 @@ async def _assign_voices(engine: TTSEngine, speakers: list[str], default_voice: 
 async def render_script(text: str, engine_name: str, voice: str | None = None, *, dialog: bool = False,
                         speaker_voices: dict[str, str] | None = None, speed: float = 1.0,
                         read_numbers: bool = True, music: bytes | None = None, music_volume: float = 0.25,
-                        rate: int = 44100, max_chars: int = 20000) -> RenderResult:
+                        rate: int = 44100, max_chars: int = 20000, pitch: float = 0.0) -> RenderResult:
     engine = get_engine(engine_name)
     if not engine.available():
         raise TTSError(f"{engine.label} uchun {engine.needs_key} sozlanmagan")
@@ -164,7 +164,7 @@ async def render_script(text: str, engine_name: str, voice: str | None = None, *
         v = voice_map.get(segs[0].speaker, default_voice) if segs[0].speaker else default_voice
         async with sem:
             chunks = await engine.synth_line(segs, v, opts)
-        return await _decode_chunks(chunks, rate, fx_allowed)
+        return await _decode_chunks(chunks, rate, fx_allowed, pitch)
 
     tasks = [asyncio.create_task(run_line(item)) if kind == "line" else None for kind, item in plan]
     try:

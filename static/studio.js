@@ -105,9 +105,7 @@ function renderSpeakers() {
     box.innerHTML = `<p class="tiny muted">Qatorlarni «Ali: Salom!» koʻrinishida yozing, har bir ismga ovoz tanlanadi.</p>`;
     return;
   }
-  const voiceOpts = (selected) => [`<option value="">Avtomatik</option>`]
-    .concat(st.voices.map((v) => `<option value="${esc(v.id)}" ${v.id === selected ? "selected" : ""}>${esc(v.name)}${v.gender ? ` (${esc(v.gender)})` : ""}</option>`))
-    .join("");
+  const voiceOpts = (selected) => `<option value="">Avtomatik</option>` + voiceOptionsHtml(st.voices, selected);
   box.innerHTML = names.map((name, i) => `
     <div class="speaker"><label for="spk-${i}">${esc(name)}</label>
       <select id="spk-${i}" data-speaker="${esc(name)}">${voiceOpts(st.speakerChoice[name] || "")}</select></div>`).join("");
@@ -171,6 +169,7 @@ async function renderVoice() {
     engine: $("#engine").value,
     voice: $("#voice").value || null,
     speed: Number($("#speed").value),
+    pitch: Number($("#pitch").value),
     dialog: $("#dialog").checked,
     speakers: $("#dialog").checked ? collectSpeakers() : {},
     read_numbers: $("#read-numbers").checked,
@@ -527,6 +526,13 @@ async function init() {
   const speedOut = () => { $("#speed-out").textContent = `${Number($("#speed").value).toFixed(2)}×`; };
   speedOut();
   $("#speed").addEventListener("input", () => { speedOut(); store("speed", $("#speed").value); });
+  $("#pitch").value = String(Number(store("pitch")) || 0);
+  const pitchOut = () => {
+    const p = Number($("#pitch").value);
+    $("#pitch-out").textContent = p === 0 ? "asl" : p < 0 ? `yoʻgʻonroq ${p}` : `ingichkaroq +${p}`;
+  };
+  pitchOut();
+  $("#pitch").addEventListener("input", () => { pitchOut(); store("pitch", $("#pitch").value); });
   $("#music-volume").addEventListener("input", () => {
     $("#music-volume-out").textContent = `${Math.round(Number($("#music-volume").value) * 100)}%`;
   });

@@ -93,11 +93,26 @@ async function voiceOptions(select, engine, selected) {
   if (!engine) { select.innerHTML = `<option value="">Standart</option>`; return []; }
   const data = await api(`/api/voices?engine=${encodeURIComponent(engine)}`);
   const pick = selected && data.voices.some((v) => v.id === selected) ? selected : data.default;
-  select.innerHTML = data.voices.map((v) => {
-    const extra = [v.gender, v.note].filter(Boolean).join(", ");
-    return `<option value="${esc(v.id)}" ${v.id === pick ? "selected" : ""}>${esc(v.name)}${extra ? ` (${esc(extra)})` : ""}</option>`;
-  }).join("");
+  select.innerHTML = voiceOptionsHtml(data.voices, pick);
   return data.voices;
+}
+
+// Ovozlar roʻyxati: guruhlarga boʻlingan (Ayol, Erkak, Personajlar), har birida tavsif va ton (yoʻgʻon/ingichka).
+function voiceOptionsHtml(voices, selected) {
+  const option = (v) => {
+    const extra = (v.group ? [v.note, v.tone] : [v.gender, v.note]).filter(Boolean).join(", ");
+    return `<option value="${esc(v.id)}" ${v.id === selected ? "selected" : ""}>${esc(v.name)}${extra ? ` (${esc(extra)})` : ""}</option>`;
+  };
+  const groups = [];
+  for (const v of voices) {
+    const name = v.group || "";
+    let g = groups.find((x) => x.name === name);
+    if (!g) groups.push(g = { name, items: [] });
+    g.items.push(v);
+  }
+  return groups.map((g) => g.name
+    ? `<optgroup label="${esc(g.name)}">${g.items.map(option).join("")}</optgroup>`
+    : g.items.map(option).join("")).join("");
 }
 
 const OUTCOMES = {

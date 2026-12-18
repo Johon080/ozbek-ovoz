@@ -53,6 +53,20 @@ async def decode_to_pcm(data: bytes, rate: int, fmt: str | None = None, filters:
     return np.frombuffer(out, dtype=np.int16).copy()
 
 
+async def voice_fx(pcm: np.ndarray, rate: int, semitones: float = 0.0, tremor: bool = False) -> np.ndarray:
+    """Ovoz tonini o'zgartiradi (yo'g'on <-> ingichka), davomiylik saqlanadi. tremor - keksa ovoz titrog'i."""
+    filters = []
+    semitones = max(-8.0, min(8.0, semitones))
+    if abs(semitones) >= 0.05 and len(pcm):
+        p = 2 ** (semitones / 12)
+        filters += [f"asetrate={rate * p:.0f}", f"aresample={rate}", f"atempo={1 / p:.5f}"]
+    if tremor:
+        filters += ["vibrato=f=5.5:d=0.15", "tremolo=f=6:d=0.15"]
+    if not filters or not len(pcm):
+        return pcm
+    return await decode_to_pcm(pcm.tobytes(), rate, f"pcm_s16le_{rate}", ",".join(filters))
+
+
 async def encode_mp3(pcm: np.ndarray, rate: int, bitrate: str = "192k", loudnorm: bool = True) -> bytes:
     args = ["-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0"]
     if loudnorm and len(pcm) > rate // 2:

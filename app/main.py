@@ -292,6 +292,7 @@ class TTSRequest(BaseModel):
     voice: str | None = Field(None, description="Ovoz id (bo'sh bo'lsa dvigatelning standart ovozi)")
     style: str | None = Field(None, description="Butun matn uchun emotsiya: xursand, reklama, pichirlab ...")
     speed: float = Field(1.0, ge=0.5, le=2.0)
+    pitch: float = Field(0.0, ge=-6, le=6, description="Ovoz toni, yarim tonlarda: manfiy - yo'g'on, musbat - ingichka")
     dialog: bool = Field(False, description="'Ism: gap' qatorlari turli ovozlarda o'qiladi")
     speakers: dict[str, str] = Field(default_factory=dict, description="{ism: voice_id}")
     read_numbers: bool = True
@@ -342,7 +343,7 @@ async def _render(req: TTSRequest):
         music = path.read_bytes()
     return await render_script(text, req.engine, req.voice or None, dialog=req.dialog, speaker_voices=req.speakers,
                                speed=speed, read_numbers=req.read_numbers, music=music,
-                               music_volume=req.music_volume, max_chars=settings.MAX_TTS_CHARS)
+                               music_volume=req.music_volume, max_chars=settings.MAX_TTS_CHARS, pitch=req.pitch)
 
 
 @app.get("/api/voices", dependencies=[Depends(admin)])

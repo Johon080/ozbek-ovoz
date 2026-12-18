@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import re
+import wave
 
 import aiohttp
 
@@ -31,6 +33,48 @@ VOICES = [
     ("Achird", "erkak", "do'stona"), ("Zubenelgenubi", "erkak", "oddiy"), ("Sadachbia", "erkak", "jonli"),
     ("Sadaltager", "erkak", "bilimdon"),
 ]
+# Ovoz balandligi 2026-12-18 da o'lchangan (asosiy ton, Hz): past ton - yo'g'on, baland ton - ingichka
+_F0 = {"Algieba": 104, "Umbriel": 111, "Sadaltager": 128, "Alnilam": 128, "Iapetus": 131, "Enceladus": 134,
+       "Achird": 141, "Pulcherrima": 143, "Charon": 145, "Puck": 147, "Rasalgethi": 147, "Fenrir": 149,
+       "Gacrux": 149, "Orus": 152, "Zubenelgenubi": 154, "Algenib": 159, "Sadachbia": 162, "Schedar": 166,
+       "Despina": 176, "Kore": 179, "Laomedeia": 192, "Aoede": 194, "Callirrhoe": 197, "Zephyr": 197,
+       "Achernar": 207, "Leda": 207, "Vindemiatrix": 207, "Sulafat": 211, "Erinome": 211, "Autonoe": 214}
+
+
+def _tone(name: str, gender: str) -> str:
+    f0 = _F0.get(name)
+    if not f0:
+        return ""
+    low, high = (160, 200) if gender == "ayol" else (135, 152)
+    return "yo'g'on" if f0 <= low else "ingichka" if f0 > high else "o'rta"
+
+
+# Personajlar: Google ovozi + ijro uslubi + ton siljishi (yarim ton). Bola va keksa ovozlar shu yo'l bilan olinadi.
+# id -> (nom, jins, asosiy ovoz, uslub, ton, titroq)
+CHARACTERS: dict[str, tuple[str, str, str, str, float, bool]] = {
+    "@bola": ("Bola (o'g'il, 6-8 yosh)", "bola", "Leda",
+              "a small seven-year-old boy with a high-pitched, childlike voice, playful and innocent", 4.3, False),
+    "@qizaloq": ("Qizaloq (5-7 yosh)", "bola", "Autonoe",
+                 "a little six-year-old girl with a very high, sweet childlike voice, cheerful and innocent", 4.5, False),
+    "@osmir_yigit": ("O'smir yigit", "erkak", "Puck",
+                     "a teenage boy about fifteen years old, youthful and lively", 2.0, False),
+    "@osmir_qiz": ("O'smir qiz", "ayol", "Leda",
+                   "a teenage girl about fifteen years old, youthful and lively", 1.5, False),
+    "@bobo": ("Bobo (keksa erkak)", "erkak", "Algenib",
+              "an elderly grandfather in his late seventies with an aged, slightly raspy voice, "
+              "speaking slowly, wise and warm", -1.3, True),
+    "@buvi": ("Buvi (keksa ayol)", "ayol", "Gacrux",
+              "an elderly grandmother in her seventies with an aged, gentle voice, "
+              "speaking slowly and lovingly", 0.0, True),
+    "@yogon": ("Yo'g'on erkak (treyler diktori)", "erkak", "Algieba",
+               "a deep, resonant, powerful bass voice like a movie trailer narrator", -2.2, False),
+    "@reklama_erkak": ("Reklama diktori (erkak)", "erkak", "Fenrir",
+                       "a professional radio and TV commercial announcer, energetic, confident and persuasive", 0.0, False),
+    "@reklama_ayol": ("Reklama diktori (ayol)", "ayol", "Zephyr",
+                      "a professional radio and TV commercial announcer, bright, confident and persuasive", 0.0, False),
+    "@multfilm": ("Multfilm qahramoni (kulgili)", "bola", "Puck",
+                  "an animated cartoon character with a playful, exaggerated and funny voice", 5.0, False),
+}
 _key_index = 0   # oxirgi ishlagan kalit
 
 
@@ -73,6 +117,23 @@ def _retry_delay(payload: object, attempt: int) -> float:
     return min(float(m[1]) + 1, 40) if m else 5 * 2 ** attempt
 
 
+CHUNK_CHARS = 600
+SLOW_EMOTIONS = {"pichirlab", "gamgin", "sokin", "yiglab", "hikoya", "sekin", "qorqib"}
+
+
+def _seconds(chunk: AudioChunk) -> float | None:
+    """Audio bo'lagining davomiyligi (soniya); aniqlab bo'lmasa None."""
+    try:
+        if chunk.fmt == "wav":
+            with wave.open(io.BytesIO(chunk.data)) as w:
+                return w.getnframes() / w.getframerate()
+        if chunk.fmt.startswith("pcm_s16le_"):
+            return len(chunk.data) / 2 / int(chunk.fmt.rsplit("_", 1)[1])
+    except (wave.Error, EOFError, ValueError, ZeroDivisionError):
+        pass
+    return None
+
+
 BASE_STYLE = "native Uzbek speaker with a natural Tashkent accent, clear pronunciation"
 
 
@@ -89,15 +150,20 @@ class GeminiEngine(TTSEngine):
         return bool(settings.GEMINI_API_KEY)
 
     async def voices(self) -> list[Voice]:
-        return [Voice(n, n, g, d) for n, g, d in VOICES]
+        out = [Voice(n, n, g, d, tone=_tone(n, g), group="Ayol ovozlari" if g == "ayol" else "Erkak ovozlari")
+               for n, g, d in VOICES]
+        out += [Voice(cid, c[0], c[1], f"{c[2]} asosida", group="Personajlar") for cid, c in CHARACTERS.items()]
+        return out
 
     async def default_voice(self) -> str:
         return "Kore"
 
-    def _style(self, emotion: str | None, speed: float) -> str:
+    def _style(self, emotion: str | None, speed: float, character: str = "") -> str:
         parts = [BASE_STYLE]
         if emotion in EMOTIONS:
             parts.insert(0, EMOTIONS[emotion]["style"])
+        if character:
+            parts.insert(0, character)
         if speed >= 1.15:
             parts.append("speaking fast")
         elif speed <= 0.85:
@@ -122,13 +188,36 @@ class GeminiEngine(TTSEngine):
                 groups[-1] = (seg.emotion, groups[-1][1] + " " + piece)
             else:
                 groups.append((seg.emotion, piece))
+        ch = CHARACTERS.get(voice)
+        base, ch_style, pitch, tremor = (ch[2], ch[3], ch[4], ch[5]) if ch else (voice, "", 0.0, False)
         out = []
         for emotion, text in groups:
             if not re.search(r"\w", re.sub(r"\[[^\]]*\]", "", text)) and not text.strip():
                 continue
-            for part in chunk_text(text, 1500):
-                out.append(await self._request(part, voice, self._style(emotion, opts.speed)))
+            # Qisqa bo'laklar: uzun matnda model gapni takrorlab yoki tashlab ketmasligi uchun
+            for part in chunk_text(text, CHUNK_CHARS):
+                slow = emotion in SLOW_EMOTIONS or tremor or opts.speed <= 0.85
+                chunk = await self._request_checked(part, base, self._style(emotion, opts.speed, ch_style), slow)
+                chunk.pitch, chunk.tremor = pitch, tremor
+                out.append(chunk)
         return out
+
+    async def _request_checked(self, text: str, voice: str, style: str, slow: bool = False) -> AudioChunk:
+        """Nuqsondan himoya: audio matnga nisbatan juda qisqa (uzilgan) yoki juda uzun (takrorlangan) bo'lsa,
+        qayta so'raydi va eng ishonchlisini qaytaradi."""
+        spoken = len(re.sub(r"\[[^\]]*\]", "", text).strip())
+        best: tuple[float, AudioChunk] | None = None
+        for _ in range(3):
+            chunk = await self._request(text, voice, style)
+            secs = _seconds(chunk)
+            # odatda 13-16 belgi/soniya; sekin uslublarda (g'amgin, pichirlab, bobo) 6-9 gacha tushadi
+            longest = spoken / 5 + 6 if slow else spoken / 9 + 4
+            if secs is None or spoken / 30 <= secs <= longest:
+                return chunk
+            score = abs(secs - spoken / 13)
+            if best is None or score < best[0]:
+                best = (score, chunk)
+        return best[1]
 
     async def _request(self, text: str, voice: str, style: str) -> AudioChunk:
         if not self.available():
