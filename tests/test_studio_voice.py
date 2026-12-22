@@ -216,6 +216,11 @@ def test_a_pause_inside_a_sentence_keeps_one_request(studio):
     gaps = [b[0] - a[1] for a, b in zip(r.spans, r.spans[1:])]
     assert gaps == [pytest.approx(1.0, abs=0.12), pytest.approx(2.0, abs=0.12)]
     assert not any("pause" in t for *_, t in r.captions)
+    # ikkinchi yarmi o'zgarsa, gap butunligicha qayta o'qiladi; mustaqil gap esa joyida qoladi
+    again = run(render("Unda soat 18:30 da [pauza 1s] oshga kel. [pauza 2s] Kutaman.", "gemini", "Kore", stock=r.stock()))
+    assert again.fresh == 2 and again.clips[2] is r.clips[2]
+    longer = run(render("Unda soat 18:30 da [pauza 3s] choyga kel. [pauza 2s] Kutaman.", "gemini", "Kore", stock=r.stock()))
+    assert longer.fresh == 0 and longer.duration == pytest.approx(r.duration + 2, abs=0.1)
 
 
 def test_fit_to_seconds(studio):

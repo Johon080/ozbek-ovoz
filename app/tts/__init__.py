@@ -13,7 +13,7 @@ from ..emotions import parse_script
 from ..listen import LOST
 from ..normalize import normalize
 from .aisha import AishaEngine
-from .base import RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, close_http
+from .base import RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, close_http, half
 from .edge import EdgeEngine
 from .elevenlabs import ElevenLabsEngine
 from .gemini import GeminiEngine
@@ -100,6 +100,11 @@ def reuse(units: list[Unit], stock: Stock, redo: set[str]) -> list[Clip | None]:
             break
         else:
             i += 1
+    # pauza bilan bo'lingan gap butunligicha o'qitiladi: yolg'iz qolgan ikki so'z begona ohangda chiqadi
+    tied = [n for n in range(len(units) - 1) if half(units[n], units[n + 1]) or (out[n + 1] and out[n + 1].joined)]
+    for n in tied + tied[::-1]:
+        if out[n] is None or out[n + 1] is None:
+            out[n] = out[n + 1] = None
     return out
 
 

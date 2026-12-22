@@ -375,6 +375,7 @@ function drawCheck() {
   }
   box.hidden = !parts.length;
   box.innerHTML = parts.join("");
+  drawWho();
 }
 
 function setupCheck() {
@@ -617,8 +618,8 @@ function replaceText(next, set, message) {
   if (set) { S.set = { ...S.set, ...set }; S.ownLength = false; drawLexicon(); }
   $("#text").value = next;
   S.check = null;
-  save(); drawSettings(); drawTools(); drawCheck(); drawWho(); onText();
-  clearTimeout(checkTimer); check().then(drawWho);
+  save(); drawSettings(); drawTools(); drawCheck(); onText();
+  clearTimeout(checkTimer); check();
   if (message) {
     toast(message, "info", 6000, before.text.trim() ? { label: "Qaytarish", run: () => { S.set = JSON.parse(before.set); replaceText(before.text); drawVoices(); } } : null);
   }
@@ -679,6 +680,14 @@ function drawGo() {
   const same = S.ready && S.result && !S.result.demo && text().trim() && sameAs(S.result);
   b.classList.toggle("again", Boolean(same));
   label.textContent = same ? "Boshqacha oʻqish" : "Ovozlashtirish";
+  drawStale(same);
+}
+/* Audio tayyor boʻlgach matn yoki sozlama oʻzgarsa: eskisini yangisi deb yuklab olib qoʻymaslik uchun */
+function drawStale(same) {
+  if (same) S.matched = S.result.id;
+  const old = !same && S.ready && S.result && S.matched === S.result.id && text().trim();
+  const say = old ? `${text() === S.result.request.text ? "Sozlama" : "Matn"} oʻzgardi, bu audio esa eskisi. Yangilash uchun «Ovozlashtirish»ni bosing.` : "";
+  if ($("#stale").textContent !== say) $("#stale").textContent = say;
 }
 const TITLE = document.title;
 function progress(job) {

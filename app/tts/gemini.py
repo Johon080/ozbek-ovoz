@@ -27,7 +27,7 @@ from ..audio import decode_to_pcm, read_wav, resample, voice_fx
 from ..config import settings
 from ..cutter import cut, weight
 from ..emotions import EMOTIONS, EVENTS, Segment
-from .base import RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, _all, http
+from .base import RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, _all, half, http
 
 log = logging.getLogger("ozbek-ovoz.gemini")
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -223,9 +223,6 @@ DEFECTS = {"bo\u02bbsh audio", "shovqin", "xirillash", "uzilish", "bir xil ohang
            "davomiylik matnga mos emas"}
 
 
-_ENDED = re.compile(r"[.!?\u2026][\"\u00bb\u201d)]*$")
-
-
 def _style(emotion: str | None, voice: str) -> str:
     """Google uchun ko'rsatma: personaj fe'li + ohang. Oddiy ovoz va oddiy ohangda ko'rsatma berilmaydi."""
     manner = CHARACTERS[voice][3] if voice in CHARACTERS else ""
@@ -268,8 +265,8 @@ def build_body(run: list[Unit], ids: list[int]) -> dict:
     parts: list[dict] = []
     for n, u in enumerate(run):
         text = u.text
-        if u.pause is not None and n + 1 < len(run) and not _ENDED.search(text):
-            text += " <long pause>"                                # gap o'rtasidagi pauza: ohang uzilmaydi, chegara aniq
+        if n + 1 < len(run) and half(u, run[n + 1]):
+            text += " <long pause>"                                # gap davom etadi: ohang uzilmaydi, chegara aniq
         meta = {k: v for k, v in (("speaker", label.get(u.voice)), ("style", _style(u.emotion, u.voice))) if v}
         if parts and parts[-1].get("speechMetadata", {}) == meta:
             prev = run[n - 1]

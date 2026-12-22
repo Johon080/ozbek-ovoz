@@ -39,6 +39,7 @@
 .sheet-of-paper textarea, .marks { display: block; width: 100%; margin: 0; padding: 18px 20px; border: 0; font: 400 18px/1.7 var(--font-body); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; tab-size: 4; }
 .sheet-of-paper textarea { position: relative; z-index: 1; min-height: 190px; background: transparent; color: var(--ink); resize: none; overflow: hidden; border-radius: 0; }
 .sheet-of-paper textarea:focus { outline: none; }
+.sheet-of-paper:has(textarea:focus)::after { content: ""; position: absolute; inset: 0; z-index: 2; border: 2px solid var(--cobalt); border-radius: 8px; pointer-events: none; }
 .sheet-of-paper textarea::placeholder { color: var(--muted); opacity: 1; }
 .marks { position: absolute; inset: 0; color: transparent; pointer-events: none; overflow: hidden; }
 .marks mark { color: transparent; border-radius: 5px; background: var(--cobalt-soft); box-shadow: 0 0 0 2px var(--cobalt-soft); }
@@ -127,6 +128,8 @@
 .more-list > *:hover { background: var(--porcelain); }
 .more-list b { font-weight: 600; }
 .more-list small { font-size: 14px; color: var(--muted); }
+.stale { margin: 0 0 12px; background: var(--cobalt-soft); border-radius: 10px; padding: 10px 14px; font-size: 15px; }
+.stale:empty { display: none; }
 .notes { margin-top: 12px; background: var(--zafar-soft); border-radius: 10px; padding: 10px 14px; font-size: 15px; }
 .lines { list-style: none; margin: 14px 0 0; padding: 0; }
 .lines li { display: flex; align-items: stretch; border-top: 1px solid var(--line); }
@@ -136,7 +139,7 @@
 .lines .say .warn { color: var(--zafar-text); }
 .lines .now .say { background: var(--porcelain); }
 .lines .icon { align-self: center; }
-.result.weaving .caption, .result.weaving .lines, .result.weaving .result-actions, .result.weaving .notes, .result.weaving .more-list, .result.weaving #all-lines { display: none; }
+.result.weaving .stale, .result.weaving .caption, .result.weaving .lines, .result.weaving .result-actions, .result.weaving .notes, .result.weaving .more-list, .result.weaving #all-lines { display: none; }
 .result.demo .result-actions, .result.demo .lines .icon { display: none; }
 
 /* ------------------------------------------------------------------ ovozlarim */

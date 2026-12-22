@@ -164,7 +164,8 @@ def test_finished_lines_survive_a_failure(client, google, monkeypatch):
 
     async def second_fails(body, wait=90, fast=False):
         if len(google.bodies) >= 2:
-            await asyncio.sleep(0.2)
+            while not any(len(j.keep) == 2 for j in studio.jobs.values()):       # avval qolgan ikkitasi tayyor bo'lsin
+                await asyncio.sleep(0.02)
             raise TTSError("Bugungi limit tugadi. Yangi limit soat 13:00 da ochiladi.", "limit_day", time.time() + 5000)
         return await real(body, wait, fast)
     monkeypatch.setattr(gemini, "request_audio", second_fails)

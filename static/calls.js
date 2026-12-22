@@ -244,7 +244,10 @@ async function loadTab() {
 
 function selectTab(name) {
   activeTab = name;
-  $$(".tabs [role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === name)));
+  $$(".tabs [role=tab]").forEach((t) => {
+    t.setAttribute("aria-selected", String(t.dataset.tab === name));
+    t.tabIndex = t.dataset.tab === name ? 0 : -1;
+  });
   $$("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== name; });
   loadTab();
 }
@@ -337,6 +340,14 @@ async function init() {
     if (b) campaignAction(b);
   });
   $$(".tabs [role=tab]").forEach((t) => t.addEventListener("click", () => selectTab(t.dataset.tab)));
+  $(".tabs").addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    const all = $$(".tabs [role=tab]");
+    const next = all[(all.findIndex((t) => t.dataset.tab === activeTab) + step + all.length) % all.length];
+    selectTab(next.dataset.tab);
+    next.focus();
+  });
   $("#a-date").addEventListener("change", loadTab);
   $("#a-all").addEventListener("click", () => { $("#a-date").value = ""; loadTab(); });
   $("#optout-form").addEventListener("submit", async (e) => {

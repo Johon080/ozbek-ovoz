@@ -195,6 +195,7 @@ tr.clickable:hover td { background: var(--porcelain); }
 .facts dt { font-size: 13px; color: var(--muted); }
 .facts dd { margin: 0; font-weight: 600; }
 .empty { color: var(--muted); padding: 28px 8px; text-align: center; }
+table:has(td.empty) thead { display: none; }
 .callout { border-radius: 8px; padding: 12px 14px; font-size: 14px; background: var(--zafar-soft); color: var(--ink); }
 .callout.info { background: var(--cobalt-soft); }
 

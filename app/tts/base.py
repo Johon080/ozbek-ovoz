@@ -188,6 +188,14 @@ _NOT_END = re.compile(r"(?:^|[\s(])(?:[^\W\d_]|sh|sm|sht|ko\W?ch|prof|dots|akad|
 _SENTENCE = re.compile(r"(?<=[.!?\u2026])[\"\u00bb\u201d)]*\s+(?=[\"\u00ab\u201c(\-\u2013\u2014]*[^\W_])")
 
 
+_ENDED = re.compile(r"[.!?\u2026][\"\u00bb\u201d)]*(?:\s*<[^<>]*>)*$")
+
+
+def half(unit: Unit, after: Unit) -> bool:
+    """Pauza gapning o'rtasida turibdi: "Va g'olib [pauza 2s] Dilnoza!" - ikkalasi bitta gap."""
+    return unit.pause is not None and unit.line == after.line and unit.voice == after.voice and not _ENDED.search(unit.text)
+
+
 def sentences(text: str) -> list[str]:
     """Matnni gaplarga ajratadi (qisqartma va bosh harflardan keyin bo'lmaydi)."""
     out, at = [], 0
