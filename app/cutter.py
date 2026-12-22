@@ -45,6 +45,25 @@ def silences(active: np.ndarray, min_ms: int = 70) -> list[tuple[float, float]]:
     return [(a * 0.01, b * 0.01) for a, b in zip(edge[::2], edge[1::2]) if (b - a) * 10 >= min_ms]
 
 
+def _by_words(inner: list[tuple[float, float]], lead: float, tail: float,
+              starts: list[tuple[float, float] | None]) -> tuple[list[tuple[float, float]], list[float]]:
+    """Jimlik gaplardan kam: demak, qaysidir ikki gap to'xtamasdan o'qilgan. So'zlar vaqtidan qaysi ikkisi ekanini topadi:
+    ularning chegarasi taxminiy (ishonch 0), qolganlariniki aniq."""
+    ends, begins, trust, last = [], [lead], [], lead
+    for a, b in zip(starts, starts[1:]):
+        near = [s for s in inner if a and b and s[0] > max(last, a[1]) and s[1] <= b[0] + 0.2]
+        if near:
+            quiet = max(near, key=lambda s: s[1] - s[0])
+        else:
+            t = min(max(last, b[0] - 0.05 if b else a[1] + 0.3 if a else last), tail)
+            quiet = (t, t)
+        ends.append(float(quiet[0]))
+        begins.append(float(quiet[1]))
+        trust.append(1.0 if near else 0.0)
+        last = quiet[1]
+    return list(zip(begins, ends + [float(tail)])), trust
+
+
 def cut(x: np.ndarray, rate: int, texts: list[str], slow: list[float] | None = None,
         starts: list[tuple[float, float] | None] | None = None) -> tuple[list[tuple[float, float]] | None, list[float]]:
     """Audioni `texts` gaplariga bo'ladi.
@@ -65,7 +84,7 @@ def cut(x: np.ndarray, rate: int, texts: list[str], slow: list[float] | None = N
         return [(lead, tail)], []
     inner = [s for s in quiet if s[0] > lead + 0.05 and s[1] < tail - 0.05]
     if len(inner) < count - 1:
-        return None, []
+        return _by_words(inner, lead, tail, starts) if starts else (None, [])
     voiced = np.concatenate([[0.0], np.cumsum(act) * 0.01])
 
     def at(t):

@@ -13,6 +13,8 @@ import difflib
 import re
 from dataclasses import dataclass, field
 
+from .normalize import cyr_to_lat
+
 # kalit -> sozlamalar
 EMOTIONS: dict[str, dict] = {
     "reklama": {"label": "Reklama", "el": "[excited]",
@@ -175,23 +177,25 @@ def fold(text: str) -> str:
 
 
 def tag_key(raw: str) -> str:
-    key = fold(raw)
+    key = fold(cyr_to_lat(raw))
     return ALIASES.get(key, key)
 
 
-def _pause_ms(arg: str) -> int:
-    arg = arg.strip().lower().replace(",", ".")
-    m = re.match(r"^(\d+(?:\.\d+)?)\s*(ms|s|sek|soniya|sekund)?$", arg)
+def _pause_ms(arg: str) -> int | None:
+    """"1,5 soniya" -> 1500, "300ms" -> 300, "2" -> 2000. Tushunarsiz bo'lsa None. Bitta pauza ko'pi bilan bir daqiqa."""
+    m = re.match(r"^(\d+(?:[.,]\d+)?)([a-z]*)\.?$", fold(cyr_to_lat(arg)))
     if not m:
-        return 700
-    val, unit = float(m[1]), m[2] or ("ms" if float(m[1]) > 20 else "s")
-    ms = val if unit == "ms" else val * 1000
-    return int(max(100, min(ms, 10000)))
+        return None
+    value = float(m[1].replace(",", "."))
+    unit = m[2] or ("s" if value < 100 else "ms")
+    size = {"ms": 1, "millisekund": 1, "s": 1000, "sek": 1000, "sekund": 1000, "soniya": 1000, "son": 1000, "sec": 1000,
+            "daqiqa": 60000, "daq": 60000, "min": 60000, "minut": 60000}.get(unit)
+    return int(max(100, min(value * size, 60000))) if size else None
 
 
 def _suggest(inner: str) -> str:
     """Xato yozilgan tegga eng yaqini: "pichrlab" -> "pichirlab"."""
-    key = fold(inner)
+    key = fold(cyr_to_lat(inner))
     names = {fold(v.get("write", k)): v.get("write", k) for k, v in {**EMOTIONS, **EVENTS}.items()}
     names |= {fold(a): "pauza" if k == "pauza" else k for a, k in ALIASES.items() if k != "/"}
     names["pauza"] = "pauza"
@@ -276,13 +280,15 @@ def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | Non
             add_text(line[pos:m.start()])
             pos = m.end()
             inner = m[1].strip()
-            head, _, arg = inner.partition(" ")
+            head, _, arg = re.sub(r"^(\D*?)\s*[:=]?\s*(?=\d)", r"\1 ", inner, count=1).partition(" ")     # [pauza: 2s], [pauza2]
             key = tag_key(inner)                    # avval butun ibora: [yengil kulgi]
             if key not in EMOTIONS and key not in EVENTS and key not in ("/", "pauza"):
                 key = tag_key(head) if tag_key(head) == "pauza" else key
             if key == "pauza":
-                script.segments.append(Segment("pause", ms=_pause_ms(arg) if arg else 700,
-                                               speaker=current_speaker, line=line_no))
+                ms = _pause_ms(arg) if arg.strip() else 700
+                if ms is None:
+                    script.unknown.append({"tag": f"[{inner}]", "line": line_no, "suggest": "pauza 1s"})
+                script.segments.append(Segment("pause", ms=ms or 700, speaker=current_speaker, line=line_no))
             elif key == "/":
                 emotion = None
             elif key in EMOTIONS:

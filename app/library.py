@@ -165,13 +165,20 @@ class Library:
         for rid, v in list(self.items.items()):
             if now > (v["created"] + 86400 if v["partial"] else self.expires(v["created"])):
                 self.delete(rid)
+        limit = settings.RENDER_STORE_MB * MB
+        loose = []
         for f in self.root.glob("*.*"):                      # agent javoblari: bir kunlik fayllar
             try:
-                if f.is_file() and f.stat().st_mtime < now - 86400:
-                    f.unlink()
+                if f.is_file():
+                    loose.append((f.stat().st_mtime, f.stat().st_size, f))
             except OSError:
                 pass
-        limit = settings.RENDER_STORE_MB * MB
+        extra = sum(size for _, size, _ in loose)
+        for mtime, size, f in sorted(loose, key=lambda x: x[0])[:-1]:     # ularga omborning choragi; eng yangisi qoladi
+            if mtime < now - 86400 or extra > limit / 4:
+                f.unlink(missing_ok=True)
+                extra -= size
+        limit -= extra
         old = sorted(self.items, key=lambda r: self.items[r]["created"])
         sizes = {rid: self._size(rid) for rid in old}
         total = sum(sizes.values())

@@ -1,3 +1,5 @@
+import pytest
+
 from app.emotions import parse_script, strip_tags, tag_key
 from app.normalize import cyr_to_lat, fix_apostrophes, normalize, num_to_words, ordinal
 
@@ -77,6 +79,27 @@ def test_pauses():
     s = parse_script("Bir [pauza 1.5s] ikki [pauza 300ms] uch [pauza 2] tort [tin]")
     pauses = [x.ms for x in s.segments if x.kind == "pause"]
     assert pauses == [1500, 300, 2000, 700]
+
+
+@pytest.mark.parametrize("tag, ms", [("[pauza 1,5 soniya]", 1500), ("[pauza 30]", 30000), ("[pauza 15s]", 15000), ("[pauza 1 daqiqa]", 60000),
+                                     ("[pauza: 2s]", 2000), ("[pauza2]", 2000), ("[pauza=0.5]", 500), ("[pauza 300]", 300),
+                                     ("[\u043f\u0430\u0443\u0437\u0430 2 \u0441\u0435\u043a]", 2000), ("[pauza 5 daqiqa]", 60000)])
+def test_pause_length_is_understood_as_written(tag, ms):
+    s = parse_script(f"Bir {tag} ikki")
+    assert [x.ms for x in s.segments if x.kind == "pause"] == [ms] and not s.unknown
+
+
+def test_unclear_pause_is_reported():
+    s = parse_script("Bir [pauza ozgina] ikki")
+    assert [x.ms for x in s.segments if x.kind == "pause"] == [700]
+    assert s.unknown == [{"tag": "[pauza ozgina]", "line": 0, "suggest": "pauza 1s"}]
+
+
+def test_tags_work_in_cyrillic():
+    """Kirillcha matnga teglar ham kirillcha yoziladi."""
+    s = parse_script("[\u043f\u0438\u0447\u0438\u0440\u043b\u0430\u0431] \u0416\u0438\u043c! [\u043a\u0443\u043b\u0433\u0438] \u0412\u043e\u0439. [\u0428\u0438\u0432\u0438\u0440\u043b\u0430\u0431] \u041a\u0435\u043b.")
+    assert [(x.kind, x.emotion or x.text) for x in s.segments if x.kind != "text" or x.emotion][0] == ("text", "pichirlab")
+    assert "kulgi" in [x.text for x in s.segments if x.kind == "event"] and not s.unknown
 
 
 def test_emotion_lasts_until_end_of_line():

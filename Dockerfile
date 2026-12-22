@@ -20,4 +20,4 @@ EXPOSE 8000 9092
 
 # Ishonchli proksi orqasida (Railway, Render, nginx) FORWARDED_ALLOW_IPS ni o'rnating, aks holda uvicorn
 # faqat 127.0.0.1 dan kelgan X-Forwarded-For sarlavhasiga ishonadi.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --timeout-graceful-shutdown 5 --ws-max-size 262144 --ws-per-message-deflate false"]

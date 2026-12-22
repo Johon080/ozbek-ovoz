@@ -36,8 +36,8 @@ def _auth() -> aiohttp.BasicAuth:
 
 def validate_signature(url: str, params: dict, signature: str) -> bool:
     """X-Twilio-Signature tekshiruvi (HMAC-SHA1)."""
-    if not settings.TWILIO_AUTH_TOKEN:
-        return True
+    if not settings.TWILIO_AUTH_TOKEN:                    # telefoniya ulanmagan: imzoni tekshirib bo'lmaydi, demak hech kim o'tmaydi
+        return False
     data = url + "".join(k + str(params[k]) for k in sorted(params))
     digest = hmac.new(settings.TWILIO_AUTH_TOKEN.encode(), data.encode(), hashlib.sha1).digest()
     return hmac.compare_digest(base64.b64encode(digest).decode(), signature or "")

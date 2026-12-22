@@ -17,7 +17,7 @@ Malika: [mehribon] Unda bugun choyga kel, maza qilib gaplashamiz.` },
   { key: "hikoya", name: "Hikoya", about: "Ertak va audiokitob", voice: "Charon", text: `[hikoya] Qadim zamonda, togʻlar orasidagi kichik qishloqda bir chol yashagan ekan. [pauza 1s]
 [sokin] Har tong u bogʻiga chiqib, daraxtlari bilan gaplashar ekan.
 [qorqib] Bir kuni yarim tunda eshik taqillabdi...
-[pichirlab] «Kim bor?» deb soʻrabdi chol.` },
+[pichirlab] «Kim u?» deb soʻrabdi chol.` },
   { key: "multfilm", name: "Multfilm", about: "Bola va bobo gaplashadi", voice: "", text: `Bola: [xursand] Bobojon, qarang, qorbobo yasadim!
 Bobo: [kulib] Voy, barakalla! [kulgi] Burni sabzidanmi?
 Bola: [gamgin] Yoʻq... burnini quyon yeb qoʻydi.
@@ -26,7 +26,7 @@ Bobo: [mehribon] Mayli, bolam, oshxonada yana sabzi bor.` },
 [xursand] Sizga mustahkam sogʻlik, uzoq umr va oilaviy baxt tilayman!
 [kulib] Shogirdlaringiz sizni juda yaxshi koʻradi.` },
   { key: "yangilik", name: "Yangilik", about: "Rasmiy diktor oʻqishi", voice: "Rasalgethi", text: `[jiddiy] Assalomu alaykum. Kunning asosiy xabarlari.
-[jiddiy] Toshkentda yangi metro bekati ochildi. Unga har kuni 45 000 yoʻlovchi sigʻadi.
+[jiddiy] Toshkentda yangi metro bekati ochildi. U kuniga 45 000 yoʻlovchiga xizmat koʻrsatadi.
 [jiddiy] Ertaga havo ochiq, harorat 12–14 °C boʻladi.` },
   { key: "avtojavob", name: "Avtojavob", about: "Kompaniya telefoni uchun", voice: "Achernar", text: `[mehribon] Assalomu alaykum! «Bahor» kompaniyasiga qoʻngʻiroq qilganingiz uchun rahmat.
 Buyurtma berish uchun 1 ni, yetkazib berish boʻyicha savollar uchun 2 ni bosing.
@@ -123,7 +123,7 @@ function toneLine(line, key) {
 const plain = (s) => s.toLowerCase().replace(/[ʻʼ'’‘`\s]/g, "");
 function isTone(name) {
   const k = plain(name);
-  return k === "oddiy" || STATUS.emotions.emotions.some((e) => plain(e.key) === k || plain(e.label) === k);
+  return k === "oddiy" || Boolean(STATUS) && STATUS.emotions.emotions.some((e) => plain(e.key) === k || plain(e.label) === k);
 }
 
 function addTone(key) {
@@ -189,6 +189,7 @@ function onText() {
   const t = text();
   const n = t.length;
   store("draft", t);
+  try { sessionStorage.setItem("ovoz.draft", t); } catch (e) { /* yopiq xotira */ }
   $("#starts").hidden = n > 0;
   if (n && hearing.includes("/misol-")) $("#preview").pause();       // tugmasi yashirindi, ovozi ham toʻxtasin
   $("#clear").hidden = !n;
@@ -200,8 +201,9 @@ function onText() {
   cancelAnimationFrame(drawFrame);
   drawFrame = requestAnimationFrame(() => { grow(); drawMarks(); });
   clearTimeout(checkTimer);
-  if (!n) { S.check = null; if (checkRun) checkRun.abort(); drawCheck(); }
+  if (!n) { S.check = null; if (checkRun) checkRun.abort(); drawCheck(); drawWho(); }
   else if (S.ready) checkTimer = setTimeout(check, 450);
+  if (S.textFault && (S.textFault === "empty" ? t.trim() : n <= STATUS.max_chars)) fault("");
   drawGo();
 }
 
@@ -241,6 +243,7 @@ function paint(part, bad) {
 
 /* ====================================================================== ohang, tovush, pauza */
 function drawTools() {
+  if (!STATUS) return;
   const tone = STATUS.emotions.emotions.find((e) => e.key === S.set.tone);
   $("#tone-label").textContent = tone ? tone.label : "Ohang";
   $$(".tool[data-tray]").forEach((b) => {
@@ -248,6 +251,7 @@ function drawTools() {
     b.classList.toggle("on", b.dataset.tray === "tones" && Boolean(tone));
   });
   $("#tray").hidden = !S.tray;
+  if (!S.tray && hearing && $$("#tray [data-hear]").some((b) => b.dataset.hear === hearing)) $("#preview").pause();
 }
 function drawTray() {
   const cell = (label, value, preview, on, kind) => `<div class="cell ${on ? "on" : ""}">${preview ? `<button type="button" class="hear" data-hear="${esc(preview)}" aria-label="${esc(label)}: namunani tinglash">${icon("play")}</button>` : ""}<button type="button" class="pick" data-${kind}="${esc(value)}" ${kind === "tone" && S.wholeText ? `aria-pressed="${on}"` : ""}>${esc(label)}</button></div>`;
@@ -269,6 +273,7 @@ function setupTools() {
   // tugma bosilganda matndagi kursor va telefon klaviaturasi joyida qoladi
   $("#tools").addEventListener("pointerdown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
   $$(".tool[data-tray]").forEach((b) => b.addEventListener("click", () => {
+    if (!S.ready) return;
     S.tray = S.tray === b.dataset.tray ? "" : b.dataset.tray;
     if (S.tray === "tones" && S.set.tone) S.wholeText = true;
     drawTools(); drawTray();
@@ -297,6 +302,7 @@ function hear(url) {
   drawHearing();
 }
 function drawHearing() {
+  if (hearing && !$$("[data-hear]").some((b) => b.dataset.hear === hearing)) $("#preview").pause();
   $$("[data-hear]").forEach((b) => {
     const on = b.dataset.hear === hearing;
     const use = $("use", b);
@@ -317,7 +323,7 @@ function setupHearing() {
 function request() {
   const names = new Set(((S.check && S.check.roles) || []).map((r) => r.name));
   const cast = {};
-  for (const [name, id] of Object.entries(S.set.cast)) if (voiceOf(id) && (names.has(name) || !S.check)) cast[name] = id;
+  for (const [name, id] of Object.entries(S.set.cast)) if (voiceOf(id) && (names.has(name) || !S.check || S.check.for !== text())) cast[name] = id;
   const lexicon = {};
   for (const [from, to] of S.set.lexicon) if (from.trim() && to.trim()) lexicon[from.trim()] = to.trim();
   return {
@@ -348,7 +354,8 @@ async function check() {
     S.check = { ...got, for: t };
     S.limit = got.limit;
     if (names !== before && Object.keys(S.set.cast).length) { check(); return; }      // saqlangan rollar endi hisobga olinadi
-    drawCheck(); drawMarks(); onCount(); drawGo();
+    if (S.role && !got.roles.some((r) => r.name === S.role)) { S.role = ""; drawVoices(); }
+    drawCheck(); drawMarks(); onCount(); drawGo(); drawWho();
   } catch (e) { /* tekshiruv yordamchi: internet uzilsa, yozishga xalaqit bermaydi */ }
 }
 function onCount() {
@@ -360,11 +367,13 @@ function drawCheck() {
   const c = S.check;
   const cast = $("#cast");
   cast.hidden = !(c && c.dialog && c.roles.length);
+  const at = document.activeElement && document.activeElement.dataset.role;
   if (!cast.hidden) {
     cast.innerHTML = c.roles.map((r, i) => {
       const v = voiceOf(r.voice);
       return `<button type="button" class="role" data-role="${esc(r.name)}" style="--thread:var(${THREADS[i % 4]})" aria-label="${esc(r.name)}: ovozi ${esc(v ? v.name : r.voice)}, almashtirish"><b>${esc(r.name)}</b><span>${esc(v ? v.name : r.voice)}</span></button>`;
     }).join("");
+    if (at) focusRole(at);
   }
   const box = $("#advice");
   const parts = [];
@@ -386,8 +395,8 @@ function setupCheck() {
     if (!b) return;
     if (b.dataset.fix !== undefined || b.dataset.drop !== undefined) {
       const u = S.check.unknown[Number(b.dataset.fix ?? b.dataset.drop)];
-      const at = text().indexOf(u.tag);
-      if (at >= 0) put(u.suggest ? `[${u.suggest}]` : "", at, at + u.tag.length);
+      const m = [...text().matchAll(TAG)].find((x) => `[${x[1].trim()}]` === u.tag);
+      if (m) put(u.suggest ? `[${u.suggest}]` : "", m.index, m.index + m[0].length);
     } else if (b.dataset.say) {
       if (!S.set.lexicon.some(([from]) => from === b.dataset.say)) S.set.lexicon.push([b.dataset.say, b.dataset.as]);
       drawLexicon();
@@ -422,7 +431,9 @@ function roleVoice(name) {
   const r = ((S.check && S.check.roles) || []).find((x) => x.name === name);
   return S.set.cast[name] || (r ? r.voice : "");
 }
+function focusRole(name) { const b = $$("#cast [data-role]").find((x) => x.dataset.role === name); if (b) b.focus({ preventScroll: true }); }
 function pickVoice(id) {
+  const role = S.role;
   if (S.role) S.set.cast[S.role] = id;
   else S.set.voice = id;
   changed();
@@ -435,6 +446,7 @@ function pickVoice(id) {
   });
   if ($("#sheet").open) closeSheet();
   else if (S.role) { S.role = ""; drawVoices(); }
+  if (role && document.activeElement === document.body) focusRole(role);
 }
 function mark(id) {
   // Har bir ovozning oʻz naqshi: roʻyxatda ismdan tashqari koʻz ham taniydi
@@ -445,7 +457,7 @@ function mark(id) {
 }
 function drawWho() {
   const roles = S.check && S.check.dialog ? S.check.roles : [];
-  const v = voiceOf(S.set.voice);
+  const v = voiceOf(roles.length ? roles[0].voice : S.set.voice);
   if (roles.length > 1) {
     $("#who-name").textContent = `${roles.length} ta ovoz`;
     $("#who-note").textContent = roles.map((r) => r.name).join(", ");
@@ -480,7 +492,7 @@ function setupVoices() {
   });
   $("#open-voices").addEventListener("click", () => {
     const roles = S.check && S.check.dialog ? S.check.roles : [];
-    openPanel("voices", roles.length > 1 ? roles[0].name : "");
+    openPanel("voices", roles.length ? roles[0].name : "");
   });
 }
 
@@ -514,7 +526,7 @@ function setupPanel() {
   const place = () => { if (wide.matches) { closeSheet(); $("#dock").append($("#panel")); } };
   wide.addEventListener("change", place);
   for (const name of ["voices", "settings"]) {
-    $(`#tab-${name}`).addEventListener("click", () => { if (name === "settings") S.role = ""; showTab(name); });
+    $(`#tab-${name}`).addEventListener("click", () => { if (name === "settings" && S.role) { S.role = ""; drawVoices(); } showTab(name); });
     $(`#tab-${name}`).addEventListener("keydown", (e) => {
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
       const other = name === "voices" ? "settings" : "voices";
@@ -522,9 +534,13 @@ function setupPanel() {
     });
   }
   const sheet = $("#sheet");
+  if (!sheet.showModal) {                                    // iPhone, iOS 15.0-15.3
+    sheet.showModal = () => { sheet.open = true; sheet.setAttribute("open", ""); };
+    sheet.close = () => { sheet.open = false; sheet.removeAttribute("open"); sheet.dispatchEvent(new Event("close")); };
+  }
   $("#sheet-close").addEventListener("click", closeSheet);
   sheet.addEventListener("click", (e) => { if (e.target === sheet) closeSheet(); });
-  sheet.addEventListener("close", () => { S.role = ""; $("#preview").pause(); });
+  sheet.addEventListener("close", () => { S.role = ""; $("#preview").pause(); document.body.append($("#toast")); });
   $("#open-settings").addEventListener("click", () => openPanel("settings"));
 }
 
@@ -561,6 +577,11 @@ function drawLexicon() {
 function setupSettings() {
   const live = (id, key) => $(id).addEventListener("input", () => { S.set[key] = Number($(id).value); changed(); });
   live("#speed", "speed"); live("#pitch", "pitch"); live("#music-volume", "musicVolume");
+  $$("#settings-tab input[type=range]").forEach((r) => {
+    let was = r.value;
+    r.addEventListener("pointerdown", () => { was = r.value; });
+    r.addEventListener("pointercancel", () => { if (r.value !== was) { r.value = was; r.dispatchEvent(new Event("input")); } });
+  });
   $("#length").addEventListener("change", (e) => {
     S.ownLength = e.target.value === "own";
     S.set.seconds = S.ownLength ? S.set.seconds || Math.round((S.check && S.check.seconds) || 20) : Number(e.target.value);
@@ -568,6 +589,7 @@ function setupSettings() {
     if (S.ownLength) $("#seconds").focus();
   });
   $("#seconds").addEventListener("input", () => { const n = Math.round(Number($("#seconds").value)); if (n >= 2 && n <= 900) { S.set.seconds = n; changed(); } });
+  $("#seconds").addEventListener("change", () => { S.set.seconds = Math.min(900, Math.max(2, Math.round(Number($("#seconds").value)) || S.set.seconds)); $("#seconds").value = S.set.seconds; changed(); });
   $("#numbers").addEventListener("change", (e) => { S.set.numbers = e.target.checked; changed(); });
   $("#dialog").addEventListener("change", (e) => { S.set.dialog = e.target.checked; changed(); });
   $("#lexicon").addEventListener("input", (e) => { S.set.lexicon[e.target.dataset.i][e.target.dataset.k] = e.target.value; changed(); });
@@ -618,7 +640,7 @@ function replaceText(next, set, message) {
   const before = { text: text(), set: JSON.stringify(S.set) };
   if (set) { S.set = { ...S.set, ...set }; S.ownLength = false; drawLexicon(); }
   $("#text").value = next;
-  S.check = null;
+  S.check = null; S.role = "";
   save(); drawSettings(); drawTools(); drawCheck(); onText();
   clearTimeout(checkTimer); check();
   if (message) {
@@ -628,6 +650,7 @@ function replaceText(next, set, message) {
 }
 async function openFile(file) {
   if (file.size > 10 * 1024 * 1024) { toast("Fayl juda katta: 10 MB dan oshmasin.", "error"); return; }
+  toast("Fayl ochilyapti…", "info", 120000);
   try {
     const got = await upload("/api/document", file);
     replaceText(got.text, null, got.cut ? "Fayl ochildi. Uzun boʻlgani uchun oxiri kesildi." : "Fayldagi matn ochildi.");
@@ -668,6 +691,7 @@ function fault(message, calm = false) {
   box.hidden = !message;
   box.classList.toggle("calm", calm);
   $("p", box).textContent = message || "";
+  S.textFault = "";
 }
 function drawGo() {
   const b = $("#go"), label = $("#go-label"), job = S.job;
@@ -684,7 +708,7 @@ function drawGo() {
     return;
   }
   $("#go-fill").style.width = "0";
-  document.title = TITLE;
+  if (!document.hidden) document.title = TITLE;
   b.disabled = !S.ready;
   const same = S.ready && S.result && !S.result.demo && text().trim() && sameAs(S.result);
   b.classList.toggle("again", Boolean(same));
@@ -711,8 +735,8 @@ function progress(job) {
 async function go() {
   if (S.job || !S.ready) return;
   const t = text();
-  if (!t.trim()) { fault("Avval matn yozing yoki namunalardan birini tanlang.", true); $("#text").focus(); return; }
-  if (t.length > STATUS.max_chars) { fault(`Matn ${fmtNum(t.length)} belgi, koʻpi bilan ${fmtNum(STATUS.max_chars)} belgi boʻlsin. Ikki qismga boʻlib oʻqiting.`); return; }
+  if (!t.trim()) { fault("Avval matn yozing yoki namunalardan birini tanlang.", true); S.textFault = "empty"; $("#text").focus(); return; }
+  if (t.length > STATUS.max_chars) { fault(`Matn ${fmtNum(t.length)} belgi, koʻpi bilan ${fmtNum(STATUS.max_chars)} belgi boʻlsin. Ikki qismga boʻlib oʻqiting.`); S.textFault = "long"; return; }
   const again = S.result && !S.result.demo && sameAs(S.result);
   await run(null, again ? ["*"] : [], again ? S.result.id : S.partial || (S.result && !S.result.demo ? S.result.id : null));
 }
@@ -722,15 +746,16 @@ async function run(req, redo, base) {
   closeTray(); closeSheet();
   $("#text").blur();
   $("#preview").pause(); $("#audio").pause();
-  S.job = { state: "starting", seen: Date.now(), elapsed: 0, eta: 10 };
+  const mine = S.job = { state: "starting", seen: Date.now(), elapsed: 0, eta: 10, title: headline(req && req.text ? req.text : text()) };
   weave();
   try {
     if (S.uploading) await S.uploading;
-    if (S.job.stopped) return;
+    if (mine.stopped) return;
     const job = await api("/api/jobs", { json: { ...(req || request()), base, redo } });
-    if (!S.job || S.job.stopped) { api(`/api/jobs/${job.id}`, { method: "DELETE" }).catch(() => {}); return; }
+    if (mine.stopped) { api(`/api/jobs/${job.id}`, { method: "DELETE" }).catch(() => {}); return; }
     follow(job);
   } catch (e) {
+    if (mine.stopped) return;
     S.job = null;
     restoreResult();
     fault(e.code === "offline" ? "Internet uzildi. Matningiz saqlangan. Ulanib, qayta bosing." : e.message);
@@ -748,7 +773,7 @@ function follow(job) {
 }
 function tickJob() {
   clearInterval(S.ticker);
-  S.ticker = setInterval(() => { if (!S.job) { clearInterval(S.ticker); return; } drawGo(); redraw(); }, 250);
+  S.ticker = setInterval(() => { if (!S.job) { clearInterval(S.ticker); return; } drawGo(); drawWait(); redraw(); }, 250);
 }
 async function poll() {
   const id = S.job && S.job.id;
@@ -778,7 +803,8 @@ function finish(job) {
   showResult(job.result);
   say(`Ovoz tayyor, ${duration(job.result.duration)}`);
   if (document.hidden) document.title = "Tayyor! Oʻzbek Ovoz";
-  reveal();
+  if (document.activeElement !== $("#text")) reveal();
+  else toast("Ovoz tayyor.", "info", 6000, { label: "Koʻrish", run: () => { $("#text").blur(); reveal(); } });
   loadMine();
   check();
 }
@@ -788,6 +814,7 @@ function fail(job) {
   const saved = job.saved || 0;
   if (saved) S.partial = job.id;
   restoreResult();
+  if (job.restarted) { fault(`Server yangilandi. ${saved} ta gap tayyor: «Ovozlashtirish»ni bossangiz, qolganidan davom etadi.`); return; }
   if (job.state === "stopped") { toast(saved ? `Toʻxtatildi. Tayyor boʻlgan ${saved} ta gap saqlandi.` : "Toʻxtatildi."); return; }
   const e = job.error || { text: "Kutilmagan xato. Qayta bosing." };
   fault(e.text + (saved ? ` ${saved} ta gap tayyor, davom ettirsangiz qayta oʻqilmaydi.` : ""));
@@ -808,7 +835,7 @@ function setupGo() {
   $("#stop").addEventListener("click", stopJob);
   $("#fault button").addEventListener("click", () => { fault(""); $("#go").focus(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (S.job && S.job.id) { clearTimeout(S.poll); poll(); } else document.title = TITLE; } });
-  window.addEventListener("online", () => { if (S.job && S.job.id) { clearTimeout(S.poll); poll(); } });
+  window.addEventListener("online", () => { if (S.job && S.job.id) { clearTimeout(S.poll); poll(); } if (S.ready && text() && (!S.check || S.check.for !== text())) check(); });
 }
 
 /* ====================================================================== natija */
@@ -825,11 +852,16 @@ function weave() {
   box.classList.add("weaving");
   box.classList.remove("demo");
   $("#play").disabled = true;
-  if (first) $("#result-title").textContent = headline(text());
-  $("#result-meta").textContent = S.job.eta && S.job.id ? `Taxminan ${duration(Math.max(3, S.job.eta - (S.job.elapsed || 0)))}da tayyor boʻladi. Sahifani yopsangiz ham ish toʻxtamaydi.` : "Tayyorlanyapti";
+  if (first) $("#result-title").textContent = S.job.title || headline(text());
+  drawWait();
   $("#caption").textContent = "";
   drawGo(); redraw();
   if (first) reveal();
+}
+function drawWait() {
+  const job = S.job, left = (job.eta || 0) - (job.elapsed || 0) - (Date.now() - job.seen) / 1000;
+  const said = !job.eta || !job.id ? "Tayyorlanyapti" : `${left > 3 ? `Taxminan ${duration(left)}da tayyor boʻladi.` : "Yana biroz qoldi."} Sahifani yopsangiz ham ish toʻxtamaydi.`;
+  if ($("#result-meta").textContent !== said) $("#result-meta").textContent = said;
 }
 function headline(t) {
   const line = t.split("\n").map((l) => l.replace(LINE_HEAD, "").replace(TAG, "").replace(/\s+/g, " ").trim()).find(Boolean) || "Ovoz";
@@ -969,13 +1001,14 @@ function onTime() {
   for (const c of res.captions) if (c[0] - 0.05 <= t) cap = c;
   $("#caption").textContent = cap ? cap[2] : "";
   $("#caption").classList.toggle("idle", t <= 0.05 && $("#audio").paused);
-  const line = t > 0.05 ? res.lines.findIndex((l) => t >= l.start - 0.05 && t < l.end + 0.25) : -1;
+  let line = -1;
+  if (t > 0.05) res.lines.forEach((l, i) => { if (t >= l.start - 0.05 && t < l.end + 0.25) line = i; });
   if (line !== S.lineNow) {
     S.lineNow = line;
     $$("#lines li").forEach((li) => li.classList.toggle("now", Number(li.dataset.i) === line));
   }
 }
-function frame() { drawWave(); onTime(); if (!$("#audio").paused) raf = requestAnimationFrame(frame); }
+function frame() { cancelAnimationFrame(raf); drawWave(); onTime(); if (!$("#audio").paused) raf = requestAnimationFrame(frame); }
 function seek(sec, start = false) {
   const audio = $("#audio");
   const put = () => { audio.currentTime = Math.min(Math.max(0, sec), Math.max(0, S.result.duration - 0.05)); drawWave(); onTime(); };
@@ -995,10 +1028,14 @@ function setupResult() {
   audio.addEventListener("pause", () => { face(false); frame(); });
   audio.addEventListener("ended", () => { audio.currentTime = 0; frame(); });
   audio.addEventListener("seeked", frame);
-  let drag = false;
+  let drag = false, from = null;
   const at = (e) => { const r = wave.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * S.result.duration; };
-  wave.addEventListener("pointerdown", (e) => { if (S.job || !S.result) return; drag = true; wave.setPointerCapture(e.pointerId); if (e.pointerType === "mouse") seek(at(e)); });
-  wave.addEventListener("pointermove", (e) => { if (drag) seek(at(e)); });
+  wave.addEventListener("pointerdown", (e) => { if (S.job || !S.result) return; drag = true; from = e.pointerType === "mouse" ? null : [e.clientX, e.clientY]; wave.setPointerCapture(e.pointerId); if (e.pointerType === "mouse") seek(at(e)); });
+  wave.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    if (from) { const dx = Math.abs(e.clientX - from[0]); if (dx < 10 || dx < Math.abs(e.clientY - from[1])) return; from = null; }
+    seek(at(e));
+  });
   wave.addEventListener("pointerup", (e) => { if (drag) seek(at(e)); drag = false; });
   wave.addEventListener("pointercancel", () => { drag = false; });
   wave.addEventListener("keydown", (e) => {
@@ -1014,7 +1051,7 @@ function setupResult() {
     if (b.dataset.at !== undefined) seek(S.result.lines[Number(b.dataset.at)].start, true);
     if (b.dataset.redo !== undefined && !S.job) run({ ...S.result.request, include_base64: undefined }, [S.result.lines[Number(b.dataset.redo)].key], S.result.id);
   });
-  $("#all-lines").addEventListener("click", () => { S.linesOpen = true; drawLines(); });
+  $("#all-lines").addEventListener("click", () => { S.linesOpen = true; drawLines(); S.lineNow = -1; onTime(); });
   $("#more").addEventListener("click", () => { const box = $("#more-list"); box.hidden = !box.hidden; $("#more").setAttribute("aria-expanded", String(!box.hidden)); });
   $("#share").addEventListener("pointerdown", () => prepareShare(S.result));
   $("#share").addEventListener("click", () => share(S.result));
@@ -1027,12 +1064,15 @@ function prepareShare(res) {
   if (!navigator.canShare || !res) return Promise.resolve(null);
   if (S.shareFile && S.shareFile.id === res.id) return S.shareFile.ready;
   const ready = fetch(res.audio).then((r) => { if (!r.ok) throw new Error(); return r.blob(); })
-    .then((b) => new File([b], `${res.name}.mp3`, { type: "audio/mpeg" })).catch(() => null);
+    .then((b) => new File([b], `${res.name}.mp3`, { type: "audio/mpeg" })).catch(() => { S.shareFile = null; return null; });
   S.shareFile = { id: res.id, ready };
   return ready;
 }
 async function share(res) {
-  const file = await prepareShare(res);
+  if (S.sharing) return;
+  S.sharing = true;
+  const slow = setTimeout(() => toast("Audio ulashishga tayyorlanyapti…", "info", 120000), 400);
+  const file = await prepareShare(res).finally(() => { clearTimeout(slow); $("#toast").classList.remove("show"); S.sharing = false; });
   if (file && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file] }); } catch (e) {
       if (e.name === "NotAllowedError") toast("Fayl tayyor. «Ulashish»ni yana bir marta bosing.");
@@ -1072,9 +1112,12 @@ function drawMine() {
     + (g.length > 1 ? (S.groupOpen === g[0].root ? g.slice(1).map((x) => row(x, true)).join("") : `<li class="older"><button type="button" class="link" data-group="${g[0].root}">Oldingi ${g.length - 1} ta varianti</button></li>`) : "")).join("");
   drawHearing();
 }
+let takeTurn = 0;
 async function openTake(id, edit) {
+  const turn = ++takeTurn;
   try {
     const res = await api(`/api/history/${id}`);
+    if (turn !== takeTurn) return;
     if (S.job) { toast("Avval hozirgi audio tugasin."); return; }
     showResult(res);
     if (edit) {
@@ -1101,6 +1144,7 @@ function setupMine() {
       if (!window.confirm("Bu audio butunlay oʻchiriladi va havolasi ishlamay qoladi. Oʻchirilsinmi?")) return;
       try {
         await api(`/api/history/${d.del}`, { method: "DELETE" });
+        if (hearing && S.mine.items.some((x) => x.id === d.del && x.audio === hearing)) $("#preview").pause();
         if (S.result && S.result.id === d.del) { $("#audio").pause(); S.result = null; store("oxirgi", ""); restoreResult(); }
         toast("Audio oʻchirildi.");
       } catch (err) { toast(err.message, "error"); }
@@ -1146,6 +1190,7 @@ async function showDemo() {
 load();
 setupTools(); setupText(); setupCheck(); setupVoices(); setupPanel(); setupSettings(); setupGo(); setupResult(); setupMine(); setupHearing();
 $("#offline button").addEventListener("click", connect);
-$("#text").value = store("draft") || "";
+const ownDraft = () => { try { return sessionStorage.getItem("ovoz.draft"); } catch (e) { return null; } };
+$("#text").value = $("#text").value || (ownDraft() ?? store("draft") ?? "");
 $("#starts").hidden = Boolean(text());
 connect();

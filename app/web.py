@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
 from .config import BASE_DIR, settings
+from .guard import admin, admin_strict
 
 log = logging.getLogger("ozbek-ovoz.web")
 STATIC = BASE_DIR / "static"
@@ -26,6 +27,9 @@ MB = 1024 * 1024
 BODY_LIMITS = (("/api/music", 32 * MB), ("/api/document", 12 * MB), ("/api/voices/clone", 62 * MB),
                ("/api/campaigns", 21 * MB), ("/api/agent/voice", 11 * MB), ("/api/widget/voice", 11 * MB))
 DEFAULT_BODY_LIMIT = 2 * MB
+# Fayl qabul qiladigan yopiq yo'llar: ruxsat fayl diskka yozilishidan oldin tekshiriladi.
+DOORS = (("/api/voices/clone", admin_strict), ("/api/campaigns", admin_strict), ("/api/music", admin),
+         ("/api/document", admin), ("/api/agent/voice", admin))
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
        "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; "
@@ -107,6 +111,12 @@ class Front:
         length = dict(scope["headers"]).get(b"content-length", b"")
         if length.isdigit() and int(length) > limit:
             return await JSONResponse({"detail": too_large(limit)}, 413)(scope, receive, out)
+        door = next((check for prefix, check in DOORS if path.startswith(prefix)), None) if scope["method"] == "POST" else None
+        if door:
+            try:
+                await door(Request(scope))
+            except HTTPException as e:
+                return await JSONResponse({"detail": e.detail}, e.status_code, headers=e.headers)(scope, receive, out)
         seen = 0
 
         async def counted():

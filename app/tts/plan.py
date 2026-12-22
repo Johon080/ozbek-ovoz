@@ -11,6 +11,7 @@ from ..normalize import changes, normalize
 from .base import TTSError, Unit, Voice, chunk_text, sentences
 
 SHORT, LONG = 26, 170        # bo'lak uzunligi: juda qisqa gap keyingisiga qo'shiladi
+SILENCE = 900                 # so'zsiz qoldirilgan navbat ("Bola: ..."), ms
 # Dialogda birinchi navbatda shu ovozlar beriladi: bir-biridan aniq farq qiladi
 CAST = {"ayol": ["Leda", "Sulafat", "Zephyr", "Aoede", "Vindemiatrix", "Kore"],
         "erkak": ["Puck", "Charon", "Achird", "Orus", "Umbriel", "Fenrir"]}
@@ -165,7 +166,9 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
         mood = next((s.emotion for s in group if s.emotion), None) or style
         raw = [Segment(s.kind, s.text, mood, who, line=s.line, source=s.source) for s in group]
         spoken = _spoken(raw, read_numbers, lexicon)
-        if not re.search(r"\w", spoken):                         # yolg'iz "—", "..." qatori: o'qiladigan narsa yo'q
+        if not re.search(r"\w", spoken):                         # o'qiladigan so'z yo'q: "—", emoji
+            if plan.units and any(re.search(r"\.\.|\u2026", s.source or s.text) for s in raw):
+                plan.units[-1].pause = (plan.units[-1].pause or 0) + SILENCE       # "Bola: ..." - u jim qoldi
             return
         source = re.sub(r"\s+", " ", " ".join(s.source for s in raw if s.source)).strip()
         plan.units.append(Unit(raw, spoken, source, voice_of.get(who, default) if who else default, mood, who,
@@ -215,8 +218,15 @@ def _attach_sounds(units: list[Unit]) -> None:
         nxt = units[i + 1] if i + 1 < len(units) else None
         prv = units[i - 1] if i else None
         if nxt and nxt.voice == u.voice and nxt.speaker == u.speaker and u.pause is None:
-            nxt.segments = [Segment(s.kind, s.text, nxt.emotion, s.speaker, line=s.line) for s in u.segments] + nxt.segments
-            nxt.text = f"{u.text} {nxt.text}"
+            j = i + 1
+            while (j + 1 < len(units) and not _has_voice(units[j]) and units[j].pause is None
+                   and units[j + 1].voice == u.voice and units[j + 1].speaker == u.speaker):
+                j += 1
+            nxt, run = units[j], units[i:j]
+            nxt.segments = [Segment(s.kind, s.text, nxt.emotion, s.speaker, line=s.line) for r in run for s in r.segments] + nxt.segments
+            nxt.text = " ".join([r.text for r in run] + [nxt.text])
+            del units[i:j]
+            continue
         elif prv and prv.voice == u.voice and prv.speaker == u.speaker and prv.pause is None:
             prv.segments += [Segment(s.kind, s.text, prv.emotion, s.speaker, line=s.line) for s in u.segments]
             prv.text = f"{prv.text} {u.text}"

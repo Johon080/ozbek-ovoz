@@ -158,7 +158,7 @@ async def loudness(path_or_pcm, rate: int = 24000, filters: str = "") -> float |
     if isinstance(path_or_pcm, str):
         args, data = ["-t", "600", "-i", path_or_pcm], None
     else:
-        args, data = ["-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0"], path_or_pcm.astype(np.float32).tobytes()
+        args, data = ["-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0"], memoryview(np.ascontiguousarray(path_or_pcm, np.float32)).cast("B")
     _, report = await _ffmpeg_report([*args, "-vn", "-af", chain, "-f", "null", "-"], data)
     return _measured(report)
 
@@ -199,7 +199,7 @@ async def master(voice: np.ndarray, rate: int, *, speed: float = 1.0, pitch: flo
         real = await loudness(voice, rate, f"{chain},volume={gain:.2f}dB,{_LIMIT}")
         gain += min(3.0, max(0.0, LOUDNESS - real)) if real is not None else 0.0
     source = ["-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0"]
-    data = voice.astype(np.float32).tobytes()
+    data = memoryview(np.ascontiguousarray(voice, np.float32)).cast("B")
     codec = ["-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3"] if fmt == "mp3" else ["-c:a", "pcm_s16le", "-f", "wav"]
     length = len(voice) / rate / speed
     if not music:
@@ -237,7 +237,10 @@ async def resample(voice: np.ndarray, rate: int, to: int, speed: float = 1.0) ->
 
 async def encode_flac(pcm: np.ndarray, rate: int) -> bytes:
     """float32 mono -> FLAC (yo'qotishsiz, saqlash uchun)."""
-    data = (np.clip(pcm, -1, 1) * 32767).round().astype(np.int16).tobytes()
+    out = np.empty(len(pcm), np.int16)                             # bo'lib-bo'lib: uzun audioda xotira to'lmasin
+    for i in range(0, len(pcm), 1 << 20):
+        out[i:i + (1 << 20)] = (np.clip(pcm[i:i + (1 << 20)], -1, 1) * 32767).round()
+    data = memoryview(out).cast("B")
     return await _run_ffmpeg(["-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0", "-c:a", "flac",
                               "-compression_level", "5", "-f", "flac", "pipe:1"], data, timeout=120)
 

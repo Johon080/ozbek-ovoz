@@ -74,7 +74,8 @@ def test_dialogs_in_every_spelling(text):
 
 
 def test_reading_time_stays_linear():
-    for text in ("A. B. Karimov, " * 1400, "T. " * 7000, "Salom.\n" + "...\n" * 5000, "Ha " + "**" * 10000, "Ali: ha\n" * 2500):
+    for text in ("A. B. Karimov, " * 1400, "T. " * 7000, "Salom.\n" + "...\n" * 5000, "Ha " + "**" * 10000, "Ali: ha\n" * 2500,
+                 "Salom.\n" + "\u2014\n" * 9000, "Salom.\n" + "[kulgi]\n" * 2400, "[kulgi]\n" * 2400 + "Salom."):
         start = time.process_time()
         plan(text[:20000])
         assert time.process_time() - start < 2, text[:12]
@@ -280,6 +281,134 @@ def test_hearing_can_be_unavailable(studio, monkeypatch):
     assert len(studio.bodies) == 1 and r.duration > 3 and len(r.captions) == 4
 
 
+# ====================================================================== mustaqil tekshiruv topgan nuqsonlar qaytmasin
+SHORT = "Assalomu alaykum, aziz mijozlar!\nBugun do'konda katta chegirma boshlandi.\nSizni kutamiz."
+
+
+def test_second_reading_replaces_the_first_completely(studio, monkeypatch):
+    """Birinchi javob jimlik bo'lib chiqsa, ikkinchisidan hamma gap olinadi (oldin faqat birinchi gap olinardi)."""
+    async def request(body, wait=90, fast=False):
+        pcm, model = await studio.request(body)
+        return (np.zeros(3 * RATE, np.int16) if len(studio.bodies) == 1 else pcm), model
+    good = run(render(SHORT, "gemini", "Kore"))
+    studio.bodies.clear()
+    monkeypatch.setattr(gemini, "request_audio", request)
+    r = run(render(SHORT, "gemini", "Kore"))
+    assert len(studio.bodies) == 2 and not r.notes
+    assert r.duration == pytest.approx(good.duration, abs=0.8) and len(r.captions) == 3
+
+
+def test_skipped_sentence_does_not_cut_its_neighbour(studio):
+    text = "Bugun do'konimizda katta chegirma boshlandi. Shoshiling!\nRahmat.\nSizni har kuni kutamiz, do'stlar."
+    whole = run(render(text, "gemini", "Kore")).spans[0]
+    studio.bodies.clear()
+    studio.drop[0] = "Rahmat"
+    r = run(render(text, "gemini", "Kore"))
+    assert r.spans[0][1] - r.spans[0][0] == pytest.approx(whole[1] - whole[0], abs=0.1)
+    assert len(studio.bodies) == 2 and not r.notes and [c[2] for c in r.captions][2] == "Rahmat."
+
+
+LIST = ("Birinchi mahsulotimiz sut, narxi juda arzon.", "Ikkinchi mahsulotimiz qatiq, u ham yangi.", "Uchinchisi esa pishloq bo'ladi.",
+        "To'rtinchi mahsulotimiz qaymoq, juda mazali.", "Beshinchisi tvorog, bolalar uchun foydali.", "Oltinchi mahsulot sariyog'.",
+        "Yettinchisi ayron, yozda chanqoqni bosadi.", "Sakkizinchi mahsulot muzqaymoq.", "To'qqizinchisi yogurt, mevali va shirin.")
+
+
+def test_one_unheard_pause_costs_few_requests(studio, monkeypatch):
+    """Ikki gap orasida to'xtash eshitilmasa, faqat shu joy qayta so'raladi: kunlik limit bitta matnga ketib qolmasin."""
+    async def request(body, wait=90, fast=False):
+        pcm, model = await studio.request(body)
+        if len(studio.bodies) == 1:                                # 5-pauza tovush bilan to'lgan: to'xtamay o'qilgandek
+            quiet = np.abs(pcm.astype(int)) < 60
+            edge = np.flatnonzero(np.diff(np.r_[0, quiet.astype(int), 0]))
+            a, b = [(a, b) for a, b in zip(edge[::2], edge[1::2]) if b - a > 7000][4]
+            heard, pcm = studio.heard[len(pcm)], pcm.copy()
+            pcm[a - 480:b + 480] = np.resize(pcm[a - 4000:a - 1500], b - a + 960)
+            studio.heard[len(pcm)] = heard
+        return pcm, model
+    monkeypatch.setattr(gemini, "request_audio", request)
+    r = run(render(" [pauza 1s]\n".join(LIST), "gemini", "Kore"))
+    assert len(studio.bodies) <= 4 and not r.notes
+    assert all(b[0] - a[1] == pytest.approx(1, abs=0.12) for a, b in zip(r.spans, r.spans[1:]))
+
+
+def test_half_of_the_text_is_not_presented_as_finished(studio, monkeypatch):
+    """Tinglovchi ishlamay turgan paytda javobning yarmi kelsa ham bilinadi."""
+    text = "\n".join(LIST)
+
+    async def deaf(*a, **k): return None
+
+    async def half(body, wait=90, fast=False):
+        pcm, model = await studio.request(body)
+        return pcm[:len(pcm) // 2], model
+    monkeypatch.setattr(listen, "hear", deaf)
+    assert not run(render(text, "gemini", "Kore")).notes
+    monkeypatch.setattr(gemini, "request_audio", half)
+    assert run(render(text, "gemini", "Kore")).notes
+
+
+def test_captions_follow_the_words(studio, monkeypatch):
+    """Birinchi gapdan keyin to'xtash yo'q, vergulda esa bor: subtitr baribir so'zlar aytilgan paytda chiqadi."""
+    async def request(body, wait=90, fast=False):
+        pcm, model = await studio.request(body)
+        w = studio.heard[len(pcm)]
+        a, c = int(w[4].start * RATE), int(w[15].start * RATE)
+        out = np.r_[pcm[:a - int(.35 * RATE)], pcm[a:c], np.zeros(RATE // 5, np.int16), pcm[c:]]
+        studio.words = [listen.Word(x.text, x.start - (.35 if i > 3 else 0) + (.2 if i > 14 else 0)) for i, x in enumerate(w)]
+        studio.heard[len(out)] = studio.words
+        return out, model
+    monkeypatch.setattr(gemini, "request_audio", request)
+    r = run(render("Bugun havo juda yaxshi.\nSizni albatta kutamiz.\nYetkazib berish butun shahar bo'ylab bepul.\n"
+                   "Do'konimizda kiyimlar, poyabzallar va sovg'alar bor.", "gemini", "Kore"))
+    spoken = [studio.words[i].start for i in (0, 4, 7, 13, 15)]
+    assert [c[0] - r.captions[0][0] for c in r.captions] == pytest.approx([t - spoken[0] for t in spoken], abs=0.15)
+
+
+def test_long_sentence_is_not_split_inside_a_number():
+    filler = "shu bozorda juda ko'p odam bor ekan ular hammasi yangi yil uchun sovg'a olmoqchi ekan men ham bordim va qaradim "
+    for n in range(300, 360, 4):
+        text = f"{(filler * 4)[:n].rsplit(' ', 1)[0]} 1 250 000 so'm deb aytdi {filler * 2}".strip()
+        assert "bir million ikki yuz ellik ming so\u02bbm" in " ".join(u.text for u in plan(text).units), n
+
+
+def test_finished_runs_survive_when_another_one_fails(studio, monkeypatch):
+    """Uchta so'rov tayyor, to'rtinchisi limitga urildi: tayyorlari, hatto qayta o'qish kutilayotgani ham saqlanadi."""
+    def part(name):
+        return " ".join(f"Bu {name} qismdagi oddiy gap va u sizga yangi mahsulotimiz haqida {'batafsil' if i == 7 else 'qisqacha'} aytib beradi."
+                        for i in range(15))
+    studio.drop = {1: "batafsil", 2: "batafsil"}
+
+    async def request(body, wait=90, fast=False):
+        if "oxirgi" in str(body):
+            await asyncio.sleep(1.5)
+            raise TTSError("Bugungi limit tugadi.", "limit_day")
+        if len(studio.bodies) >= 3:
+            await asyncio.sleep(20)
+        return await studio.request(body)
+    monkeypatch.setattr(gemini, "request_audio", request)
+    keep = []
+    with pytest.raises(TTSError):
+        run(render("\n\n".join(map(part, ("birinchi", "ikkinchi", "uchinchi", "oxirgi"))), "gemini", "Kore", keep=keep))
+    assert sum(len(keys) for keys, _ in keep) == 45
+
+
+@pytest.mark.parametrize("line, silence", [("Bola: ...", 0.9), ("Bola: \u2026", 0.9), ("Bola: \U0001F600", 0.35), ("Bola: -", 0.35)])
+def test_dialog_line_without_words_costs_nothing(studio, line, silence):
+    """So'zsiz navbat uchun Google'ga so'rov ketmaydi; uch nuqta esa jimlik bo'lib eshitiladi."""
+    r = run(render(f"Bobo: Salom, qalaysan bolam?\n{line}\nBobo: Nega jimsan, ayt.", "gemini", "Kore"))
+    assert len(studio.bodies) == 1 and [u.voice for u in r.plan.units] == ["@bobo"] * 2
+    assert r.spans[1][0] - r.spans[0][1] == pytest.approx(silence, abs=0.15)
+
+
+def test_checking_long_audio_needs_little_memory():
+    import tracemalloc
+    x = np.tile(_speech(10), 9)
+    tracemalloc.start()
+    listen.measure(x, RATE)
+    peak = tracemalloc.get_traced_memory()[1] / 1024 / 1024
+    tracemalloc.stop()
+    assert peak < 90, f"{peak:.0f} MB"                             # oldin shuncha audioga 180 MB ketardi
+
+
 # ====================================================================== eshitish
 def _speech(seconds=5.0):
     rng = np.random.default_rng(5)
@@ -429,6 +558,35 @@ def test_refused_key_does_not_hide_a_short_wait(google, monkeypatch):
     gemini._rest.clear()
     gemini._rest.update({("*", "k1"): clock["now"] + 6 * 3600, ("m", "k2"): clock["now"] + 9 * 3600, ("m", "k3"): clock["now"] + 8 * 3600})
     assert gemini.limited_until("m") == clock["now"] + 8 * 3600
+
+
+def test_expired_key_does_not_blame_the_text(google):
+    """Google muddati o'tgan kalitga 400 qaytaradi: matn aybdor emas, keyingi kalit ishlaydi."""
+    old = {"error": {"message": "API key expired. Please renew the API key.", "status": "INVALID_ARGUMENT"}}
+    g = google(lambda model, key: (400, old) if key == "k1" else (200, GOOD))
+    for _ in range(2):
+        run(gemini.request_audio({"contents": [{"parts": [{"text": "salom"}]}]}))
+    assert [k for _, k in g.used] == ["k1", "k2", "k2"]
+    google(lambda model, key: (400, old))
+    with pytest.raises(TTSError) as e:
+        run(gemini.request_audio({"contents": [{"parts": [{"text": "salom"}]}]}))
+    assert e.value.code == "no_key" and "atn" not in str(e.value)
+
+
+def test_cut_answer_is_not_used(google):
+    cut = {"candidates": [GOOD["candidates"][0] | {"finishReason": "MAX_TOKENS"}]}
+    google(lambda model, key: (200, cut))
+    with pytest.raises(TTSError) as e:
+        run(gemini.request_audio({"contents": [{"parts": [{"text": "salom"}]}]}))
+    assert "bo\u02bblaklarga" in str(e.value)
+
+
+def test_last_minutes_before_the_limit_opens(google, monkeypatch):
+    google(lambda model, key: (429, DAY))
+    monkeypatch.setattr(gemini, "limit_reset", lambda: time.time() + 290)
+    with pytest.raises(TTSError) as e:
+        run(gemini.request_audio({"contents": [{"parts": [{"text": "salom"}]}]}))
+    assert "5 daqiqadan keyin" in str(e.value)
 
 
 def test_silent_google_does_not_hang_the_reader(google, monkeypatch):

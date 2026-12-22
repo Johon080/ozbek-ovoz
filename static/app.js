@@ -44,6 +44,7 @@ let toastTimer = null;
 function toast(message, kind = "info", ms = 4200, action = null) {
   const el = $("#toast");
   if (!el) return;
+  ($("dialog[open]") || document.body).append(el);
   el.replaceChildren(Object.assign(document.createElement("span"), { textContent: message }));
   if (action) {
     const b = Object.assign(document.createElement("button"), { type: "button", textContent: action.label });

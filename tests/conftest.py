@@ -186,6 +186,6 @@ def fresh_limits():
     """So'rovlar chegarasi testdan testga o'tib ketmasin."""
     from app import studio as st
     from app.tts import gemini as g
-    for limiter in (st.start_limiter, st.upload_limiter, st.check_limiter, st.day_limiter):
+    for limiter in (st.start_limiter, st.upload_limiter, st.check_limiter, st.day_limiter, st.day_requests):
         limiter.hits.clear()
     g._rest.clear()

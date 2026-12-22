@@ -8,6 +8,7 @@ import json
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 import app.main as main
 from app.audio import encode_wav, ulaw_encode
@@ -340,7 +341,18 @@ def test_twilio_status_no_answer(client, twilio_env):
     assert row["status"] == "retry" and row["outcome"] == "busy"
 
 
-def test_twilio_media_stream_end_to_end(client, monkeypatch):
+def test_twilio_is_closed_until_it_is_connected(client):
+    """Telefon ulanmagan saytda bu yo'llar yo'q: begona odam bazani va xotirani to'ldira olmaydi."""
+    before = main.db().one("select count(*) as n from calls")["n"]
+    for path in ("/twilio/inbound", "/twilio/voice?call_id=x", "/twilio/status?call_id=x"):
+        assert client.post(path, data={"From": "9" * 5000}).status_code == 404
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/twilio/stream"):
+            pass
+    assert main.db().one("select count(*) as n from calls")["n"] == before
+
+
+def test_twilio_media_stream_end_to_end(client, twilio_env, monkeypatch):
     """Twilio WebSocket: start -> agent salomlashadi (audio qaytadi) -> mijoz gapiradi -> agent yakunlaydi."""
     spoken = []
 
@@ -402,7 +414,7 @@ def test_twilio_media_stream_end_to_end(client, monkeypatch):
     assert [t["role"] for t in row["transcript"]] == ["event", "agent", "user", "agent"]
 
 
-def test_twilio_stream_rejects_bad_token(client):
+def test_twilio_stream_rejects_bad_token(client, twilio_env):
     call = main.db().create_call("eslatma", "901234567", status="calling")
     with client.websocket_connect("/twilio/stream") as ws:
         ws.send_text(json.dumps({"event": "start", "start": {"streamSid": "MZ", "callSid": "CA",

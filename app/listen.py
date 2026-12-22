@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .audio import encode_wav
-from .cutter import activity, bare
+from .cutter import activity, bare, weight
 from .normalize import cyr_to_lat, normalize
 
 log = logging.getLogger("ozbek-ovoz.listen")
@@ -70,8 +70,8 @@ def pitch(x: np.ndarray, rate: int, low: int = 60, high: int = 600) -> np.ndarra
     a, b = int(rate / high), min(n - 2, int(rate / low))
     bias = 0.04 * np.log2(np.arange(a, b) / a)
     everything = _frames(x, n, hop)
-    for i in range(0, len(everything), 2000):                     # uzun audioda xotira to'lmasin
-        fr = everything[i:i + 2000].astype(np.float32)
+    for i in range(0, len(everything), 200):                      # uzun audioda xotira to'lmasin
+        fr = everything[i:i + 200].astype(np.float32)
         rms = np.sqrt((fr ** 2).mean(1))
         fr = (fr - fr.mean(1, keepdims=True)) * win
         ac = np.fft.irfft(np.abs(np.fft.rfft(fr, nfft)) ** 2, nfft)[:, :n]
@@ -260,7 +260,7 @@ def check(x: np.ndarray, rate: int, texts: list[str], words: list[Word] | None, 
         r.faults.append("bir xil ohang")
     spoken = letters("".join(texts))
     if words is None:                                              # eshitib bo'lmadi: davomiylikdan taxmin qilamiz
-        if spoken and not len(spoken) / 32 <= dur <= len(spoken) / 4 + 8:
+        if spoken and not 0.065 * weight(" ".join(texts)) <= dur <= len(spoken) / 4 + 8:      # yarmi kesilgan bo'lsa ham
             r.faults.append("davomiylik matnga mos emas")
         return r
     r.missing, r.extra, r.match = compare(" ".join(texts), words)

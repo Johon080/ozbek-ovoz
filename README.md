@@ -66,6 +66,10 @@ Rostini aytganda: Edge haqiqatan pichirlamaydi va kulmaydi. U tezlik, ohang va b
 
 **VoiceLab haqida.** VoiceLab.uz saytidagi ovozlar aktyorlarga va kompaniyaga tegishli, shuning uchun ularni nusxalamadik. Ularni qonuniy ishlatish yoʻli bor: VoiceLab ortidagi Aisha kompaniyasining rasmiy API'si. `.env` ga oʻz `AISHA_API_KEY` kalitingizni yozing. Aisha javob formati ochiq hujjatlar asosida yozilgan va haqiqiy kalit bilan sinalmagan: xato chiqsa, `app/tts/aisha.py` ni tekshiring.
 
+## Tayyor namunalar
+
+Bosh sahifadagi 8 ta namuna (reklama, video, dialog, hikoya, multfilm, tabrik, yangilik, avtojavob), 30 ta ovoz, 10 ta personaj, 19 ohang va 10 tovushning har birida tinglash tugmasi bor. Ular oldindan yozib qoʻyilgan (`static/namuna`), shuning uchun eshitish Google limitini sarflamaydi. Namunadan boshlash uchun kartani bosing: matn va ovoz tayyor qoʻyiladi, oʻzingiznikiga almashtirasiz.
+
 ## Emotsiya teglari
 
 Tegni gap oldiga qoʻying yoki studiyada «Ohang» tugmasidan tanlang (har birining namunasini eshitib koʻrsa boʻladi). Teg shu qator oxirigacha (yoki keyingi tegga qadar) amal qiladi, `[oddiy]` oddiy ohangga qaytaradi. Xato yozilgan teg oʻqilmaydi: sayt toʻgʻrisini taklif qiladi.
@@ -208,7 +212,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-Ovozning oʻzini eshitib tekshirish uchun alohida vosita bor: `.claude/skills/ovoz-tinglash` (ichida `SKILL.md`). U soʻzlar, shovqin, uzilish, kulgi va ohanglarni tekshiradi, qaysi javobiga qancha ishonsa boʻlishini ham yozadi.
+Ovozning oʻzini eshitib tekshirish uchun alohida vosita bor: `.claude/skills/ovoz-tinglash` (ichida `SKILL.md`). U soʻzlar, shovqin, uzilish, kulgi va ohanglarni, `harflar.py` esa oʻ/o, gʻ/g, x/h, q/k ajratib aytilganini tekshiradi. Qaysi javobiga qancha ishonsa boʻlishi ham yozilgan.
 
 Testlar tashqi xizmatlarsiz ishlaydi: Claude, ovoz dvigatellari va telefoniya soxta (fake) obyektlar bilan almashtiriladi, audio esa ffmpeg bilan haqiqatan qayta ishlanadi.
 

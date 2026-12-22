@@ -177,7 +177,7 @@ async def gemini_post(url: str, body: dict, wait: float = 60, each: float = 90) 
             status, payload = 504, {"error": {"message": f"{each:.0f} soniyada javob kelmadi"}}
         except (aiohttp.ClientError, ValueError) as e:
             status, payload = 503, {"error": {"message": f"tarmoq xatosi: {type(e).__name__}", "network": True}}
-        if status in (401, 403):
+        if status in (401, 403) or (status == 400 and "API key" in str(payload)):
             if _rest.get(("*", key), 0) <= now:
                 log.warning("Google %d-kalitni rad etdi (%s)", keys.index(key) + 1, status)
             _rest[("*", key)], refused = time.time() + 6 * 3600, payload
@@ -207,6 +207,9 @@ def _explain(status: int, payload: object, model: str) -> TTSError:
         until = limited_until(model) or time.time() + 30
         if until - time.time() > 600:
             return TTSError(f"Bugungi limit tugadi. Yangi limit soat {clock(until)} da ochiladi.", "limit_day", until)
+        if until - time.time() > 90:                               # kunlik limit yangilanishiga oz qoldi
+            left = round((until - time.time()) / 60 + 0.5)
+            return TTSError(f"Google limiti tugadi. {left} daqiqadan keyin qayta bosing.", "limit_minute", until)
         return TTSError("Google hozir band. Yarim daqiqadan keyin qayta bosing.", "limit_minute", until)
     if status in (401, 403):
         return TTSError("Google kalitlari ishlamayapti. Sayt egasi kalitni yangilashi kerak.", "no_key")
@@ -305,7 +308,7 @@ async def request_audio(body: dict, wait: float = 90, fast: bool = False) -> tup
                 error = _explain(status, payload, model)
                 break
             cand = (payload.get("candidates") or [{}])[0] if isinstance(payload, dict) else {}
-            for part in (cand.get("content") or {}).get("parts") or []:
+            for part in (cand.get("content") or {}).get("parts") or [] if cand.get("finishReason") != "MAX_TOKENS" else []:
                 inline = part.get("inlineData") or part.get("inline_data")
                 if inline and inline.get("data"):
                     data, mime = base64.b64decode(inline["data"]), inline.get("mimeType") or inline.get("mime_type") or ""
@@ -350,10 +353,12 @@ class GeminiEngine(TTSEngine):
         gate = asyncio.Semaphore(3)
 
         async def one(run: list[int]) -> None:
-            async with gate:
-                await self._run(run, units, clips, check)
-            if on_done:
-                on_done(run, [clips[i] for i in run])
+            try:
+                async with gate:
+                    await self._run(run, units, clips, check)
+            finally:                                               # boshqa so'rov xato bersa ham tayyor gaplar saqlanadi
+                if on_done and all(clips[i] is not None for i in run):
+                    on_done(run, [clips[i] for i in run])
 
         await _all([one(r) for r in make_runs(units)])
         return clips                                               # type: ignore[return-value]
@@ -381,9 +386,16 @@ class GeminiEngine(TTSEngine):
                     for i, c in zip(whole, fresh):
                         clips[i] = c
                 continue
-            for i, c in zip(whole, fresh):                         # har gapning eng yaxshi o'qilishi qoladi
-                if not c.joined and not clips[i].joined and c.score < clips[i].score and not self._leads(i, fresh, whole):
-                    clips[i] = c
+            groups: list[list[int]] = []                           # qo'shilib ketgan gaplar faqat birga almashadi
+            for n, i in enumerate(whole):
+                if n and (clips[i].joined or fresh[n].joined):
+                    groups[-1].append(n)
+                else:
+                    groups.append([n])
+            for g in groups:
+                if sum(fresh[n].score for n in g) < sum(clips[whole[n]].score for n in g):
+                    for n in g:
+                        clips[whole[n]] = fresh[n]
 
     @staticmethod
     def _leads(i: int, fresh: list[Clip], ids: list[int]) -> bool:
@@ -418,10 +430,11 @@ class GeminiEngine(TTSEngine):
         slow = [PACE.get(u.emotion or "", 1.0) for u in run]
         spans, trust = cut(x, RATE, texts, slow, listen.locate(texts, words) if words else None)
         hard = [n for n in range(len(run) - 1) if run[n].pause is not None or ids[n + 1] != ids[n] + 1]
-        if hard and (spans is None or any(trust[n] < 0.35 for n in hard)):
-            log.info("chegara topilmadi, %d bo'lak alohida o'qitiladi", len(hard) + 1)
-            pieces = [ids[a:b] for a, b in zip([0] + [n + 1 for n in hard], [n + 1 for n in hard] + [len(ids)])]
-            return [c for part in await _all([self._take(p, units, check) for p in pieces]) for c in part]
+        lost = hard if spans is None else [n for n in hard if trust[n] < 0.35]
+        if lost:
+            log.info("chegara topilmadi, %d bo'lak alohida o'qitiladi", len(lost) + 1)
+            pieces = [ids[a:b] for a, b in zip([0] + [n + 1 for n in lost], [n + 1 for n in lost] + [len(ids)])]
+            return [c for part in [await self._take(p, units, check) for p in pieces] for c in part]
         ch = CHARACTERS.get(run[0].voice)
         if ch and (ch[4] or ch[5]):
             y = (await voice_fx(pcm, RATE, ch[4], ch[5])).astype(np.float32) / 32768
@@ -478,15 +491,14 @@ def _clips(x: np.ndarray, run: list[Unit], spans, trust: list[float], words, rep
             text = " ".join(u.text for u in run[first:after])
             near = [w for w in words if start - 0.25 <= w.start < stop - 0.02]
             lost, extra, _ = listen.compare(text, near)
-            lost = [w for w in lost if w in report.missing]         # butun audioda ham yo'q bo'lsagina
-            missing = lost
-            if listen.serious(lost, text) or (worded and extra):
+            missing = lost if report.missing else []                # hamma so'z bor bo'lsa, faqat chegara surilgan
+            if listen.serious(missing, text) or (worded and extra):
                 faults += worded or [listen.LOST]
         elif worded:
             faults += worded
         clip = Clip(x[a:b], end - a / RATE, faults=faults, missing=missing, model=model,
                     score=10.0 * len([f for f in faults if f in DEFECTS or worded]) + len(missing) + 0.1 * len(report.notes))
-        clip.marks = captions(run[first:after], spans[first:after], a / RATE, end, words)
+        clip.marks = captions(run[first:after], [(start, end)] * (after - first), a / RATE, end, words)
         clips.append(clip)
         clips += [Clip(np.zeros(0, np.float32), 0.0, joined=True, model=model) for _ in range(after - first - 1)]
     return clips

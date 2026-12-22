@@ -804,6 +804,8 @@ TWILIO_STATUS = {"busy": "busy", "no-answer": "no_answer", "failed": "failed", "
 
 
 async def _twilio_params(request: Request) -> dict:
+    if not settings.TWILIO_AUTH_TOKEN:
+        raise HTTPException(404)
     form = await request.form()
     params = {k: str(v) for k, v in form.items()}
     url = settings.PUBLIC_URL + request.url.path + (f"?{request.url.query}" if request.url.query else "")
@@ -854,6 +856,8 @@ async def twilio_status(request: Request, call_id: str):
 
 @app.websocket("/twilio/stream")
 async def twilio_stream(ws: WebSocket):
+    if not settings.TWILIO_AUTH_TOKEN:
+        return await ws.close(code=1008)
     await ws.accept()
     transport = twilio.TwilioTransport(ws)
     session: CallSession | None = None

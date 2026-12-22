@@ -99,9 +99,10 @@
 .go { position: relative; overflow: hidden; flex: 0 1 252px; min-height: 56px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--cobalt); color: var(--cobalt-ink); font: 600 17px/1.15 var(--font-body); cursor: pointer; }
 .go:hover { filter: brightness(1.08); }
 .go:disabled { cursor: default; filter: none; }
+.go:disabled:not(.working) { opacity: .55; }
 .go.working { background: var(--cobalt-soft); color: var(--ink); }
 .go.again { background: var(--paper); color: var(--cobalt); box-shadow: inset 0 0 0 1.5px var(--cobalt); }
-.go-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: color-mix(in srgb, var(--cobalt) 24%, transparent); transition: width .5s linear; }
+.go-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: rgba(39, 71, 160, .24); background: color-mix(in srgb, var(--cobalt) 24%, transparent); transition: width .5s linear; }
 .go-label { position: relative; font-variant-numeric: tabular-nums; }
 
 .fault { display: flex; align-items: center; gap: 10px; background: var(--anor-soft); color: var(--ink); border-radius: 12px; padding: 6px 6px 6px 14px; margin-bottom: 10px; font-size: 15px; line-height: 1.4; }
@@ -122,7 +123,7 @@
 .result-name p { color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
 .wave { display: block; width: 100%; height: 132px; margin: 14px 0 6px; cursor: pointer; touch-action: pan-y; }
 .wave:focus-visible { outline-offset: 4px; }
-.caption { min-height: 3.1em; font-size: 20px; line-height: 1.5; font-weight: 600; text-align: center; text-wrap: balance; display: grid; place-items: center; }
+.caption { overflow-wrap: anywhere; min-height: 3.1em; font-size: 20px; line-height: 1.5; font-weight: 600; text-align: center; text-wrap: balance; display: grid; place-items: center; }
 .caption.idle { color: var(--muted); font-weight: 500; }
 .result-actions { display: flex; gap: 8px; margin-top: 8px; }
 .result-actions .btn { flex: 1 1 0; min-width: 0; }
@@ -217,7 +218,8 @@
 #reset { margin-top: 10px; }
 
 .sheet { border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 640px; max-height: 88vh; max-height: 88dvh; border-radius: 18px 18px 0 0; background: var(--paper); color: var(--ink); overflow: hidden; }
-.sheet[open] { animation: rise .22s ease-out; }
+.sheet:not([open]) { display: none; }
+.sheet[open] { display: block; position: fixed; inset: auto 0 0; z-index: 40; animation: rise .22s ease-out; }
 .sheet .panel-box { border: 0; border-radius: 0; height: 88vh; height: 88dvh; max-height: none; }
 .sheet .sheet-close { display: grid; }
 @keyframes rise { from { transform: translateY(40px); opacity: 0; } }
@@ -232,6 +234,10 @@
   .right { display: none; }
   .start-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* kursor turgan qator yopishqoq panellar ostida qolmasin (natijaga oʻtish joyi avvalgidek 72px) */
+html { scroll-padding-top: 122px; }
+.result, .mine { scroll-margin-top: -50px; }
+@media (max-width: 900px) { .tools { top: 0; } html { scroll-padding-top: 71px; } .result, .mine { scroll-margin-top: 1px; } }
 @media (max-width: 640px) {
   .studio { padding: 14px 12px calc(112px + env(safe-area-inset-bottom)); }
   .studio h1 { font-size: 20px; margin: 0 4px 12px; }
@@ -240,6 +246,8 @@
   .tool { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; min-height: 54px; padding: 0 2px; font-size: 14px; }
   .sheet-of-paper textarea, .marks { padding: 14px 16px; font-size: 17px; line-height: 1.65; }
   .sheet-of-paper textarea { min-height: 150px; }
+  @supports (-webkit-touch-callout: none) { .marks { padding-left: 19px; padding-right: 19px; } }
+  html { scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .starts-head { padding: 0 16px 8px; }
   .start-row { padding: 0 12px; }
   .cast, .advice { padding-left: 16px; padding-right: 12px; }
@@ -264,5 +272,14 @@
 }
 @media (max-width: 350px) {
   .go { flex-basis: 150px; font-size: 16px; }
+}
+@media (max-width: 280px) {                /* telefonda 200% kattalashtirilgan sahifa */
+  .tool-row, .bar-row, .result-actions, .result-head, .choice { flex-wrap: wrap; }
+  .tools, .bar { position: static; }
+  .topbar { flex-wrap: wrap; }
+  .tool { flex: 1 1 40%; }
+  .who, .go, .result-actions .btn { flex: 1 1 100%; }
+  .cells { grid-template-columns: minmax(0, 1fr); }
+  .studio { padding-bottom: 24px; }
 }
 @media (hover: none) { .go:hover, .play:hover { filter: none; } }

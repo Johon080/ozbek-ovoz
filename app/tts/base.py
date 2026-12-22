@@ -227,7 +227,8 @@ def chunk_text(text: str, limit: int) -> list[str]:
             bits = []
             for piece in re.split(r"(?<=[,;:\u2014])\s+", sent):
                 while len(piece) > limit:
-                    at = piece.rfind(" ", 1, limit + 1)
+                    at = max((m.start() for m in re.finditer(r"(?<=[^\d\u2116-]) (?![\d-])", piece[:limit + 1])),      # son ichidan emas
+                             default=piece.rfind(" ", 1, limit + 1))
                     at = at if at > 0 else limit
                     bits.append(piece[:at].strip())
                     piece = piece[at:].strip()
