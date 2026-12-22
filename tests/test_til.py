@@ -71,3 +71,16 @@ def test_styles_and_sounds_have_russian():
     words += [v["label"] for v in EMOTIONS.values()] + [v["label"] for v in EVENTS.values()]
     words += [v[0] for v in scene.AMBIENCE.values()] + [v[0] for v in scene.EFFECTS.values()]
     assert not [w for w in words if w not in known]
+
+
+def test_what_is_heard_in_the_audio_has_russian(monkeypatch):
+    """Tayyor audio yonidagi ogohlantirishlar serverdan keladi: ular ham ruscha boʻlsin."""
+    from app import listen
+    from app.tts import ALL_ENGINES, ear, gapiring, gemini
+    from app.tts.base import Unit
+    engine = ALL_ENGINES["gapiring"]
+    monkeypatch.setattr(engine.store, "folder", lambda quality: None)
+    notes = [n["text"] for n in engine.remarks([Unit([], "qarz besh milliard so\u02bbm", "", "f1")])]
+    assert len(notes) == 1
+    words = [*gemini.DEFECTS, *listen.WORD_FAULTS, ear.EXTRA, ear.BROKEN, gapiring.LENGTH, gapiring.HUM, gapiring.EAR.note, *notes]
+    assert not [w for w in words if w not in dictionary()]

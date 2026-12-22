@@ -707,7 +707,7 @@ class GapiringEngine(TTSEngine):
             return []
         if not any(u.voice != "saida" and re.search(r"\b(?:million|milliard|trillion)", u.text, re.I) for u in units):
             return []
-        return [{"code": "sum", "text": "Matnda katta summa bor, model bunday sonlarni ba\u02bbzan adashtiradi. Yuborishdan oldin eshitib ko\u02bbring."}]
+        return [{"code": "sum", "text": "Matnda katta summa bor, model bunday sonlarni ba\u02bczan adashtiradi. Yuborishdan oldin eshitib ko\u02bbring."}]
 
     async def finish(self, units: list[Unit], clips: list[Clip], pitch: float = 0.0, timbre: float = 0.0) -> list[Clip]:
         """Sur'atni model o'zi bajara olmaydigan uslublarda tezlik shu yerda beriladi."""
