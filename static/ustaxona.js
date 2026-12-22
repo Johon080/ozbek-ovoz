@@ -4,6 +4,7 @@
 /* ====================================================================== qatorlar
    Matnning oʻzi bitta: bu yerda har bir qator alohida karta boʻlib koʻrinadi, oʻzgargan narsa matnga yoziladi. */
 const PACES = [["", "Oddiy tezlik"], ["sekin", "Sekin"], ["tez", "Tez"], ["0.8", "0,8×"], ["0.9", "0,9×"], ["1.1", "1,1×"], ["1.25", "1,25×"], ["1.5", "1,5×"]];
+const GAINS = [["", "Oddiy balandlik"], ["baland", "Baland"], ["balandroq", "Balandroq"], ["pastroq", "Pastroq"], ["past", "Past"]];
 const R = { from: "", draft: null, playing: -1, order: () => 0 };
 /* Qatorlar shulardan chiziladi: biri oʻzgarsa, qayta chiziladi */
 const rowsKey = () => JSON.stringify([text(), engine(), S.set.voice, S.set.tone, S.set.dialog, ((S.check && S.check.roles) || []).map((r) => [r.name, roleVoice(r.name)])]);
@@ -18,7 +19,7 @@ function grouped(items, chosen) {
     return g ? `<optgroup label="${esc(g)}">${inside}</optgroup>` : inside;
   }).join("");
 }
-const speakerOf = (x) => { const m = LINE_HEAD.exec(x.head); return m ? m[1] : ""; };
+const speakerOf = (x) => (NAME.exec(x.head) || ["", ""])[1];
 /* Qatorda yozilgan nom roʻyxatdagi ovoz yoki uslubga aylanadi (matnga qoʻlda yozilgan boʻlsa ham) */
 const sameVoice = (name) => (S.voices.find((v) => plain(v.id) === plain(name) || plain(v.name) === plain(name)) || {}).id || "";
 const sameTone = (name) => (plain(name) === "oddiy" ? "oddiy" : S.names[plain(name)] || "");
@@ -34,12 +35,14 @@ function rowHtml(line, i) {
   if (x.tone && !tone) tones.splice(1, 0, [x.tone, `${cap(x.tone)}: bu tizimda yoʻq`]);
   const pace = x.pace ? plain(x.pace) : x.rate ? String(parseFloat(x.rate.replace(",", "."))) : "";
   const paces = PACES.some((p) => p[0] === pace) ? PACES : [...PACES, [pace, `${pace.replace(".", ",")}×`]];
+  const gain = plain(x.gain).replace("db", ""), gains = GAINS.some((g) => g[0] === gain) ? GAINS : [...GAINS, [gain, `${x.gain.replace(/\s*d[bB]$/, "")} dB`]];
   const color = THREADS[(role ? S.check.roles.findIndex((r) => plain(r.name) === plain(who)) : R.order(i)) % 4];
   return `<li class="row-card" data-line="${i}" style="--thread:var(${color})">
       <div class="row-sets">
         <select data-k="voice" aria-label="Shu qatorning ovozi">${grouped(voices, x.voice ? sameVoice(x.voice) : "")}</select>
         <select data-k="tone" aria-label="Shu qatorning uslubi">${grouped(tones, x.tone ? tone || x.tone : "")}</select>
         <select data-k="pace" aria-label="Shu qatorning tezligi">${optionList(paces, pace)}</select>
+        <select data-k="gain" aria-label="Shu qatorning balandligi">${optionList(gains, gain)}</select>
       </div>
       <textarea data-k="body" rows="1" spellcheck="false" aria-label="${who ? esc(who) : "Matn"}">${esc((who ? `${who}: ` : "") + x.body)}</textarea>
       <div class="row-do">
@@ -80,11 +83,10 @@ function rowChanged(card, key, value) {
   if (R.draft && R.draft.line === i) stopDraft();              // eski matn endi kerak emas
   if (key === "body") {
     const parts = value.split("\n"), first = readLine(parts[0]);
-    // ism va belgilar maydonning oʻzida yozilgan boʻlishi mumkin: bori olinadi, yoʻgʻi eskisidan qoladi
-    const next = { ...x, head: first.head || (speakerOf(x) && !parts[0].includes(":") ? "" : x.head && first.head), body: first.body };
-    for (const k of ["voice", "tone", "pace", "rate"]) if (first[k]) next[k] = first[k];
-    if (!first.head) next.head = "";
-    lines.splice(i, 1, writeLine(next), ...parts.slice(1).map((l) => writeLine({ ...next, body: l })));
+    // belgilar maydonning oʻzida ham yozilishi mumkin: yozilgani olinadi, qolgani eskisidan qoladi
+    const next = { ...x, head: first.head, body: first.body };
+    for (const k of ["voice", "tone", "pace", "rate", "gain"]) if (first[k]) next[k] = first[k];
+    lines.splice(i, 1, writeLine(next), ...parts.slice(1).map((l) => (NAME.test(l.trim()) ? l : writeLine({ ...next, body: l }))));      // oʻz ismi bilan qoʻyilgan qator oʻzicha qoladi
     putLines(lines, parts.length > 1);
     if (parts.length > 1) { const n = $(`#rows [data-line="${i + parts.length - 1}"] textarea`); if (n) { n.focus(); n.setSelectionRange(speakerOf(next) ? speakerOf(next).length + 2 : 0, speakerOf(next) ? speakerOf(next).length + 2 : 0); } }
     return;
@@ -94,7 +96,7 @@ function rowChanged(card, key, value) {
     const role = S.set.dialog && who && ((S.check && S.check.roles) || []).find((r) => plain(r.name) === plain(who));
     if (role && !x.voice && value) { S.set.cast[role.name] = value; changed(); drawRows(true); return; }     // roli bor: hamma gaplari shu ovozda
     x.voice = value;
-  } else if (key === "tone") x.tone = value;
+  } else if (key === "tone" || key === "gain") x[key] = value;
   else if (key === "pace") {
     x.pace = x.rate = "";
     if (value === "tez" || value === "sekin") { if (local()) x.pace = value; else x.rate = value === "tez" ? "1.2" : "0.85"; }
@@ -205,6 +207,35 @@ function showView(view) {
 }
 
 /* ====================================================================== loyihalar */
+/* Oʻz kompyuterida va parolli serverda loyiha dasturning oʻzida turadi, umumiy saytda esa shu brauzerda: matn serverda saqlanmaydi. */
+const SHELF = "ovoz.loyihalar", SHELF_MAX = 200;
+const shared = () => STATUS.personal || STATUS.auth;
+const shelfRows = () => { try { const r = JSON.parse(localStorage.getItem(SHELF) || "[]"); return Array.isArray(r) ? r.filter((x) => x && x.id && x.name && x.data) : []; } catch (e) { return []; } };
+const shelfKeep = (rows) => { try { localStorage.setItem(SHELF, JSON.stringify(rows)); } catch (e) { throw new Error("Brauzerda joy qolmadi. Keraksiz loyihani oʻchirib, qayta saqlang."); } };
+const shelf = {
+  async list() {
+    if (shared()) return (await api("/api/projects")).items;
+    return shelfRows().map(({ data, ...p }) => p).sort((a, b) => b.saved - a.saved);
+  },
+  async save(id, name, data) {
+    if (shared()) return api("/api/projects", { json: { id, name, data } });
+    const rows = shelfRows().filter((x) => x.id !== id);
+    if (rows.length >= SHELF_MAX) throw new Error(`Loyihalar soni ${SHELF_MAX} taga yetdi. Keraksizini oʻchiring.`);
+    const row = { id: id || Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join(""), name, saved: Date.now() / 1000, engine: data.engine, chars: data.text.length, data };
+    shelfKeep([row, ...rows]);
+    return row;
+  },
+  async open(id) {
+    if (shared()) return api(`/api/projects/${id}`);
+    const row = shelfRows().find((x) => x.id === id);
+    if (!row) throw new Error("Bu loyiha topilmadi.");
+    return row;
+  },
+  async drop(id) {
+    if (shared()) return api(`/api/projects/${id}`, { method: "DELETE" });
+    shelfKeep(shelfRows().filter((x) => x.id !== id));
+  },
+};
 function askName(title, value) {
   const box = $("#ask"), input = $("#ask-name");
   $("#ask-title").textContent = title;
@@ -221,14 +252,14 @@ async function saveProject() {
   const name = opened ? opened.name : await askName("Loyiha nomi", headline(t).slice(0, 60));
   if (!name) return;
   try {
-    const got = await api("/api/projects", { json: { id: opened ? opened.id : null, name, data: { v: 1, engine: engine(), text: t, set: S.set, result: S.result && !S.result.demo ? S.result.id : null } } });
+    const got = await shelf.save(opened ? opened.id : null, name, { v: 1, engine: engine(), text: t, set: S.set, result: S.result && !S.result.demo ? S.result.id : null });
     S.project = { id: got.id, name: got.name };
     await loadProjects();
-    toast(`«${got.name}» saqlandi.`, "info", 4200, opened ? { label: "Nusxa qilib saqlash", run: () => { S.project = null; saveProject(); } } : null);
+    toast(shared() ? `«${got.name}» saqlandi.` : `«${got.name}» shu brauzerda saqlandi.`, "info", 4200, opened ? { label: "Nusxa qilib saqlash", run: () => { S.project = null; saveProject(); } } : null);
   } catch (e) { toast(e.message, "error"); }
 }
 async function loadProjects() {
-  try { S.projects = (await api("/api/projects")).items; } catch (e) { S.projects = S.projects || []; }
+  try { S.projects = await shelf.list(); } catch (e) { S.projects = S.projects || []; }
   drawShelf();
 }
 /* «Audiolarim» va «Loyihalar» bitta joyda, ikki yorliq boʻlib turadi */
@@ -243,29 +274,30 @@ function drawShelf() {
   $("#shelf-project").textContent = `Loyihalar${projects ? ` (${projects})` : ""}`;
   $("#mine-list").hidden = loyiha || !audios;
   $("#project-list").hidden = !loyiha || !projects;
-  $("#project-list").innerHTML = (S.projects || []).map((p) => `<li><div class="take ${S.project && S.project.id === p.id ? "now" : ""}">
+  const words = wordsOf(S.findMine), fit = (S.projects || []).filter((p) => words.every((w) => plain(p.name).includes(w)));
+  $("#project-list").innerHTML = !fit.length ? `<li class="none">Bunday loyiha topilmadi.</li>` : fit.map((p) => `<li><div class="take ${S.project && S.project.id === p.id ? "now" : ""}">
       <button type="button" class="open" data-project="${p.id}"><b translate="no">${esc(p.name)}</b><small>${p.engine === "gapiring" ? "Gapiring" : "Google"}, ${fmtNum(p.chars)} belgi, ${day(p.saved)}</small></button>
       <button type="button" class="icon" data-drop-project="${p.id}" aria-label="${esc(p.name)}: oʻchirish">${icon("trash")}</button></div></li>`).join("");
 }
 async function openProject(id) {
   try {
-    const p = await api(`/api/projects/${id}`), d = p.data || {};
-    if (d.engine && d.engine !== engine() && STATUS.engines.some((e) => e.name === d.engine && e.available)) await useSystem(d.engine);
+    const p = await shelf.open(id), d = p.data || {}, was = snapshot(), away = await joinSystem(d.engine);
     const set = {};
     for (const key of Object.keys(DEFAULTS)) if (d.set && typeof d.set[key] === typeof DEFAULTS[key] && !["engine", "per"].includes(key)) set[key] = d.set[key];
     if (d.set && d.set.music && d.set.music.id) set.music = d.set.music;
     if (set.voice && !voiceOf(set.voice)) delete set.voice;
-    replaceText(String(d.text || ""), { ...structuredCloneSafe(DEFAULTS), engine: engine(), per: S.set.per, voice: S.set.voice, ...set }, `«${p.name}» ochildi.`);
+    if (set.tone && !S.tones.some((t) => t.key === set.tone)) delete set.tone;
+    replaceText(String(d.text || ""), { ...structuredCloneSafe(DEFAULTS), engine: engine(), per: S.set.per, voice: S.set.voice, ...set }, `«${p.name}» ochildi.${away}`, was);
     S.project = { id: p.id, name: p.name };
     drawEverything(); drawShelf();
-    if (d.result && S.mine && S.mine.items.some((x) => x.id === d.result) && !S.job) showResult(await api(`/api/history/${d.result}`));
+    if (d.result && !S.job) { try { showResult(await api(`/api/history/${d.result}`)); } catch (e) { /* audiosi oʻchirilgan: matni va sozlamalari ochildi */ } }
     window.scrollTo({ top: 0, behavior: calmMotion.matches ? "auto" : "smooth" });
   } catch (e) { toast(e.message, "error"); loadProjects(); }
 }
 async function dropProject(id) {
   const p = S.projects.find((x) => x.id === id);
   if (!window.confirm(Til.say(`«${p.name}» loyihasi oʻchirilsinmi? Undan tayyorlangan audiolar qoladi.`))) return;
-  try { await api(`/api/projects/${id}`, { method: "DELETE" }); toast("Loyiha oʻchirildi."); } catch (e) { toast(e.message, "error"); }
+  try { await shelf.drop(id); toast("Loyiha oʻchirildi."); } catch (e) { toast(e.message, "error"); }
   if (S.project && S.project.id === id) S.project = null;
   loadProjects();
 }
@@ -277,7 +309,7 @@ const modelChosen = () => models().find((m) => m.key === (S.set.model || system(
 const modelNow = () => models().find((m) => m.voice && m.state !== "ready" && (m.voice === S.set.voice || ((S.check && S.check.needs) || []).includes(m.key))) || modelChosen();
 function drawModels() {
   const list = models(), box = $("#models");
-  $("#models-set").hidden = !list.length || (!STATUS.personal && list.filter((m) => !m.voice).length < 2);      // mehmon faqat tanlaydi
+  $("#models-set").hidden = !list.length || (!STATUS.personal && list.filter((m) => !m.voice && !m.tool).length < 2);      // mehmon faqat tanlaydi
   const at = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.model || document.activeElement.value : "";
   box.innerHTML = list.map((m) => {
     const on = m === modelChosen(), pct = Math.round(m.progress * 100);
@@ -285,7 +317,7 @@ function drawModels() {
       : m.state === "loading" ? `<button type="button" class="link" data-model-drop="${m.key}">Toʻxtatish</button>`
       : `<button type="button" class="link" data-model="${m.key}">Yuklab olish, ${fmtNum(m.mb)} MB</button>`;
     const about = `<span><b>${esc(m.label)}</b><small>${esc(m.note)}. ${fmtNum(m.mb)} MB, ishlaganda ${fmtNum(m.memory)} MB xotira.</small></span>`;
-    return `<div class="model ${on ? "on" : ""}">${m.voice ? about : `<label><input type="radio" name="model" value="${m.key}" ${on ? "checked" : ""}>${about}</label>`}
+    return `<div class="model ${on ? "on" : ""}">${m.voice || m.tool ? about : `<label><input type="radio" name="model" value="${m.key}" ${on ? "checked" : ""}>${about}</label>`}
       ${m.state === "loading" ? `<progress max="100" value="${pct}">${pct}%</progress>` : ""}${m.state === "error" ? `<p class="warn">${esc(m.error)}</p>` : ""}${act}</div>`;
   }).join("");
   if (at) { const again = $$("button, input", box).find((b) => b.dataset.model === at || b.value === at); if (again) again.focus({ preventScroll: true }); }
@@ -315,7 +347,7 @@ function watchModels() {
       for (const m of ready) for (const v of S.voices) if (v.id === m.voice) v.here = true;
       if (ready.length) { if (S.check) S.check.needs = []; drawVoices(); check(); }
       drawModels();
-      if (ready.length) toast(!STATUS.personal ? "Ovoz tayyor." : ready[0].voice ? "Saida ovozi tayyor. Endi internetsiz ham ishlaydi." : "Gapiring modeli tayyor. Endi internetsiz ham ishlaydi.", "info", 6000);
+      if (ready.length) toast(!STATUS.personal ? "Ovoz tayyor." : ready[0].tool ? "Quloq tayyor. Endi har bir gap eshitib tekshiriladi." : ready[0].voice ? "Saida ovozi tayyor. Endi internetsiz ham ishlaydi." : "Gapiring modeli tayyor. Endi internetsiz ham ishlaydi.", "info", 6000);
     } catch (e) { watchModels(); }
   }, 1000);
 }
@@ -405,7 +437,7 @@ function setupHome() {
 /* Model muallifi: litsenziya talab qiladi, ovozlar roʻyxati tagida va sahifa oxirida turadi */
 function drawCredit() {
   const sys = STATUS && S.set.engine ? system() : null, html = sys && sys.local
-    ? `Ovoz modeli: <a href="https://huggingface.co/islomov/gapi-uz-gapiring-v2" target="_blank" rel="noopener">Gapiring by Gapi</a>, an adaptation of <a href="https://huggingface.co/kyutai/pocket-tts" target="_blank" rel="noopener">Kyutai Pocket TTS</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Saida: <a href="https://github.com/snakers4/silero-models" target="_blank" rel="noopener">Silero</a>, MIT.`
+    ? `Ovoz modeli: <a href="https://huggingface.co/islomov/gapi-uz-gapiring-v2" target="_blank" rel="noopener">Gapiring by Gapi</a>, an adaptation of <a href="https://huggingface.co/kyutai/pocket-tts" target="_blank" rel="noopener">Kyutai Pocket TTS</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Saida: <a href="https://github.com/snakers4/silero-models" target="_blank" rel="noopener">Silero</a>, MIT.${models().some((m) => m.tool) ? ` Quloq: <a href="https://huggingface.co/uzinfocom-edu-ai/asr-uz-fastconformer-large" target="_blank" rel="noopener">uzinfocom-edu-ai FastConformer</a>, Apache-2.0.` : ""}`
     : sys ? `Ovozlar: Google Gemini TTS. <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener">Foydalanish shartlari</a>.` : "";
   $$("[data-credit]").forEach((p) => { if (p.innerHTML !== html) p.innerHTML = html; });
 }

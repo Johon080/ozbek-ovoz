@@ -8,11 +8,12 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from ..audio import MUSIC_TAIL, Scene, master, resample
+from ..audio import MUSIC_TAIL, Scene, effects_end, master, resample
 from ..config import settings
 from ..emotions import parse_script
-from ..listen import LOST
+from ..listen import LOST, shown
 from ..normalize import normalize
+from . import saida
 from .aisha import AishaEngine
 from .base import RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, close_http, half
 from .edge import EdgeEngine
@@ -92,8 +93,10 @@ def make_stock(units: list[Unit], clips: list[Clip | None]) -> Stock:
     return out
 
 
-def reuse(units: list[Unit], stock: Stock, redo: set[str]) -> list[Clip | None]:
-    """Oldingi audiodan o'zgarmagan gaplarni oladi: faqat yangi yoki "Qayta" bosilgan gap o'qitiladi."""
+def reuse(units: list[Unit], stock: Stock, redo: set[str], alone: bool = False) -> list[Clip | None]:
+    """Oldingi audiodan o'zgarmagan gaplarni oladi: faqat yangi yoki "Qayta" bosilgan gap o'qitiladi.
+
+    alone - dvigatel har bir bo'lakni alohida o'qiydi: pauza bilan bo'lingan gapning ikkinchi yarmi o'z joyida qoladi."""
     left = list(stock)
     out: list[Clip | None] = [None] * len(units)
     i = 0
@@ -109,7 +112,8 @@ def reuse(units: list[Unit], stock: Stock, redo: set[str]) -> list[Clip | None]:
         else:
             i += 1
     # pauza bilan bo'lingan gap butunligicha o'qitiladi: yolg'iz qolgan ikki so'z begona ohangda chiqadi
-    tied = [n for n in range(len(units) - 1) if half(units[n], units[n + 1]) or (out[n + 1] and out[n + 1].joined)]
+    tied = [n for n in range(len(units) - 1)
+            if (not alone and half(units[n], units[n + 1])) or (out[n + 1] and out[n + 1].joined)]
     for n in tied + tied[::-1]:
         if out[n] is None or out[n + 1] is None:
             out[n] = out[n + 1] = None
@@ -127,7 +131,7 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
                  on_progress=None, check: bool = True, keep: Stock | None = None, fresh_ok: bool = True,
                  wav: str | None = None, model: str | None = None, pace: str | None = None, timbre: float | None = None,
                  ambience: str | None = None, ambience_volume: float = 0.3, effects_volume: float = 0.6,
-                 only: str | None = None) -> Render:
+                 voice_volume: float = 0.0, only: str | None = None) -> Render:
     """Matn -> tayyor audio. on_progress(tayyor belgilar, jami belgilar, bosqich).
 
     stock - oldingi audiodagi gaplar: o'zgarmagani qayta o'qitilmaydi. keep - ro'yxat: ish yarmida to'xtasa ham
@@ -136,6 +140,7 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
 
     pitch va timbre - ton va tembr alohida (yarim ton). timbre berilmasa, eski usul: tembr ton bilan birga suriladi.
     model, pace - model tanlash va sur'at (shuni biladigan dvigatelda). ambience - fon tovushi (app/scene.py).
+    voice_volume - ovoz odatdagidan necha dB baland yoki past; musiqa va fon o'z joyida qoladi.
     only - bitta trek: "ovoz" (musiqa va fonsiz), "fon" (ovozsiz), "asl" (ishlov berilmagan ovoz).
     """
     engine = get_engine(engine_name)
@@ -144,16 +149,18 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
         raise TTSError(f"Matn {limit:,} belgidan oshmasin.".replace(",", " "), "text")
     voices = await engine.voices()
     default = voice or await engine.default_voice()
-    plan = make_plan(text, voices, default, dialog=dialog, speakers=speakers, style=engine.style(style), read_numbers=read_numbers,
+    plan = make_plan(text, voices, default, dialog=dialog, speakers=speakers, style=engine.style(style),
+                     read_numbers=read_numbers or engine.local,      # lokal modellar raqamni o'zi o'qiy olmaydi
                      lexicon=lexicon, salt=engine_name, dialect=engine.dialect, pace=pace, model=model or "")
     units = plan.units
-    clips = reuse(units, stock or [], redo or set())
+    clips = reuse(units, stock or [], redo or set(), engine.local)
     need = [i for i, c in enumerate(clips) if c is None]
     if need and fresh_ok:
         engine.ready(model, default)
+    before = {keys[0]: clips[0].model for keys, clips in stock or []}
     for i in need:
         if units[i].key in (redo or ()):                           # "Qayta" bosilgan: boshqacha o'qilsin
-            units[i].take = secrets.randbelow(1 << 30) + 1
+            units[i].take = _take(before.get(units[i].key, ""))
     total = sum(len(u.text) for u in units)
     ready = [total - sum(len(units[i].text) for i in need)]
     if need and not fresh_ok:
@@ -187,18 +194,19 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
         pitch = 0.0
     notes: list[dict] = []
     if seconds:
-        extra = MUSIC_TAIL if music or ambience else 0.0           # so'ralgan soniya - faylning o'zi, musiqa dumi bilan
+        effects = sound_effects(plan, track)                       # so'ralgan soniya - faylning o'zi: musiqa va effekt dumi bilan
+        extra = max(MUSIC_TAIL if music or ambience else 0.0, effects_end(effects) - track.seconds)
         wanted = track.seconds / max(1.0, seconds - extra)
         speed = min(max(wanted, FIT[0]), FIT[1])
         real = track.seconds / speed + extra
         if abs(real - seconds) >= 0.5:
             notes.append({"code": "fit", "text": f"{_sec(seconds)} soniya so\u02bbralgan edi, {_sec(real)} soniya chiqdi. "
                           + ("Matnni qisqartiring." if wanted > speed else "Matn qo\u02bbshing yoki pauzalarni uzaytiring.")})
-    speed = max(0.5, min(2.0, speed))
+    speed = 1.0 if plain else max(0.5, min(2.0, speed))
     effects = [] if plain else sound_effects(plan, track, speed)
     audio, length = await master(track.pcm, RATE, speed=speed, pitch=pitch, music=music, music_volume=music_volume, wav=wav,
                                  scene=Scene(ambience, ambience_volume, effects, effects_volume) if ambience or effects else None,
-                                 only=None if plain else only)
+                                 only=None if plain else only, volume=0.0 if plain else voice_volume)
     notes += _notes(units, clips)
     return Render(audio, length, plan, clips, track, [(a / speed, b / speed) for a, b in track.spans],
                   [(a / speed, b / speed, t) for a, b, t in track.captions], speed, len(need), notes)
@@ -210,6 +218,15 @@ def sound_effects(plan: Plan, track: Track, speed: float = 1.0) -> list[tuple[fl
     for unit, (_, end) in zip(plan.units, track.spans):
         out += [(end + ms / 1000, name) for ms, name in unit.effects]
     return [(at / speed, name) for at, name in out]
+
+
+def _take(model: str) -> int:
+    """Yangi urinish raqami. Saidada boshqacha o'qishlar soni sanoqli: ketma-ket ikki marta bir xili chiqmaydi."""
+    seed = model.rpartition(":")[2]
+    while True:
+        take = secrets.randbelow(1 << 30) + 1
+        if not seed.isdigit() or take % saida.VARIANTS != int(seed) % saida.VARIANTS:
+            return take
 
 
 def _sec(value: float) -> str:
@@ -235,7 +252,7 @@ def _notes(units: list[Unit], clips: list[Clip]) -> list[dict]:
         if c.faults:
             what = [f for f in dict.fromkeys(c.faults) if f != LOST or not c.missing]
             if LOST in c.faults and c.missing:
-                what.insert(0, f"\u00ab{' '.join(c.missing[:4])}\u00bb aniq eshitilmadi")
+                what.insert(0, f"\u00ab{' '.join(shown(c.missing[:4], u.text))}\u00bb aniq eshitilmadi")
             out.append({"code": "check", "key": u.key, "text": f"\u00ab{u.source[:40]}\u00bb qatorida {', '.join(what)}. "
                                                                 "Eshitib ko\u02bbring, kerak bo\u02bblsa yonidagi aylana belgisini bosing."})
     if settings.GEMINI_TTS_FALLBACK and any(c.model == settings.GEMINI_TTS_FALLBACK for c in clips):

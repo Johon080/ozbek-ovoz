@@ -15,7 +15,7 @@ from typing import IO
 import numpy as np
 
 from .config import settings
-from .scene import AMBIENCE, ambience_file, effects_track
+from .scene import AMBIENCE, ambience_file, effect_seconds, effects_track
 
 FFMPEG = os.environ.get("FFMPEG_BIN", "ffmpeg")
 QUIET = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}       # Windows'da qora oyna chiqmasin
@@ -235,14 +235,20 @@ class Scene:
     effects_volume: float = 0.6
 
 
+def effects_end(effects: list[tuple[float, str]]) -> float:
+    """Oxirgi effekt qachon tinadi, soniya."""
+    return max((at + effect_seconds(name) for at, name in effects), default=0.0)
+
+
 async def master(voice: np.ndarray, rate: int, *, speed: float = 1.0, pitch: float = 0.0, music: bytes | None = None,
                  music_volume: float = 0.25, wav: str | None = None, scene: Scene | None = None,
-                 only: str | None = None) -> tuple[bytes, float]:
+                 only: str | None = None, volume: float = 0.0) -> tuple[bytes, float]:
     """Yakuniy fayl: aniq tezlik, video uchun balandlik (-14 LUFS), cho'qqilar cheklangan, ixtiyoriy fon musiqasi.
 
     Musiqa balandligi ovozga nisbatan o'lchanadi (0.25 - orqada, 1.0 - baland) va gapirilayotganda pasayadi.
     Qaytaradi: (mp3, davomiyligi soniyada). wav - yo'l: mp3 o'rniga o'sha faylga WAV yoziladi (xotirani to'ldirmaydi).
     only="ovoz" - musiqa va fonsiz, only="fon" - xuddi shu aralashmaning ovozsiz qismi (alohida trek).
+    volume - ovoz shu balandlikdan necha dB yuqori yoki past.
     """
     if only == "ovoz":
         music = scene = None
@@ -251,19 +257,20 @@ async def master(voice: np.ndarray, rate: int, *, speed: float = 1.0, pitch: flo
     if len(data) > BIG:                                           # uch marta o'qiladi: faylga bir marta yoziladi
         data = await asyncio.to_thread(_spool, [data]) or data
     try:
-        return await _master(data, rate, length, _voice_chain(rate, speed, pitch), music, music_volume, wav, scene, only)
+        return await _master(data, rate, length, _voice_chain(rate, speed, pitch), music, music_volume, wav, scene, only, volume)
     finally:
         if hasattr(data, "close"):
             data.close()
 
 
 async def _master(data, rate: int, length: float, chain: str, music: bytes | None, music_volume: float,
-                  wav: str | None, scene: Scene | None = None, only: str | None = None) -> tuple[bytes, float]:
+                  wav: str | None, scene: Scene | None = None, only: str | None = None, volume: float = 0.0) -> tuple[bytes, float]:
     level = await loudness(data, rate, chain)
     gain = min(30.0, LOUDNESS - level) if level is not None else 0.0
     if level is not None:                                         # cheklagich balandlikni sal tushiradi: qoplaymiz
         real = await loudness(data, rate, f"{chain},volume={gain:.2f}dB,{_LIMIT}")
         gain += min(3.0, max(0.0, LOUDNESS - real)) if real is not None else 0.0
+    gain += volume
     source = ["-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0"]
     sink = ["-c:a", "pcm_s16le", "-f", "wav", "-y", wav] if wav else ["-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3", "pipe:1"]
     slow = max(300.0, length)                                     # soatlik audio besh daqiqada tayyor bo'lmasligi mumkin
@@ -274,7 +281,7 @@ async def _master(data, rate: int, length: float, chain: str, music: bytes | Non
                                  *sink], data, timeout=slow)
         return out, length
     ambient = scene.ambience if scene and scene.ambience in AMBIENCE else None
-    pad = MUSIC_TAIL if music or ambient else 0.0
+    pad = max(MUSIC_TAIL if music or ambient else 0.0, effects_end(scene.effects) - length if scene else 0.0)      # matn oxiridagi effekt uzilmaydi
     total = length + pad
     loop = f"aformat=sample_fmts=fltp:sample_rates={OUT_RATE}:channel_layouts=stereo,aloop=loop=-1:size=2e9,atrim=0:{total:.3f},asetpts=N/SR/TB"
     with tempfile.TemporaryDirectory() as tmp:

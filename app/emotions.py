@@ -124,7 +124,7 @@ ALIASES = {
     "xorsinish": "xorsinib", "xorsin": "xorsinib", "uh": "xorsinib", "sigh": "xorsinib", "sighs": "xorsinib",
     "entikib": "entikish", "gasp": "entikish",
     "hiqillab": "hiqillash", "sob": "hiqillash",
-    "chuqurnafas": "nafas", "nafasolish": "nafas",
+    "chuqurnafas": "nafas", "nafasolish": "nafas", "breath": "nafas", "breaths": "nafas", "inhale": "nafas", "exhales": "nafas",
     "yotalib": "yotal", "yotalish": "yotal", "cough": "yotal",
     "tomoqqirish": "tomoq", "tomoqqirib": "tomoq",
     "esnab": "esnash", "yawn": "esnash",
@@ -167,11 +167,12 @@ class Segment:
     voice: str | None = None      # [ovoz: m1] - shu joydan qator oxirigacha boshqa ovoz
     pace: str | None = None       # "tez" | "sekin": sur'atni o'zi boshqaradigan dvigatelda ohang ustiga qo'shiladi
     rate: float = 1.0             # [tezlik 1.2] - shu bo'lakning tezligi
+    gain: float = 0.0             # [balandlik +3] - shu bo'lak boshqalaridan necha dB baland
 
     @property
     def look(self) -> tuple:
         """Bir nafasda o'qiladigan bo'lak uchun bir xil bo'lishi kerak bo'lgan narsalar."""
-        return self.emotion, self.voice, self.pace, self.rate
+        return self.emotion, self.voice, self.pace, self.rate, self.gain
 
 
 @dataclass(frozen=True)
@@ -184,6 +185,7 @@ class Dialect:
     weak: tuple[str, ...] = ()                                      # belgisi bor, lekin ko'pincha eshitilmaydigan tovushlar
     usual: str | None = None                                        # uslub tanlanmaganda shu kalit qo'yiladi
     paces: bool = False                                             # [tez], [sekin] alohida ohang emas, tanlangan ohangning sur'ati
+    words: dict[str, str] = field(default_factory=dict)             # shu dvigatel buzib o'qiydigan yozuv -> o'rniga aytiladigani
 
 
 @dataclass
@@ -225,6 +227,17 @@ def _rate(arg: str) -> float | None:
         return None
     value = float(m[1].replace(",", ".")) / (100 if m[2] == "%" or float(m[1].replace(",", ".")) > 5 else 1)
     return max(0.5, min(2.0, value)) if value > 0 else None
+
+
+GAINS = {"past": -6.0, "pastroq": -3.0, "oddiy": 0.0, "balandroq": 3.0, "baland": 6.0}
+
+
+def _gain(arg: str) -> float | None:
+    """"baland" -> 6, "+3" -> 3, "-4 dB" -> -4. Eshitilmay yoki xirillab qoladigan darajasi chetiga olinadi."""
+    m = re.match(r"^([+\-\u2212]?\d+(?:[.,]\d+)?)\s*(?:db|\u0434\u0431)?$", arg.strip().lower())
+    if not m:
+        return GAINS.get(fold(arg))
+    return max(-12.0, min(6.0, float(m[1].replace("\u2212", "-").replace(",", "."))))
 
 
 def _suggest(inner: str, dialect: Dialect | None = None) -> str:
@@ -271,7 +284,8 @@ def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | Non
     """Matnni bo'laklarga ajratadi.
 
     dialog=True bo'lsa, "Ism: gap" ko'rinishidagi qatorlar shu ism ovozida o'qiladi.
-    Ohang tegi shu qatorning oxirigacha (yoki keyingi tegga qadar) amal qiladi; [ovoz: m1] va [tezlik 1.2] ham shunday.
+    Ohang tegi shu qatorning oxirigacha (yoki keyingi tegga qadar) amal qiladi; [ovoz: m1], [tezlik 1.2] va
+    [balandlik +3] ham shunday.
     Tushunilmagan teg hech qachon ovozga yuborilmaydi: `unknown` ro'yxatiga yoziladi, foydalanuvchiga aytiladi.
 
     voices - [ovoz: ...] da yozsa bo'ladigan nomlar: {"m1": "m1", "kore": "Kore"}.
@@ -303,12 +317,12 @@ def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | Non
         emotion: str | None = None
         voice: str | None = None
         pace: str | None = None
-        rate = 1.0
+        rate, gain = 1.0, 0.0
         pos = 0
 
         def add(kind: str, value: str, source: str = "") -> None:
             script.segments.append(Segment(kind, value, emotion, current_speaker, line=line_no, source=source,
-                                           voice=voice, pace=pace, rate=rate))
+                                           voice=voice, pace=pace, rate=rate, gain=gain))
 
         def add_text(chunk: str) -> None:
             """Oddiy matn; ichidagi <laugh> kabi belgilar alohida bo'lak bo'ladi."""
@@ -336,7 +350,7 @@ def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | Non
             own = own_styles.get(fold(cyr_to_lat(inner)))
             if not own and key not in EMOTIONS and key not in EVENTS and key not in ("/", "pauza"):
                 key = tag_key(head) if tag_key(head) == "pauza" else key
-            setting = re.match(r"^(ovoz|tezlik|effekt)\s*[:=]?\s*(.+)$", cyr_to_lat(inner).strip(), re.IGNORECASE)
+            setting = re.match(r"^(ovoz|tezlik|balandlik|effekt)\s*[:=]?\s*(.+)$", cyr_to_lat(inner).strip(), re.IGNORECASE)
             if own:
                 emotion = own
             elif setting and setting[1].lower() == "ovoz":
@@ -355,6 +369,12 @@ def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | Non
                     near = difflib.get_close_matches(fold(setting[2]), list(EFFECT_NAMES), 1, 0.6)
                     script.unknown.append({"tag": f"[{inner}]", "line": line_no,
                                            "suggest": f"effekt: {EFFECTS[EFFECT_NAMES[near[0]]][1]}" if near else ""})
+            elif setting and setting[1].lower() == "balandlik":
+                found = _gain(setting[2])
+                if found is None:
+                    script.unknown.append({"tag": f"[{inner}]", "line": line_no, "suggest": "balandlik +3"})
+                else:
+                    gain = found
             elif setting:
                 found = _rate(setting[2])
                 rate = found or rate

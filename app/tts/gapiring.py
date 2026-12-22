@@ -6,6 +6,7 @@ Qanday ishlaydi:
 - model xotirada bitta nusxada turadi, gaplar bitta ishchi oqimda navbat bilan o'qiladi: ikkita ish bir vaqtda
   boshlansa, gaplari almashib o'qiladi;
 - har bir gap o'lchab tekshiriladi (app/listen.py: shovqin, uzilish, chala o'qish), nuqsonlisi boshqa urinishda o'qiladi;
+  "quloq" yuklab olingan bo'lsa, gap eshitib ham ko'riladi (ear.py): so'z tushib qolsa yoki buzilsa, qayta o'qiladi;
 - ovoz effekti (ton, tembr) va gap tezligi eng oxirida beriladi: asl yozuv o'zgarmay saqlanadi.
 
 Gapiring by Gapi (https://gapi.uz), an adaptation of Kyutai Pocket TTS (https://huggingface.co/kyutai/pocket-tts), CC BY 4.0.
@@ -19,6 +20,7 @@ import importlib.metadata
 import importlib.util
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -35,11 +37,11 @@ import numpy as np
 from .. import listen
 from ..audio import to_int16
 from ..config import settings
-from ..cutter import activity
+from ..cutter import activity, weight
 from ..emotions import EMOTIONS, EVENTS, Dialect, Segment, fold
 from ..memory import give_back
 from ..manners import GROUPS, HEARD, MANNERS, SOUNDS, TONES, WEAK, preset_list
-from . import saida
+from . import breath, ear, saida
 from .base import EMPTY, RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, http
 from .cores import threads, tune
 
@@ -78,6 +80,7 @@ FILES: dict[str, dict[str, tuple[int, str]]] = {
         "edge/mimi_decoder_int8.onnx": (22599552, "7008df92f364372980819258bae820427ffb7ec6cf8c5b5f61e7be69e76a2af6"),
         "edge/text_conditioner_int8.onnx": (8274203, "0e2b36275200e0ec547dd45638b08b01faad01aa8f2d0ec52214f51a76d0eda1")},
     "saida": saida.FILES,
+    "quloq": ear.FILES,
 }
 
 
@@ -95,6 +98,7 @@ class Quality:
     place: str = "gapiring"      # MODELS_DIR ichidagi papka
     voice: str = ""              # model faqat shu ovoz uchun kerak
     title: str = "Gapiring Large V2"                 # ovoz kartasida yoziladigan nomi
+    tool: bool = False           # ovoz emas, yordamchi: bo'lmasa ham hammasi ishlayveradi
 
     @property
     def size(self) -> int:
@@ -107,7 +111,9 @@ QUALITIES = {q.key: q for q in (
     Quality("yengil", "Yengil", "edge", "int8", "Edge: kuchsiz kompyuterlar uchun, ovozi soddaroq", 4.9, 330, title="Gapiring Edge V2"))}
 SAIDA = Quality("saida", "Saida ovozi", "silero", "", "Silero: alohida ayol ovozi, juda yengil va tez", 22, 200,
                 saida.REPO, saida.REVISION, "silero", "saida", "Silero v5")
-MODELS = QUALITIES | {SAIDA.key: SAIDA}
+EAR = Quality("quloq", "Quloq", "asr", "", "Har bir gapni eshitib tekshiradi: so\u02bbz tushib qolsa yoki buzilsa, qayta o\u02bbqitadi", 27, 850,
+              ear.REPO, ear.REVISION, "quloq", title="FastConformer", tool=True)
+MODELS = QUALITIES | {SAIDA.key: SAIDA, EAR.key: EAR}
 DEFAULT_QUALITY = "tez"
 
 
@@ -130,8 +136,17 @@ STRETCH = {"tez": 1.15, "sekin": 0.87}
 NATIVE = {"tez": 0.78, "sekin": 1.36}                 # modelning o'z sur'ati gapni shuncha barobar qiladi (52 ta juftlikda o'lchangan)
 QUIET = {"tired", "soothing", "empathetic", "calm", "elderly"}      # ovozi past uslublar: shovqin chegarasi yumshoqroq
 LOUD = {"angry", "persuasive", "hurried"}
-SECONDS, HEAD = 0.117, 0.15                           # gap uzunligi: og'irlik birligiga (cutter.weight) + boshiga, soniya
+SECONDS, REST, HEAD = 0.09, 0.30, 0.17                # gap uzunligi: og'irlik birligiga (cutter.weight) + ichki tinish belgisiga + boshiga
+LENGTH, HUM = "davomiylik matnga mos emas", "so\u02bbzsiz g\u02bbo\u02bbng\u02bbirlash"
 TAIL = 0.65                                           # model har bir gapdan keyin shuncha jimlik ham o'qiydi
+
+
+def length(text: str, style: str, pace: str | None = None) -> float:
+    """Gap shu uslubda odatda necha soniya davom etadi."""
+    letters = sum(len(w) for w in re.findall(r"\b[A-Z]{2,6}\b", breath.stress(text)))              # qisqartma: har harfi bitta bo'g'in
+    rests = len(re.findall(r"[,;:.!?\u2026](?=[\"\u201d\u00bb)]*\s)|\s[\u2014\u2013-]\s", text))
+    usual = (SECONDS * (weight(text) + letters) + REST * rests + HEAD) * PACE.get(style, 1.0)
+    return usual * (1.0 if not pace else NATIVE[pace] if native_pace(style, pace) else 1 / STRETCH[pace])
 
 
 def native_pace(style: str, pace: str | None) -> bool:
@@ -174,7 +189,7 @@ class Store:
         q = MODELS[quality]
         busy = quality in self.tasks
         state = "loading" if busy else "ready" if self.folder(quality) else "error" if quality in self.errors else "absent"
-        return {"key": q.key, "label": q.label, "title": q.title, "voice": q.voice, "note": q.note, "mb": round(q.size / 1e6), "memory": q.memory, "state": state,
+        return {"key": q.key, "label": q.label, "title": q.title, "voice": q.voice, "tool": q.tool, "note": q.note, "mb": round(q.size / 1e6), "memory": q.memory, "state": state,
                 "progress": round(self.got.get(quality, 0) / q.size, 3) if busy else float(state == "ready"),
                 "error": self.errors.get(quality, "")}
 
@@ -288,6 +303,11 @@ class Own:
     name: str                    # model ichidagi ovoz nomi (voices/<nomi>.npy)
 
 
+AGES = {fold(a): a for a in ("ogil", "qiz", "osmir", "yosh", "orta", "katta", "bobo", "buvi")} | {
+    "ogilbola": "ogil", "qizbola": "qiz", "ortayosh": "orta", "kattayosh": "katta"}
+TONE_NAMES = {fold(t): t for t in ("ingichka", "o\u02bbrta", "yo\u02bbg\u02bbon")} | {"ortacha": "o\u02bbrta"}
+
+
 def own_voices() -> dict[str, Own]:
     """MODELS_DIR/ovozlar/<papka>: modelning o'zi va ovoz.json. Rozilik yozilmagan ovoz ro'yxatga chiqmaydi."""
     out = {}
@@ -303,7 +323,9 @@ def own_voices() -> dict[str, Own]:
             continue
         vid = "o-" + re.sub(r"[^a-z0-9]+", "-", card.parent.name.lower()).strip("-")
         sex = data.get("gender") if data.get("gender") in ("ayol", "erkak", "bola") else ""
+        age, tone = (fold(str(data.get(k, ""))) for k in ("age", "tone"))
         out[vid] = Own(Voice(vid, name, sex, str(data.get("note", ""))[:80], group="Qo\u02bbshilgan ovozlar", model=QUALITIES["tez"].title,
+                             age=AGES.get(age, ""), tone=TONE_NAMES.get(tone, ""),
                              license=f"{str(data.get('license', 'shaxsiy'))[:80]}. Rozilik: {consent[:80]}"), card.parent, sounds[0])
     return out
 
@@ -321,7 +343,10 @@ class Speaker:
         self.key: tuple[str, str] | None = None       # (papka, aniqlik)
         self.tts = None
         self.quality = ""
+        self.signs: list[float] = []                  # modelning "gap tugadi" qiymatlari (breath.watch)
         self.saida: saida.Saida | None = None         # yengil: asosiy model bilan birga turaveradi (dialogda almashib o'qiladi)
+        self.ear: ear.Ear | None = None               # tayyor gapni eshitadigan model (yuklab olingan bo'lsa)
+        self.deaf = False                             # quloq ochilmadi: ovoz usiz tayyorlanaveradi
         self.rate: dict[str, float] = {}              # sifat -> o'lchangan tezlik
         self.used = time.monotonic()
 
@@ -344,22 +369,33 @@ class Speaker:
             engine.ort = SimpleNamespace(InferenceSession=session, SessionOptions=ort.SessionOptions,
                                          GraphOptimizationLevel=ort.GraphOptimizationLevel)
         self.tts = Gapiring(q.model, precision=q.precision, threads=threads(), normalize=None, path=folder)
+        self.signs = breath.watch(self.tts)
         self.key, self.quality = key, "" if own else q.key
         log.info("Gapiring xotirada: %s, %.1f soniyada yuklandi", q.key if not own else folder.name, time.perf_counter() - started)
         return self.tts
 
     def say(self, text: str, voice: str, style: str, pace: str | None, seed: int, stop: threading.Event) -> np.ndarray:
         """float32 24 kHz. Har 0,24 soniyalik bo'lakdan keyin to'xtatish so'ralganini tekshiradi."""
-        m = MANNERS[style]
+        m, text = MANNERS[style], breath.stress(breath.respell(text))
         marks = {"serious": m.mark == "serious", "hesitant": m.mark == "hesitant"}
         if native_pace(style, pace):
             marks["pace"] = {"tez": "fast", "sekin": "slow"}[pace]
-        started, out = time.perf_counter(), []
-        for piece in self.tts.stream(text, voice, m.role, m.manner, seed, **marks):
-            if stop.is_set():
-                raise Stopped
-            out.append(piece)
-        x, self.used = np.concatenate(out) if out else np.zeros(0, np.float32), time.monotonic()
+        started, texts = time.perf_counter(), breath.pieces(text, m.role)
+        usual, parts = length(text, style, pace) if breath.brief(text) else 0.0, []
+        for part in texts:
+            sound: list[np.ndarray] = []
+            self.signs.clear()
+            for piece in self.tts.stream(part, voice, m.role, m.manner, seed, **marks):
+                if stop.is_set():
+                    raise Stopped
+                sound.append(piece)
+                if usual and (end := breath.said(so_far := np.concatenate(sound), text, usual, self.signs, PACE.get(style, 1) > 1.55)):
+                    x = so_far[:int((end + 0.06) * RATE)].copy()
+                    x[-240:] *= np.linspace(1, 0, 240, dtype=np.float32)[-len(x[-240:]):]
+                    sound = [x, np.zeros(int(0.35 * RATE), np.float32)]
+                    break
+            parts.append(np.concatenate(sound) if sound else np.zeros(0, np.float32))
+        x, self.used = breath.join(parts, texts), time.monotonic()
         if self.quality and len(x) > RATE:
             now = len(x) / RATE / max(1e-3, time.perf_counter() - started)
             self.rate[self.quality] = 0.8 * self.rate.get(self.quality, now) + 0.2 * now
@@ -369,16 +405,27 @@ class Speaker:
         if self.saida is None or self.saida.folder != folder:
             self.saida = saida.Saida(folder)
         self.used = time.monotonic()
-        return self.saida.say(text, pace, seed)
+        return self.saida.say(breath.stress(text), pace, seed)
+
+    def hear(self, folder: Path, x: np.ndarray, text: str) -> ear.Heard | None:
+        """Gapni eshitadi. Quloq ishlamasa (xotira yetmadi, fayl buzildi) - None."""
+        try:
+            if not self.deaf and (self.ear is None or self.ear.folder != folder):
+                self.ear = ear.Ear(folder)
+            return None if self.deaf else self.ear.check(x, text)
+        except Exception as e:                        # yordamchi tekshiruv tufayli tayyor ovoz yo'qolmasin
+            log.warning("quloq ishlamadi: %s: %s", type(e).__name__, e)
+            self.ear, self.deaf = None, True
+            return None
 
     def rest(self, seconds: float) -> None:
         """Shuncha vaqt ishlatilmagan modelni xotiradan bo'shatadi: keyingi ovozda bir-ikki soniyada qaytadi."""
-        if (self.tts or self.saida) and time.monotonic() - self.used >= seconds:
+        if (self.tts or self.saida or self.ear) and time.monotonic() - self.used >= seconds:
             self.forget()
             log.info("Gapiring xotiradan bo'shatildi")
 
     def forget(self) -> None:
-        self.tts, self.key, self.quality, self.saida = None, None, "", None
+        self.tts, self.key, self.quality, self.saida, self.ear, self.deaf = None, None, "", None, None, False
         give_back()
 
 
@@ -430,7 +477,7 @@ class GapiringEngine(TTSEngine):
     description = "Haqiqiy o\u02bbzbekcha ovoz. Saytning o\u02bbzida ishlaydi: kalit, to\u02bblov va tashqi xizmat kerak emas."
     default_style = "assistant-neutral"
     dialect = Dialect(styles={fold(m.write): k for k, m in MANNERS.items()}, write={k: m.write for k, m in MANNERS.items()},
-                      tones=TONES, sounds=SOUNDS, weak=WEAK, usual=default_style, paces=True)
+                      tones=TONES, sounds=SOUNDS, weak=WEAK, usual=default_style, paces=True, words=breath.WHOLE)
 
     def __init__(self) -> None:
         self.store, self.speaker = Store(), Speaker()
@@ -450,7 +497,8 @@ class GapiringEngine(TTSEngine):
         return not self.trouble()
 
     def models(self) -> list[dict]:
-        return [self.store.status(k) | {"loaded": self.speaker.quality == k or k == "saida" and self.speaker.saida is not None} for k in offered()]
+        extra = {"saida": self.speaker.saida, "quloq": self.speaker.ear}
+        return [self.store.status(k) | {"loaded": self.speaker.quality == k or extra.get(k) is not None} for k in offered()]
 
     def info(self) -> dict:
         return super().info() | {"trouble": self.trouble(), "models": self.models(), "version": VERSION, "default_model": usual(),
@@ -499,12 +547,12 @@ class GapiringEngine(TTSEngine):
             await loop.run_in_executor(self.speaker.pool, self.speaker.rest, limit)
 
     async def rest(self) -> None:
-        if self.speaker.tts or self.speaker.saida:
+        if self.speaker.tts or self.speaker.saida or self.speaker.ear:
             await asyncio.get_running_loop().run_in_executor(self.speaker.pool, self.speaker.forget)
 
     async def release(self, quality: str) -> None:
         """Shu model xotirada bo'lsa, bo'shatadi (fayli o'chirilishidan oldin)."""
-        if self.speaker.quality == quality or quality == "saida":
+        if self.speaker.quality == quality or quality in ("saida", "quloq"):
             await asyncio.get_running_loop().run_in_executor(self.speaker.pool, self.speaker.forget)
 
     async def close(self) -> None:
@@ -556,9 +604,7 @@ class GapiringEngine(TTSEngine):
         """Bo'lak taxminan necha soniya chiqadi."""
         if unit.voice == "saida":
             return 0.127 * weight / saida.PACES.get(unit.pace or "", 1.0) / unit.rate
-        m = MANNERS.get(unit.emotion or "")
-        pace = 1.0 if not unit.pace else NATIVE[unit.pace] if native_pace(unit.emotion or "", unit.pace) else 1 / STRETCH[unit.pace]
-        return (SECONDS * weight + HEAD) * (PACE.get(m.key, 1.0) if m else 1.0) * pace / unit.rate
+        return length(unit.text, unit.emotion or "", unit.pace) / unit.rate
 
     def estimate(self, seconds: float, units: int, model: str) -> float:
         """Shuncha gapli, shuncha soniyalik ovozni tayyorlash vaqti."""
@@ -607,21 +653,49 @@ class GapiringEngine(TTSEngine):
             self.ready(None, "saida")
         voice, best = "" if folder else self._prepare(unit), None
         style = unit.emotion if unit.emotion in MANNERS else self.default_style
-        manner = MANNERS[style].manner
-        for n in range(3 if check else 1):
+        manner, short = MANNERS[style].manner, not folder and breath.brief(unit.text)
+        usual = self.seconds(replace(unit, rate=1.0), weight(unit.text))
+        most = 1.6 * usual + 0.1 if short else 1.8 * usual + 0.5 + 1.5 * unit.text.count("[")      # bundan uzuni: o'zidan so'z qo'shgan
+        drawn = re.search(r"([^\W\d_])\1\1", unit.text)         # "Vooooy": bu yerda uzun tovush matnning o'zida bor
+        listener, notes = self.store.folder("quloq") if check and "quloq" in offered() else None, set()
+        for n in range((6 if short else 3) if check else 1):
             seed = unit.take + 7919 * n
             x = (self.speaker.say_saida(folder, unit.text, unit.pace, seed) if folder
                  else self.speaker.say(unit.text, voice, style, unit.pace, seed, stop))
-            clip = _clip(x, unit, seed)
+            clip, doubt = _clip(x, unit, seed), False
             if check:
                 report = listen.check(x, RATE, [unit.text.replace("[", "<").replace("]", ">")], None,
                                       quiet_style=manner in QUIET, loud_style=manner in LOUD)
                 clip.faults, clip.score = report.faults, report.score
+                if clip.faults != ["bo\u02bbsh audio"] and not drawn:
+                    if not 0.45 * usual <= clip.speech <= most:
+                        clip.faults = [*(f for f in clip.faults if f != LENGTH), LENGTH]
+                        clip.score += 10 + 20 * abs(math.log(max(0.05, clip.speech) / usual))
+                    if (drone := breath.hum(x)) > breath.HUM:
+                        clip.faults.append(HUM)
+                        clip.score += 10 + 20 * drone
+                if listener and clip.faults != ["bo\u02bbsh audio"]:
+                    doubt = self._listen(listener, x, unit.text, clip, notes)
             if best is None or clip.score < best.score:
                 best = clip
-            if not clip.faults:
+            if not clip.faults and (not doubt or n > 1):
                 break
         return best
+
+    def _listen(self, folder: Path, x: np.ndarray, text: str, clip: Clip, notes: set[str]) -> bool:
+        """Gapni eshitib, nuqsonini yozib qo'yadi. True - aniq xato emas, lekin yana bir marta o'qib ko'rishga arziydi.
+
+        Ikki xil o'qish bir xil eshitilsa, bu tinglovchining o'z imlosi (brend, ism): gap buzilgan deyilmaydi, vaqt ham ketmaydi."""
+        if not (got := self.speaker.hear(folder, x, text)):
+            return False
+        same, doubt = " ".join(ear.words(got.text)), got.doubt
+        if same in notes:
+            got.faults, doubt = [f for f in got.faults if f != ear.BROKEN], False
+        notes.add(same)
+        clip.faults += [f for f in got.faults if f not in clip.faults]
+        clip.missing = got.missing if listen.LOST in got.faults else []
+        clip.score += 10 * len(got.faults) + 40 * got.wrong / got.total
+        return doubt
 
     async def finish(self, units: list[Unit], clips: list[Clip], pitch: float = 0.0, timbre: float = 0.0) -> list[Clip]:
         """Sur'atni model o'zi bajara olmaydigan uslublarda tezlik shu yerda beriladi."""

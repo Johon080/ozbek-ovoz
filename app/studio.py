@@ -43,6 +43,7 @@ from .scene import AMBIENCE
 from .tts import (DEFAULT_ENGINE, ENGINES, Plan, Render, Stock, TTSError, get_engine, make_plan, reading_changes, render,
                   reuse)
 from .tts.base import RATE, TTSEngine
+from .tts.render import breather
 from .tts.gemini import PACE, clock, limited_until, make_runs
 from .web import STATIC, asset, client_ip, read_limited
 
@@ -50,7 +51,7 @@ log = logging.getLogger("ozbek-ovoz.studio")
 router = APIRouter()
 custom_voices = lambda engine: []  # noqa: E731   main.py bazadagi (rozilik bilan qo'shilgan) ovozlarni ulaydi
 V1_STYLES = {"tabiiy": None, "oddiy": None, "diktor": "jiddiy"}
-MUSIC_DAYS, MUSIC_MB = 7, 90
+MUSIC_DAYS, MUSIC_MB = 7, 90                     # umumiy serverda; o'z kompyuterida musiqa loyihalar bilan birga turadi
 
 
 # ====================================================================== so'rovlar
@@ -77,11 +78,12 @@ class TTSRequest(BaseModel):
     ambience: str | None = Field(None, max_length=20, description="Fon tovushi: yomgir, dengiz, shamol, olov, tun, sokin")
     ambience_volume: float = Field(0.3, ge=0.0, le=1.0)
     effects_volume: float = Field(0.6, ge=0.0, le=1.0, description="[effekt: ...] tovushlarining balandligi")
+    voice_volume: float = Field(0.0, ge=-12, le=6, description="Ovoz odatdagidan necha dB baland (musiqa va fon o'z joyida qoladi)")
 
     def options(self) -> dict:
         """make_plan uchun."""
         engine = get_engine(self.engine)
-        return {"dialog": self.dialog, "speakers": self.speakers, "read_numbers": self.read_numbers,
+        return {"dialog": self.dialog, "speakers": self.speakers, "read_numbers": self.read_numbers or engine.local,
                 "style": engine.style(V1_STYLES.get(self.style, self.style) if self.style else None),
                 "lexicon": {k: v for k, v in self.lexicon.items() if k.strip() and v.strip() and len(k) + len(v) < 200},
                 "pace": self.pace if engine.dialect else None, "model": engine.quality(self.model)}
@@ -90,7 +92,7 @@ class TTSRequest(BaseModel):
         """render uchun: ovozdan tashqari hamma narsa."""
         return {"pitch": self.pitch, "timbre": self.timbre, "music": _music(self), "music_volume": self.music_volume,
                 "ambience": self.ambience if self.ambience in AMBIENCE else None, "ambience_volume": self.ambience_volume,
-                "effects_volume": self.effects_volume}
+                "effects_volume": self.effects_volume, "voice_volume": self.voice_volume}
 
     def tempo(self) -> float:
         m = re.match(r"^\s*([+-]?\d{1,3})\s*%\s*$", self.rate or "")
@@ -119,23 +121,20 @@ def visitor(request: Request, response: Response) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
-start_limiter = RateLimiter(20, 300, "Juda tez-tez bosildi. Bir necha daqiqadan keyin davom eting.")
-upload_limiter = RateLimiter(12, 600, "Fayllar juda ko\u02bbp yuklandi. O\u02bbn daqiqadan keyin davom eting.")
-check_limiter = RateLimiter(150, 60)
+start_limiter = RateLimiter(20, 300, "Juda tez-tez bosildi. Bir necha daqiqadan keyin davom eting.", shared=True)
+upload_limiter = RateLimiter(12, 600, "Fayllar juda ko\u02bbp yuklandi. O\u02bbn daqiqadan keyin davom eting.", shared=True)
+check_limiter = RateLimiter(150, 60, shared=True)
 day_limiter = RateLimiter(settings.MAX_DAY_CHARS, 86400,
                           f"Bir kunda ko\u02bbpi bilan {settings.MAX_DAY_CHARS:,} belgi ovozlashtirish mumkin. "
-                          "Bugungi limitingiz bu matnga yetmaydi: uni qisqartiring yoki ertaga davom eting.".replace(",", " "))
+                          "Bugungi limitingiz bu matnga yetmaydi: uni qisqartiring yoki ertaga davom eting.".replace(",", " "), shared=True)
 
 # Belgilar kam bo'lsa ham so'rov ko'p ketishi mumkin (har qatorda boshqa ovoz): bitta manzil kunlik limitni tugatmasin
-day_requests = RateLimiter(200, 86400, "Bugun juda ko\u02bbp audio tayyorlandi: bir kunlik limit tugadi. Ertaga davom eting.")
+day_requests = RateLimiter(200, 86400, "Bugun juda ko\u02bbp audio tayyorlandi: bir kunlik limit tugadi. Ertaga davom eting.", shared=True)
 
 
 def spend(engine: TTSEngine, address: str, chars: int) -> None:
-    """Bir kunlik belgilar. O'z kompyuteridagi modelda chegara yo'q; umumiy serverda lokal model alohida hisoblanadi (Google limitiga tegmaydi)."""
-    if not engine.local:
-        day_limiter.check(address, chars)
-    elif not settings.PERSONAL:
-        day_limiter.check(f"lokal {address}", chars)
+    """Bir kunlik belgilar (o'z kompyuterida chegara yo'q). Lokal model alohida hisoblanadi: Google limitiga tegmaydi."""
+    day_limiter.check(f"lokal {address}" if engine.local else address, chars)
 
 
 MAX_PAUSES = 300_000                             # bitta matndagi pauzalar jami, ms
@@ -231,7 +230,7 @@ def spoken_seconds(plan: Plan, engine: TTSEngine | None = None) -> float:
     for u in plan.units:
         total += engine.seconds(u, weight(u.text)) if engine and engine.local else (
             0.118 * weight(u.text) * PACE.get(u.emotion or "", 1.0) / u.rate)
-        total += 0.3 if u.pause is None else u.pause / 1000
+        total += max(0.3, breather(u.emotion)) if u.pause is None else u.pause / 1000
     return total + plan.lead / 1000
 
 
@@ -270,6 +269,9 @@ async def _prepare(req: TTSRequest) -> tuple[Plan, list]:
     return plan, voices
 
 
+CHAIN = 300                                      # shuncha oldingi audiogacha qidiriladi: har bir qator alohida sinab eshitilgan bo'lishi mumkin
+
+
 async def _pieces(req: JobRequest, plan: Plan) -> tuple[Stock, set[str]]:
     """Oldingi audiodan olinadigan gaplar. Unda yo'q gap undan ham oldingi variantlardan qidiriladi."""
     redo = {u.key for u in plan.units} if "*" in req.redo else set(req.redo)
@@ -277,9 +279,10 @@ async def _pieces(req: JobRequest, plan: Plan) -> tuple[Stock, set[str]]:
         return [], redo
     want = {u.key for u in plan.units} - redo
     stock: Stock = []
-    rid, seen = req.base, 0
-    while rid and want and seen < 6:
-        meta, seen = library.meta(rid), seen + 1
+    rid, seen = req.base, set()
+    while rid and want and rid not in seen and len(seen) < CHAIN:
+        meta = library.meta(rid)
+        seen.add(rid)
         if not meta:
             break
         if any(want & set(keys) for keys in library.keys(rid)):
@@ -345,12 +348,17 @@ def make_meta(rid: str, owner: str, req: TTSRequest, r: Render, voices: list, ba
 
 def _parent(rid: str | None) -> dict | None:
     """Variantlar guruhi uchun oldingi to'liq audio: orada bitta qatorni sinab eshitgan bo'lsa, u hisobga olinmaydi."""
-    for _ in range(6):
+    for _ in range(CHAIN):
         meta = library.meta(rid) if rid else None
         if not meta or not (meta.get("draft") or meta.get("partial")):
             return meta
         rid = meta.get("base")
     return None
+
+
+def has_background(request: dict) -> bool:
+    """Audioda ovozdan boshqa narsa ham bormi: musiqa, fon tovushi yoki [effekt: ...]. "Effekt" so'zining o'zi hisob emas."""
+    return bool(request.get("music_id") or request.get("ambience") or re.search(r"\[\s*effekt\b", cyr_to_lat(request.get("text") or ""), re.I))
 
 
 def result_view(meta: dict) -> dict:
@@ -359,7 +367,7 @@ def result_view(meta: dict) -> dict:
     out = {k: v for k, v in meta.items() if k not in ("owner",)}
     return out | {"audio": f"{base}.mp3", "srt": f"{base}.srt", "wav": f"{base}.wav",
                   "ogg": f"{base}.ogg", "expires": library.expires(meta["created"]),
-                  "tracks": bool(meta["request"].get("music_id") or meta["request"].get("ambience") or "effekt" in meta["request"]["text"])}
+                  "tracks": has_background(meta["request"])}
 
 
 async def _work(job: Job, stock: Stock, redo: set[str], scene: dict, voices: list) -> None:
@@ -562,9 +570,9 @@ async def api_stop(rid: str):
 
 @router.get("/api/history", dependencies=[Depends(admin)])
 async def api_history(owner: str = Depends(visitor)):
-    active = [job_view(j) for j in jobs.values() if j.owner == owner and j.active]
+    active = [job_view(j) for j in jobs.values() if j.owner == owner and j.active and not j.req.draft]      # sinov asosiy ish emas
     rows = []
-    for v in library.mine(owner):
+    for v in library.mine(owner, 5000 if settings.PERSONAL else 500):
         base = f"/api/audio/{public_id(v['id'])}/{v['name']}"
         rows.append({k: v.get(k) for k in ("id", "title", "created", "duration", "voice", "version", "root", "name", "engine")}
                     | {"audio": f"{base}.mp3", "srt": f"{base}.srt", "expires": library.expires(v["created"])})
@@ -663,10 +671,12 @@ async def _wav(folder: Path, only: str = "", opus: bool = False) -> IO[bytes]:
             if long:                                                           # soatlik OGG kichik: tayyor mp3 dan, WAV yig'ilmaydi
                 raise ValueError("uzun audio")
             req = TTSRequest(**meta["request"])
-            if only == "fon" and not (req.music_id or req.ambience or "effekt" in req.text):
+            if only == "fon" and not has_background(meta["request"]):
                 raise HTTPException(400, "Bu audioda musiqa ham, fon tovushi ham yo\u02bbq.")
+            options = req.options()                                            # rollar o'sha paytdagi ovozida qoladi, yangi model yuklangan bo'lsa ham
+            options["speakers"] = {r["name"]: r["voice"] for r in meta.get("roles") or []} | options["speakers"]
             await render(req.text, req.engine, req.voice, speed=meta.get("speed", 1.0), stock=await library.stock(meta["id"]),
-                         fresh_ok=False, wav=path, only=only or None, **req.scene(), **req.options())
+                         fresh_ok=False, wav=path, only=only or None, **req.scene(), **options)
         except (KeyError, ValueError, TTSError, AudioError, HTTPException) as e:
             if only:                                                           # alohida trek faqat bo'laklardan yig'iladi
                 raise e if isinstance(e, HTTPException) else HTTPException(
@@ -714,8 +724,9 @@ def sweep_music() -> None:
         except OSError:
             pass
     total = sum(size for _, size, _ in files)
+    days, most = (36500, 5000) if settings.PERSONAL else (MUSIC_DAYS, MUSIC_MB)
     for mtime, size, f in sorted(files, key=lambda x: x[0])[:-1]:
-        if mtime < time.time() - MUSIC_DAYS * 86400 or total > MUSIC_MB * 1024 * 1024 or f.suffix != ".mp3":
+        if mtime < time.time() - days * 86400 or total > most * 1024 * 1024 or f.suffix != ".mp3":
             f.unlink(missing_ok=True)
             total -= size
 

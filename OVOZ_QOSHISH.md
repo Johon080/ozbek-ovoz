@@ -35,12 +35,14 @@ data/modellar/ovozlar/aziza/
 {
   "name": "Aziza",
   "gender": "ayol",
+  "age": "katta",
+  "tone": "yoʻgʻon",
   "note": "katta yosh, muloyim",
   "consent": "2026-12-20, yozma rozilik, reklama va audiokitob uchun",
   "license": "shaxsiy foydalanish"
 }
 ```
 
-Sahifani yangilang: ovoz «Qoʻshilgan ovozlar» guruhida chiqadi va F1, M1 kabi hamma uslubda ishlaydi. `consent` yozilmagan ovoz roʻyxatga qoʻshilmaydi. Bu matn ovoz kartasida koʻrinadi: unga familiya, telefon va hujjat raqamini yozmang, imzolangan rozilikni oʻzingizda saqlang. `gender`: `ayol`, `erkak` yoki `bola`.
+Sahifani yangilang: ovoz «Qoʻshilgan ovozlar» guruhida chiqadi va F1, M1 kabi hamma uslubda ishlaydi. `consent` yozilmagan ovoz roʻyxatga qoʻshilmaydi. Bu matn ovoz kartasida koʻrinadi: unga familiya, telefon va hujjat raqamini yozmang, imzolangan rozilikni oʻzingizda saqlang. `gender`: `ayol`, `erkak` yoki `bola`. `age` (yozish shart emas): `ogil`, `qiz`, `osmir`, `yosh`, `orta`, `katta`, `bobo`, `buvi`; `tone`: `ingichka`, `oʻrta`, `yoʻgʻon`. Shu ikkisi yozilsa, ovoz oʻz toifasida («Bobo», «Qiz bola», «Yoʻgʻon» …) ham topiladi: yoshni odam haqiqatan shu yoshda boʻlsagina yozing.
 
 Model fayllari CC BY 4.0: yangi ovozda ham «Gapiring by Gapi, an adaptation of Kyutai Pocket TTS» yozuvi qoladi.

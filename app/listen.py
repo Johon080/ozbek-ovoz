@@ -166,13 +166,19 @@ def letters(text: str) -> str:
 _SOUND = str.maketrans({"q": "k", "x": "h", "\u011f": "g", "\u00f6": "o", "u": "o", "e": "i", "y": "i", "v": "b", "z": "s"})
 
 
-def _sound(word: str) -> str:
+def sound(word: str) -> str:
     """Tanish modeli adashtiradigan yaqin tovushlar bir xil bo'lsin: "diqqat" - "dekat", "chegirma" - "chekirma"."""
     return re.sub(r"(.)\1+", r"\1", word.translate(_SOUND))
 
 
 def _words(text: str) -> list[str]:
     return [w for w in (letters(p) for p in re.split(r"[\s\-\u2013\u2014/]+", bare(text))) if w]
+
+
+def shown(words: list[str], text: str) -> list[str]:
+    """Taqqoslash ko'rinishidagi so'zlar foydalanuvchiga odatdagi yozuvda aytiladi: "b\u00f6ladi" -> "bo\u02bbladi"."""
+    own = {letters(w): w.strip(" .,!?;:\u2026\"\u00ab\u00bb\u201c\u201d()") for w in re.split(r"[\s\-\u2013\u2014/]+", bare(text))}
+    return [own.get(w) or w.replace("\u00f6", "o\u02bb").replace("\u011f", "g\u02bb") for w in words]
 
 
 def _heard_text(words: list[Word]) -> str:
@@ -187,7 +193,7 @@ def compare(expected: str, words: list[Word]) -> tuple[list[str], list[str], flo
     for op, a, b, c, d in difflib.SequenceMatcher(None, want, got, autojunk=False).get_opcodes():
         if op == "equal":
             continue
-        left, right = _sound("".join(want[a:b])), _sound("".join(got[c:d]))
+        left, right = sound("".join(want[a:b])), sound("".join(got[c:d]))
         if left and right:
             near = difflib.SequenceMatcher(None, left, right, autojunk=False)
             if near.ratio() >= 0.6:                                # "rostdanmi" - "rostanmi": tanish xatosi

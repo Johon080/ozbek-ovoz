@@ -67,13 +67,16 @@ async def local_only(request: Request) -> None:
 
 
 class RateLimiter:
-    """Bitta manzildan `window` soniyada ko'pi bilan `limit` marta (yoki shuncha birlik)."""
+    """Bitta manzildan `window` soniyada ko'pi bilan `limit` marta (yoki shuncha birlik).
+
+    shared - chegara mehmonlar uchun: shaxsiy kompyuterda (PERSONAL) saytning egasini to'xtatmaydi."""
 
     def __init__(self, limit: int, window: float = 60,
-                 message: str = "Soʻrovlar juda koʻp. Bir daqiqadan keyin urinib koʻring."):
+                 message: str = "Soʻrovlar juda koʻp. Bir daqiqadan keyin urinib koʻring.", shared: bool = False):
         self.limit = limit
         self.window = window
         self.message = message
+        self.shared = shared
         self.hits: dict[str, list[tuple[float, float]]] = {}
 
     def used(self, key: str) -> float:
@@ -83,6 +86,8 @@ class RateLimiter:
         return sum(n for _, n in recent)
 
     def check(self, key: str, amount: float = 1) -> None:
+        if self.shared and settings.PERSONAL:
+            return
         if self.used(key) + amount > self.limit:
             raise HTTPException(429, self.message)
         self.hits[key].append((time.monotonic(), amount))

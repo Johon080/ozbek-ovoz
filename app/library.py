@@ -144,7 +144,7 @@ class Library:
         return out if at <= len(pcm) + RATE // 10 else []
 
     # ------------------------------------------------------------------ ro'yxat va tozalash
-    def mine(self, owner: str, limit: int = 60) -> list[dict]:
+    def mine(self, owner: str, limit: int) -> list[dict]:
         rows = [{"id": rid, **v} for rid, v in self.items.items() if v["owner"] == owner and not v["partial"] and not v["draft"]]
         return sorted(rows, key=lambda r: -r["created"])[:limit]
 

@@ -353,3 +353,18 @@ def test_install_scripts_are_well_formed():
     ps1 = (BASE_DIR / "ornat.ps1").read_bytes()
     assert not [b for b in ps1 if b > 126], "ornat.ps1 da faqat oddiy belgilar bo'lsin: eski PowerShell boshqasini buzadi"
     assert sys.version_info >= (3, 12)
+
+
+def test_own_server_ignores_keys_of_other_programs(monkeypatch, tmp_path):
+    """Tizimda boshqa dastur uchun qo'yilgan (balki pullik) Google kaliti bilinmay sarflanmaydi; data papkasi egasidan boshqaga yopiq."""
+    import uvicorn
+    ran = []
+    monkeypatch.setattr(uvicorn, "Server", lambda config: type("S", (), {"run": lambda self: ran.append((config.host, config.port))})())
+    monkeypatch.setattr(yurgiz, "PLACE", tmp_path / "data" / "yurgiz.json")
+    monkeypatch.setenv("GEMINI_API_KEY", "boshqa-dastur-kaliti")
+    monkeypatch.setenv("PERSONAL", "true")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    yurgiz.server(8019)
+    assert ran == [("127.0.0.1", 8019)] and "GEMINI_API_KEY" not in os.environ
+    assert os.name == "nt" or (tmp_path / "data").stat().st_mode & 0o077 == 0

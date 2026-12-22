@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from . import studio
 from .config import settings
-from .guard import RateLimiter, admin, admin_strict
+from .guard import RateLimiter, admin, admin_strict, auth_configured
 from .library import ID, library, new_id, public_id
 from .tts import DEFAULT_ENGINE, ENGINES, TTSError
 from .tts.gapiring import GapiringEngine, offered, usual
@@ -80,8 +80,15 @@ async def api_model_remove(name: str):
 
 
 # ====================================================================== loyihalar
-PROJECTS, PROJECT_SIZE, KEEP = 200, 400_000, 180            # bitta odamga, belgi, kun
-save_limiter = RateLimiter(60, 300, "Juda tez-tez saqlandi. Birozdan keyin davom eting.")
+PROJECTS, PROJECT_SIZE = 200, 1_600_000                     # bitta odamga; bayt
+save_limiter = RateLimiter(60, 300, "Juda tez-tez saqlandi. Birozdan keyin davom eting.", shared=True)
+
+
+async def shelf_here() -> None:
+    """Loyihalar o'z kompyuterida va parolli serverda shu yerda turadi. Parolsiz umumiy saytda - mehmonning o'z brauzerida:
+    begona odam serverning diskini to'ldira olmaydi, matni ham serverda qolmaydi."""
+    if not (settings.PERSONAL or auth_configured()):
+        raise HTTPException(404, "Bu saytda loyihalar brauzerning o\u02bbzida saqlanadi.")
 
 
 class Project(BaseModel):
@@ -102,37 +109,24 @@ def _read(path: Path) -> dict | None:
         return None
 
 
-def sweep_projects(root: Path | None = None) -> None:
-    """Umumiy saytda uzoq ochilmagan loyihalar joy egallab yotmasin. Shaxsiy kompyuterda o'chirilmaydi."""
-    if settings.PERSONAL:
-        return
-    for f in (root or settings.DATA_DIR / "loyiha").glob("*/*.json"):
-        try:
-            if f.stat().st_mtime < time.time() - KEEP * 86400:
-                f.unlink()
-        except OSError:
-            pass
+BRIEF = ("id", "name", "saved", "engine", "chars")
 
 
-studio.sweepers.append(sweep_projects)
-
-
-@router.get("/api/projects")
+@router.get("/api/projects", dependencies=[Depends(shelf_here)])
 async def api_projects(owner: str = Depends(studio.visitor)):
-    rows = [r for f in _folder(owner).glob("*.json") if (r := _read(f))]
-    keep = ("id", "name", "saved", "engine", "chars")
-    return {"items": sorted(({k: r.get(k) for k in keep} for r in rows), key=lambda r: -(r["saved"] or 0))}
+    def brief() -> list[dict]:                                    # matnlar emas, faqat ro'yxat xotirada qoladi
+        return [{k: r.get(k) for k in BRIEF} for f in _folder(owner).glob("*.json") if (r := _read(f))]
+    return {"items": sorted(await asyncio.to_thread(brief), key=lambda r: -(r["saved"] or 0))}
 
 
-@router.post("/api/projects")
+@router.post("/api/projects", dependencies=[Depends(shelf_here)])
 async def api_project_save(project: Project, request: Request, owner: str = Depends(studio.visitor)):
     save_limiter.check(studio.client_ip(request))
     rid = project.id or new_id()
     if not ID.fullmatch(rid):
         raise HTTPException(400, "Loyiha belgisi noto\u02bbg\u02bbri.")
     folder = _folder(owner)
-    text = json.dumps(project.data, ensure_ascii=False)
-    if len(text) > PROJECT_SIZE:
+    if len(json.dumps(project.data)) > PROJECT_SIZE:
         raise HTTPException(413, "Loyiha juda katta: matnni ikkiga bo\u02bbling.")
     path = folder / f"{rid}.json"
     if not path.exists() and sum(1 for _ in folder.glob("*.json")) >= PROJECTS:
@@ -143,13 +137,17 @@ async def api_project_save(project: Project, request: Request, owner: str = Depe
     def write() -> None:
         folder.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(row, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
+        try:
+            tmp.write_text(json.dumps(row), encoding="utf-8")
+            tmp.replace(path)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
     await asyncio.to_thread(write)
-    return {k: row[k] for k in ("id", "name", "saved", "engine", "chars")}
+    return {k: row[k] for k in BRIEF}
 
 
-@router.get("/api/projects/{rid}")
+@router.get("/api/projects/{rid}", dependencies=[Depends(shelf_here)])
 async def api_project(rid: str, owner: str = Depends(studio.visitor)):
     row = _read(_folder(owner) / f"{rid}.json") if ID.fullmatch(rid) else None
     if not row:
@@ -157,7 +155,7 @@ async def api_project(rid: str, owner: str = Depends(studio.visitor)):
     return row
 
 
-@router.delete("/api/projects/{rid}")
+@router.delete("/api/projects/{rid}", dependencies=[Depends(shelf_here)])
 async def api_project_delete(rid: str, owner: str = Depends(studio.visitor)):
     if not ID.fullmatch(rid) or not (path := _folder(owner) / f"{rid}.json").is_file():
         raise HTTPException(404, "Bu loyiha allaqachon o\u02bbchirilgan.")

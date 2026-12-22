@@ -9,6 +9,7 @@ import numpy as np
 from .. import listen
 from ..audio import to_float
 from ..cutter import activity, silences, weight
+from ..manners import MANNERS
 from ..normalize import normalize
 from .base import RATE, Clip, Unit
 
@@ -19,6 +20,16 @@ GAP = {"reklama": 0.4, "hayajon": 0.4, "tez": 0.3, "baqirib": 0.45, "jahl": 0.45
 # Ohangga qarab gap boshqalaridan necha dB past/baland bo'lishi mumkin: pichirlash eshitilsin, baqirish quloqni yormasin
 LEVEL = {"pichirlab": (-9, -3), "baqirib": (0, 5), "sokin": (-6, 0), "gamgin": (-5, 0), "charchab": (-5, 0),
          "yiglab": (-4, 1), "reklama": (-1, 2.5), "hayajon": (-1, 3), "jahl": (-2, 3.5)}
+
+
+def rest(style: str | None) -> float:
+    """Shu ohangdagi gapdan keyingi eng uzun tabiiy pauza, soniya."""
+    return MANNERS[style].gap if style in MANNERS else GAP.get(style or "", 0.6)
+
+
+def breather(style: str | None) -> float:
+    """Sekin uslublarda (diktant, ertak, taskin) lokal model gapdan keyin atigi 0,4 soniya kutadi: eng kam pauza, soniya."""
+    return rest(style) if style in MANNERS and rest(style) > 0.6 else 0.0
 
 
 @dataclass
@@ -165,14 +176,14 @@ def assemble(units: list[Unit], clips: list[Clip], lead: int = 0) -> Track:
     stops: list[tuple[float, float]] = []                          # (gap boshi, gap oxiri): subtitr shu yerda tugaydi
     for n, g in enumerate(groups):
         first, last, clip = units[g[0]], units[g[-1]], clips[g[0]]
-        limit = GAP.get(first.emotion or "", 0.6)
+        limit = rest(first.emotion)
         voice, split = to_float(clip.pcm), int(clip.speech * RATE)
         body, cuts = _tighten(voice[:split], limit + 0.2)
         low, high = LEVEL.get(first.emotion or "", (-2.5, 2.5))
         off = levels[g[0]] - ref
-        gain = 10 ** ((min(max(off, low), high) - off) / 20) if levels[g[0]] > -50 else 1.0
+        gain = 10 ** (((min(max(off, low), high) - off if levels[g[0]] > -50 else 0.0) + first.gain) / 20)
         tail = voice[split:]
-        natural = len(tail) / RATE
+        natural = max(len(tail) / RATE, breather(last.emotion))
         ending = n == len(groups) - 1
         if last.pause is not None:
             gap = last.pause / 1000
@@ -184,8 +195,8 @@ def assemble(units: list[Unit], clips: list[Clip], lead: int = 0) -> Track:
             after = units[groups[n + 1][0]]
             turn = after.speaker != last.speaker or after.voice != last.voice
             floor = 0.22 if turn or after.line != last.line else 0.08
-            gap = min(max(natural, floor), 0.55 if turn else max(limit, GAP.get(after.emotion or "", 0.6)))
-        keep = min(natural, gap)
+            gap = min(max(natural, floor), 0.55 if turn else max(limit, rest(after.emotion)))
+        keep = min(len(tail) / RATE, gap)
         sound = _fade(np.concatenate([body, tail[:int(keep * RATE)]]) * gain, 0.006, 0.02)
         out[at:at + len(sound)] = sound
         size = max(len(sound), int(round((len(body) / RATE + gap) * RATE)))

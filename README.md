@@ -35,6 +35,7 @@ irm https://raw.githubusercontent.com/Johon080/ozbek-ovoz/main/ornat.ps1 | iex
 | Qayerda turadi | `ozbek-ovoz` papkasi: audio va modellar `data` ichida, kalitlar `.env` da |
 | Yangilash | shu buyruqni qayta bering: audio, loyiha va kalitlar joyida qoladi |
 | Toʻxtatish | Sozlamalar → «Dasturni toʻxtatish» |
+| Kompyuter umumiy boʻlsa | kompyuterda boshqa odamning ham akkaunti bor boʻlsa, `.env` ga `ADMIN_PASSWORD=parol` yozing (login: admin). Aks holda dastur yoqiq turganda u ham saytni ocha oladi |
 | Butunlay oʻchirish | dasturni toʻxtatib, papkani va ish stolidagi belgini oʻchiring |
 
 Server faqat shu kompyuterning oʻzini tinglaydi (`127.0.0.1`): tarmoqqa ham, internetga ham port ochilmaydi. Gapiring va Saida tanlanganda matn ham, ovoz ham kompyuterdan chiqmaydi; Google ovozi tanlanganda matn Google serveriga yuboriladi.
@@ -73,8 +74,11 @@ Serverga 512 MB xotira yetadi: 20 000 belgilik matnda sayt 350 MB gacha oladi. X
 | Gapiring Large FULL («Toʻliq») | 1 307 MB | 2,3 GB | 0,8× | 4,3% |
 | Gapiring Edge («Yengil», kuchsiz kompyuter uchun) | 118 MB | 0,35 GB | 4,9× | 4,0% |
 | Saida (Silero v5) | 89 MB | 0,2 GB | 30× dan ortiq | boshqa matnlarda 3,2% |
+| «Quloq»: ovoz emas, tekshiruvchi (ixtiyoriy) | 458 MB | 0,85 GB | 25× | |
 
 \* Server protsessorining 2 ta oqimida (Xeon 2,3 GGs): 1 soniyada necha soniya ovoz tayyor boʻladi. \*\* 28 ta qiyin gap, ikki ovoz; nutqni tanish modeli shunday eshitgan, uning oʻzi ham haqiqiy odam yozuvlarida 4,6% xato qiladi. Toʻliq model aniqroq chiqmadi, shuning uchun odatda «Tez» tanlangan.
+
+**«Quloq» nima qiladi.** Tayyor boʻlgan har bir gapni nutqni tanish modeli eshitadi va matn bilan solishtiradi. Soʻz tushib qolgan, ortiqcha soʻz qoʻshilgan yoki soʻz buzilgan boʻlsa, gap boshqa urinishda qayta oʻqiladi va eng toʻgʻrisi olinadi; baribir toʻgʻrilanmasa, sahifada oʻsha gap yonida ogohlantirish chiqadi. Hammasi shu kompyuterning oʻzida. Uni «Ovoz modeli» sozlamasidan bir marta yuklab olasiz, xohlasangiz oʻchirasiz: usiz ham hamma ovoz ishlaydi. Talaffuzning chiroyi va aksentini bilmaydi, ularni quloq bilan oʻzingiz baholaysiz.
 
 **Kichik serverda (Railway va shunga oʻxshash).** Lokal ovozni onlayn saytning oʻzida ham ochsa boʻladi, faqat yengil modellar bilan. Oʻzgaruvchilar: `ENABLED_ENGINES=gapiring,gemini`, `GAPIRING_MODELS=yengil,saida` (ikkalasi 207 MB, birinchi ochilishda oʻzi yuklanadi), `MODEL_IDLE_MINUTES=10` (bekor turgan model xotirani boʻshatadi), 500 MB diskda `RENDER_STORE_MB=140`. Bunday serverda har bir mehmonga bitta matnda 20 000, bir kunda 60 000 belgi beriladi: bitta odam serverni band qilib qoʻymasin. Yadrosi 4 tadan kam serverda model bitta oqimda ishlaydi, bu ikki barobar tezroq.
 
@@ -82,7 +86,7 @@ Hech bir model 100% xatosiz emas. Raqam, sana va summalar «Qanday oʻqiladi» q
 
 **Gapiring nimani qila olmaydi:** pichirlash, baqirish, yigʻlash va hayronlik unda yoʻq, sayt buni aytadi va soxta effekt qoʻymaydi. Haqiqiy bola, bobo yoki buvi ovozi ham yoʻq: ton va tembr oʻzgartirilgan presetlarga «effekt» deb yozilgan. Yangi haqiqiy ovoz qoʻshish: [OVOZ_QOSHISH.md](OVOZ_QOSHISH.md).
 
-**Litsenziya.** Gapiring by [Gapi](https://gapi.uz), an adaptation of [Kyutai Pocket TTS](https://huggingface.co/kyutai/pocket-tts), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): [model sahifasi](https://huggingface.co/islomov/gapi-uz-gapiring-v2). Saida: [Silero](https://github.com/snakers4/silero-models) `v5_cis_base_nostress`, MIT. Bu yozuvlarni saytdan olib tashlamang.
+**Litsenziya.** Gapiring by [Gapi](https://gapi.uz), an adaptation of [Kyutai Pocket TTS](https://huggingface.co/kyutai/pocket-tts), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): [model sahifasi](https://huggingface.co/islomov/gapi-uz-gapiring-v2). Saida: [Silero](https://github.com/snakers4/silero-models) `v5_cis_base_nostress`, MIT. Quloq: [uzinfocom-edu-ai/asr-uz-fastconformer-large](https://huggingface.co/uzinfocom-edu-ai/asr-uz-fastconformer-large), Apache-2.0, ONNX nusxasi [OpenVoiceOS](https://huggingface.co/OpenVoiceOS-Model-Exports/asr-uz-fastconformer-large-onnx) dan. Bu yozuvlarni saytdan olib tashlamang.
 
 ## Ovoz dvigatellari
 

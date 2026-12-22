@@ -81,6 +81,7 @@ class Unit:
     key: str = ""                   # ovoz + ohang + matn: o'zgarmagan bo'lak qayta o'qitilmaydi
     pace: str | None = None         # "tez" | "sekin" (sur'atni o'zi boshqaradigan dvigatel uchun)
     rate: float = 1.0               # [tezlik 1.2]: tayyor ovozga oxirida beriladi, asl yozuv o'zgarmaydi
+    gain: float = 0.0               # [balandlik +3]: yig'ishda boshqa gaplarga nisbatan necha dB baland
     take: int = 0                   # 0 - odatdagi o'qish, boshqasi - "boshqacha o'qib ber"
     model: str = ""                 # qaysi model bilan: tez | toliq | yengil (tanlash mumkin bo'lgan dvigatelda)
     effects: list[tuple[int, str]] = field(default_factory=list)      # gap tugagach necha ms o'tib qaysi effekt chalinadi

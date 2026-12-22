@@ -8,6 +8,7 @@ Server faqat shu kompyuterning oʻzini tinglaydi (127.0.0.1): tarmoqqa ham, inte
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -143,6 +144,10 @@ def server(port: int) -> None:
     if sys.stdout is None or sys.stderr is None:                       # Windows, oynasiz (pythonw)
         sys.stdout = sys.stderr = open(LOG, "a", encoding="utf-8", buffering=1)
     os.environ.setdefault("PERSONAL", "true")
+    os.environ.pop("GEMINI_API_KEY", None)                             # faqat saytda yozilgan kalit: boshqa dasturning (balki pullik) kaliti sarflanmasin
+    PLACE.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        PLACE.parent.chmod(0o700)                                      # kompyuterdagi boshqa foydalanuvchi matn va audiolarni oʻqiy olmasin
     if not os.environ.get("FFMPEG_BIN") and (tool := ffmpeg()):
         os.environ["FFMPEG_BIN"] = tool
     import uvicorn

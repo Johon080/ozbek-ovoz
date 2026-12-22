@@ -131,6 +131,12 @@ def test_pace_is_a_mark_not_a_style():
     assert g.native_pace("narrator-article", "sekin") and not g.native_pace("assistant-neutral-hesitant", "tez")
 
 
+def test_english_names_of_breath_are_understood():
+    for tag in ("[breath]", "[inhale]", "[exhales]"):
+        p = _plan(f"{tag} Salom, do\u02bbstlar.")
+        assert "[breath]" in p.units[0].text and not p.unknown, tag
+
+
 def test_same_text_still_reads_on_google():
     s = parse_script("[ertak] Bir bor ekan. [operator samimiy] Salom. [effekt: pop] [yangiliklar] Bugun.")
     assert not s.unknown and [x.emotion for x in s.segments if x.kind == "text"][0] == "hikoya"
@@ -290,7 +296,7 @@ def test_model_not_ready_is_explained(local, monkeypatch):
 
 def test_own_voice_needs_written_consent(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "MODELS_DIR", tmp_path)
-    for name, card in (("buvi", {"name": "Buvijon", "gender": "ayol", "consent": "2026-12-20, yozma", "license": "shaxsiy"}),
+    for name, card in (("buvi", {"name": "Buvijon", "gender": "ayol", "consent": "2026-12-20, yozma", "license": "shaxsiy", "age": "Buvi", "tone": "yo'g'on"}),
                        ("begona", {"name": "Begona", "gender": "erkak"})):
         (tmp_path / "ovozlar" / name / "voices").mkdir(parents=True)
         (tmp_path / "ovozlar" / name / "voices" / "v.npy").write_bytes(b"x")
@@ -299,6 +305,7 @@ def test_own_voice_needs_written_consent(monkeypatch, tmp_path):
     voices = {v.id: v for v in asyncio.run(ENGINE.voices())}
     assert "o-buvi" in voices and "Rozilik: 2026-12-20" in voices["o-buvi"].license and voices["o-buvi"].real
     assert not any("begona" in v for v in voices)
+    assert voices["o-buvi"].age == "buvi" and voices["o-buvi"].tone == "yo\u02bbg\u02bbon" and voices["f1"].age == ""          # yoshi faqat egasi yozsa aytiladi
 
 
 # ====================================================================== model fayllarini yuklash
@@ -562,7 +569,8 @@ def test_models_can_be_managed(client, monkeypatch):
     monkeypatch.setattr(ENGINE.store, "start", lambda q: calls.append(("start", q)))
     monkeypatch.setattr(ENGINE.store, "remove", lambda q: calls.append(("remove", q)))
     m = client.get("/api/models").json()
-    assert [x["key"] for x in m["models"]] == ["tez", "toliq", "yengil", "saida"] and m["default"] == "tez" and m["models"][0]["mb"] == 347
+    assert [x["key"] for x in m["models"]] == ["tez", "toliq", "yengil", "saida", "quloq"] and m["default"] == "tez" and m["models"][0]["mb"] == 347
+    assert [x["key"] for x in m["models"] if x["tool"]] == ["quloq"]                    # ovoz emas, tekshiruvchi: tanlanmaydi, faqat yuklanadi
     assert client.post("/api/models/yengil").status_code == 202 and client.post("/api/models/boshqa").status_code == 404
     assert client.delete("/api/models/toliq").status_code == 200
     assert calls == [("start", "yengil"), ("remove", "toliq")]
@@ -599,7 +607,7 @@ def test_small_server_offers_only_the_light_models(client, monkeypatch):
     assert "saida" not in [v["id"] for v in client.get("/api/voices?engine=gapiring").json()["voices"]]
     for wrong in ([], ["yo'q"], ["saida"]):                                             # xato yozilsa sayt ovozsiz qolmaydi
         monkeypatch.setattr(settings, "GAPIRING_MODELS", wrong)
-        assert g.usual() == "tez" and g.offered() == ["tez", "toliq", "yengil", "saida"]
+        assert g.usual() == "tez" and g.offered() == ["tez", "toliq", "yengil", "saida", "quloq"]
 
 
 def test_listed_models_are_fetched_at_start(monkeypatch):
@@ -631,7 +639,7 @@ def test_few_cores_use_one_thread(tmp_path, monkeypatch):
     (tmp_path / "cpu").mkdir()
     (tmp_path / "cpu" / "cpu.cfs_period_us").write_text("100000\n", encoding="utf-8")
     for quota, n in (("-1\n", 8), ("50000\n", 0.5)):
-        (tmp_path / "cpu" / "cpu.cfs_quota_us").write_text(quota)
+        (tmp_path / "cpu" / "cpu.cfs_quota_us").write_text(quota, encoding="utf-8")
         assert cores.cores(tmp_path) == n
 
     class Options:
@@ -676,7 +684,17 @@ def test_idle_model_leaves_the_memory(monkeypatch):
     assert s.tts is None and s.key is None
 
 
-def test_projects_are_saved_and_private(client):
+def test_public_site_keeps_no_projects(client):
+    """Parolsiz umumiy saytda loyiha mehmonning brauzerida turadi: begona odam serverning diskini ham, xotirasini ham to'ldira olmaydi."""
+    for call in (client.get("/api/projects"), client.post("/api/projects", json={"name": "x", "data": {"text": "a"}}),
+                 client.get("/api/projects/" + "a" * 32), client.delete("/api/projects/" + "a" * 32)):
+        assert call.status_code == 404
+    assert not (settings.DATA_DIR / "loyiha").exists()
+
+
+def test_projects_are_saved_and_private(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_KEY", "kalit")
+    client.headers["X-API-Key"] = "kalit"
     data = {"text": "Salom. [ertak] Bir bor ekan.", "engine": "gapiring", "voice": "m1", "favourite": ["f1"]}
     saved = client.post("/api/projects", json={"name": " Yangi yil ", "data": data}).json()
     assert saved["name"] == "Yangi yil" and saved["chars"] == len(data["text"])
@@ -684,6 +702,8 @@ def test_projects_are_saved_and_private(client):
     assert again["id"] == saved["id"] and [p["name"] for p in client.get("/api/projects").json()["items"]] == ["Yangi yil 2"]
     assert client.get(f"/api/projects/{saved['id']}").json()["data"]["voice"] == "f1"
     assert client.post("/api/projects", json={"name": "x", "data": {"text": "a" * local_api.PROJECT_SIZE}}).status_code == 413
+    odd = client.post("/api/projects", content=b'{"name": "x", "data": {"text": "yarim belgi \\ud800"}}', headers={"content-type": "application/json"})
+    assert odd.status_code == 200 and client.delete(f"/api/projects/{odd.json()['id']}").status_code == 200
     assert client.post("/api/projects", json={"id": "../../etc", "name": "x"}).status_code == 400
     client.cookies.clear()
     assert client.get("/api/projects").json()["items"] == [] and client.get(f"/api/projects/{saved['id']}").status_code == 404
@@ -722,7 +742,7 @@ def test_own_computer_queues_new_jobs(client, local, monkeypatch):
 
 def test_short_rest_paths(client):
     h = client.get("/api/v1/health").json()
-    assert h["ok"] and h["engines"]["gapiring"]["local"] and set(h["engines"]["gapiring"]["models"]) == {"tez", "toliq", "yengil", "saida"}
+    assert h["ok"] and h["engines"]["gapiring"]["local"] and set(h["engines"]["gapiring"]["models"]) == {"tez", "toliq", "yengil", "saida", "quloq"}
     assert client.get("/api/v1/voices?engine=gapiring").json()["default"] == "f1"
     assert client.get("/api/v1/presets?engine=gapiring").json()["presets"][0]["key"] == "reklama"
     r = client.post("/api/v1/synthesis", json={"text": "Salom dunyo.", "engine": "gapiring", "voice": "m1"})
@@ -747,6 +767,164 @@ def test_cancel_path(client, local):
 def test_status_lists_scene(client):
     s = client.get("/api/status").json()
     assert {a["key"] for a in s["ambience"]} == set(AMBIENCE) and {e["key"] for e in s["emotions"]["effects"]} == set(EFFECTS)
+
+
+# ====================================================================== balandlik, pauza, effekt
+def _loud(x) -> float:
+    return 20 * np.log10(np.sqrt((np.asarray(x, float) ** 2).mean()) + 1e-9)
+
+
+def test_each_line_and_the_whole_voice_have_their_own_loudness(local, tmp_path):
+    line = "Bugun havo juda yaxshi, quyosh charaqlab turibdi."
+    r = asyncio.run(_render(f"{line}\n[balandlik +5] {line}\n[balandlik pastroq] {line}"))
+    a, b, c = (_loud(r.track.pcm[int(x * RATE):int(y * RATE)]) for x, y in r.track.spans)
+    assert 4 < b - a < 6 and -4 < c - a < -2 and np.array_equal(r.clips[0].pcm, r.clips[1].pcm)              # asl yozuv bir xil
+
+    def wav(only=None, **k):
+        path = str(tmp_path / "x.wav")
+        asyncio.run(_render(line, only=only, wav=path, ambience="yomgir", **k))
+        with wave.open(path) as w:
+            return _loud(np.frombuffer(w.readframes(w.getnframes()), np.int16))
+    assert -7 < wav("ovoz", voice_volume=-6) - wav("ovoz") < -5
+    assert abs(wav("fon", voice_volume=-6) - wav("fon")) < 0.5 and abs(wav("asl", voice_volume=-6) - wav("asl")) < 0.1
+    p = _plan("[balandlik baland] Salom. [balandlik zor] Xayr. [\u0431\u0430\u043b\u0430\u043d\u0434\u043b\u0438\u043a -40] Mayli.")
+    assert [u.gain for u in p.units] == [6.0, 6.0, -12.0] and p.unknown[0]["suggest"] == "balandlik +3"
+
+
+def test_raw_voice_does_not_follow_speed(local, tmp_path):
+    frames = []
+    for speed in (1.0, 1.5):
+        path = str(tmp_path / "x.wav")
+        asyncio.run(_render("Salom. Bugun havo yaxshi.", speed=speed, only="asl", wav=path))
+        with wave.open(path) as w:
+            frames.append(w.getnframes())
+    assert abs(frames[0] - frames[1]) < 200
+
+
+def test_last_effect_plays_to_its_end(local):
+    from app.scene import effect_seconds
+    r = asyncio.run(_render("Salom, aziz do\u02bbstlar! [effekt: qo\u02bbng\u02bbiroq]"))
+    assert r.duration > r.spans[-1][1] + effect_seconds("qongiroq") - 0.1
+    r = asyncio.run(_render("Salom, aziz do\u02bbstlar, bugun sizlarga ajoyib yangilik bor! [effekt: qo\u02bbng\u02bbiroq]", seconds=9))
+    assert abs(r.duration - 9) < 0.3 or any(n["code"] == "fit" for n in r.notes)
+
+
+def test_pause_after_a_sentence_follows_the_style(local):
+    def gap(style):
+        r = asyncio.run(_render("Bugun havo juda yaxshi.\nErtaga ham shunday bo\u02bbladi.", style=style))
+        return r.track.spans[1][0] - r.track.spans[0][1]
+    hurried, plain, tale, dictation = map(gap, ("emotional-hurried", "assistant-neutral", "narrator-tale", "assistant-dictation"))
+    assert hurried < plain < tale < dictation and dictation > 0.8
+
+
+def test_half_of_a_paused_sentence_can_be_redone(local):
+    """Lokal model har bo'lakni alohida o'qiydi: bittasi qayta o'qilsa, ikkinchisi joyida qoladi."""
+    text = "Bugun havo yaxshi [pauza 800ms] ertaga ham shunday bo\u02bbladi."
+    r = asyncio.run(_render(text))
+    assert len(r.plan.units) == 2
+    again = asyncio.run(_render(text, stock=r.stock(), redo={r.plan.units[1].key}))
+    assert again.fresh == 1 and np.array_equal(again.clips[0].pcm, r.clips[0].pcm)
+
+
+def test_numbers_are_always_read_by_the_local_voice(local):
+    """Lokal model raqamni o'zi o'qiy olmaydi: sozlama o'chiq bo'lsa ham so'zga aylantiriladi."""
+    asyncio.run(_render("Narxi 527 000 so\u02bbm.", read_numbers=False))
+    assert "527" not in local.calls[0]["text"] and "besh yuz yigirma yetti ming" in local.calls[0]["text"]
+
+
+def test_redone_saida_line_is_never_the_same():
+    from app.tts import _take
+    for seed in range(1, 9):
+        assert all(_take(f"tez:{seed}") % saida.VARIANTS != seed % saida.VARIANTS for _ in range(20))
+    assert _take("") > 0 and saida.cyrillic("Caf\u00e9 M\u00fcller") == "\u043a\u0430\u0444\u0435 \u043c\u0443\u043b\u043b\u0435\u0440".replace("\u043a", saida.cyrillic("c"))
+
+
+# ====================================================================== o'z kompyuterida chegara yo'q
+def test_only_visitors_are_rate_limited(client, monkeypatch):
+    for limiter in (studio.start_limiter, studio.upload_limiter, studio.check_limiter):
+        monkeypatch.setattr(limiter, "limit", 3)
+    ask = lambda: [client.post("/api/check", json={"text": "Salom.", "engine": "gapiring"}).status_code for _ in range(5)]
+    assert ask() == [200] * 3 + [429] * 2
+    monkeypatch.setattr(settings, "PERSONAL", True)
+    client.base_url = "http://localhost"
+    assert ask() == [200] * 5
+    for n in range(5):
+        make(client, f"Gap {n}.")
+    names = [client.post("/api/music", files={"file": ("x.mp3", b"bu musiqa emas", "audio/mpeg")}).status_code for _ in range(5)]
+    assert 429 not in names
+
+
+def test_music_stays_on_the_own_computer(monkeypatch, tmp_path):
+    import os
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    (tmp_path / "music").mkdir()
+
+    def fill():
+        for name, days in (("eski", 40), ("yangi", 0)):
+            (tmp_path / "music" / f"{name}.mp3").write_bytes(b"x")
+            os.utime(tmp_path / "music" / f"{name}.mp3", (time.time() - days * 86400,) * 2)
+    for personal, left in ((True, ["eski", "yangi"]), (False, ["yangi"])):
+        monkeypatch.setattr(settings, "PERSONAL", personal)
+        fill()
+        studio.sweep_music()
+        assert sorted(f.stem for f in (tmp_path / "music").glob("*")) == left
+
+
+def test_history_is_not_cut(client, monkeypatch):
+    res = make(client)
+    owner, row = next((v["owner"], v) for k, v in studio.library.items.items() if k == res["id"])
+    for n in range(80):
+        monkeypatch.setitem(studio.library.items, f"{n:032x}", row | {"created": row["created"] - n - 1, "title": f"audio {n}", "root": f"{n:032x}"})
+    assert len(client.get("/api/history").json()["items"]) == 81 and len(studio.library.mine(owner, 10)) == 10
+
+
+# ====================================================================== qatorlarni sinash va tahrirlash
+def test_ten_tried_lines_are_all_reused(client, local):
+    """Har qator alohida eshitilgan bo'lsa, to'liq audioda hech narsa qayta o'qilmaydi."""
+    lines, base = [f"Bu {w} qator matni." for w in ("birinchi", "ikkinchi", "uchinchi", "to'rtinchi", "beshinchi", "oltinchi", "yettinchi", "sakkizinchi",
+                                                    "to'qqizinchi", "o'ninchi")], None
+    for line in lines:
+        base = make(client, line, draft=True, **({"base": base} if base else {}))["id"]
+    local.calls.clear()
+    assert make(client, "\n".join(lines), base=base)["fresh"] == 0 and not local.calls
+    assert len(client.get("/api/history").json()["items"]) == 1
+
+
+def test_edited_lines_stay_one_audio(client):
+    lines = [f"Bu {n} raqamli qator, unda oddiy gap yozilgan." for n in range(10)]
+    first = make(client, "\n".join(lines))
+    base = first["id"]
+    for n in range(8):                                                                  # sakkizta qator tahrirlanib, har biri sinab eshitildi
+        lines[n] = lines[n].replace("oddiy", "yangi")
+        base = make(client, lines[n], draft=True, base=base)["id"]
+    last = make(client, "\n".join(lines), base=base)
+    assert last["root"] == first["root"] and last["version"] == 2 and last["fresh"] == 0
+
+
+def test_trial_is_not_shown_as_the_main_work(client, local):
+    local.slow = 0.05
+    r = client.post("/api/jobs", json={"text": "Bu sinov qatori sekin o\u02bbqiladi.", "engine": "gapiring", "draft": True})
+    assert r.status_code == 202 and client.get("/api/history").json()["active"] == []
+    main_job = client.post("/api/jobs", json={"text": "Bu asosiy matn.", "engine": "gapiring"}).json()["id"]
+    assert [j["id"] for j in client.get("/api/history").json()["active"]] == [main_job]
+
+
+@pytest.mark.parametrize("text, more", [("Bu effekt juda yaxshi.", False), ("Salom. [effekt: pop] Xayr.", True),
+                                        ("\u0421\u0430\u043b\u043e\u043c. [\u044d\u0444\u0444\u0435\u043a\u0442: \u043f\u043e\u043f] \u0425\u0430\u0439\u0440.", True)])
+def test_separate_tracks_are_offered_only_when_there_are_any(client, text, more):
+    assert make(client, text)["tracks"] is more
+
+
+def test_old_dialog_keeps_its_voices(client, local, monkeypatch, tmp_path):
+    """Saida keyin yuklansa, eski suhbatning ovozlari almashib ketmaydi: WAV va treklari ochilaveradi."""
+    monkeypatch.setattr(ENGINE.store, "folder", lambda q: None if q in ("saida", "quloq") else tmp_path)
+    res = make(client, "Malika: Assalomu alaykum.\nNodira: Vaalaykum assalom.\nAli: Yaxshimisizlar?", ambience="yomgir")
+    assert len({r["voice"] for r in res["roles"]}) >= 2
+    monkeypatch.setattr(ENGINE.store, "folder", lambda q: None if q == "quloq" else tmp_path)
+    local.calls.clear()
+    for url in (res["wav"], res["wav"] + "?trek=ovoz", res["ogg"]):
+        assert client.get(url).status_code == 200, url
+    assert not local.calls
 
 
 # ====================================================================== rejadagi sozlama

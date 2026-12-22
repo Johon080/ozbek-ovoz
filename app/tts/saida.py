@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -23,7 +24,8 @@ FILES = {
     "MODEL-LICENSE.txt": (1076, "a27fc071e03323fecda8a6ba416109bf36811801fa0c95e4371cf9105848718d"),
 }
 PACES = {"tez": 1.25, "sekin": 0.78}                 # sur'at: shuncha barobar tez
-TAKES = ((1.0, 1.0), (0.92, 0.98), (1.09, 1.03), (0.95, 1.04), (1.07, 0.96))       # (sur'at, ton): boshqacha o'qishlar
+TAKES = ((1.0, 1.0), (0.92, 0.98), (1.09, 1.03), (0.95, 1.04), (1.07, 0.96))       # (sur'at, ton): birinchisi asosiy o'qish
+VARIANTS = len(TAKES) - 1                            # boshqacha o'qishlar soni
 
 # Aytilishi yozilishidan farq qiladigan so'zlar. Ro'yxatda yo'g'ini foydalanuvchi talaffuz lug'atiga yozadi.
 FOREIGN = {
@@ -41,6 +43,7 @@ _SHORT = re.compile(r"\b(" + "|".join(SHORT) + ")" + _END)
 _NAMES = dict(zip("BCDFGHJKLMNPQRSTVWXYZ", ("be", "se", "de", "ef", "ge", "ha", "je", "ka", "el", "em", "en", "pe", "qe", "er", "es", "te", "ve",
                                             "ve", "xa", "ye", "ze")))
 _LETTERS = dict(zip("abdefgijklmnopqrstuvxyzhwc'", "абдефгижклмнопқрстувхйзҳвкъ"))
+_PLAIN = {"\u0131": "i", "\u00f8": "o", "\u00e6": "e", "\u0153": "o", "\u00df": "ss", "\u0142": "l", "\u0111": "d", "\u00fe": "t", "\u00f0": "d", "\u015f": "sh", "\u00e7": "ch"}
 _VOWEL = "аоуиеўэёюя"
 
 
@@ -53,6 +56,7 @@ def respell(text: str) -> str:
 def cyrillic(text: str) -> str:
     """O'zbek lotin yozuvi -> kirill, imlo bo'yicha: so'z boshida va unlidan keyin e = \u044d, yo/yu/ya/ye = \u0451/\u044e/\u044f/\u0435."""
     s = re.sub("[\u02bb\u02bc\u2018\u2019`\u00b4]", "'", text).lower()
+    s = re.sub(r"[\u00c0-\u024f]", lambda m: _PLAIN.get(m[0]) or unicodedata.normalize("NFKD", m[0])[0], s)            # caf\u00e9, M\u00fcller
     s = re.sub(r"s'(?=h)", "\u0441", s)                                                    # Is'hoq: s va h alohida
     s = s.replace("yo'", "\u0439\u045e").replace("o'", "\u045e").replace("g'", "\u0493").replace("sh", "\u0448").replace("ch", "\u0447")
     s = re.sub(r"ts(?=iya|ion|ent|ikl)", "\u0446", s)                                      # konstitutsiya
@@ -96,7 +100,7 @@ class Saida:
 
     def say(self, text: str, pace: str | None = None, seed: int = 0) -> np.ndarray:
         """float32, 24 kHz."""
-        kind = (seed % len(TAKES) or 1) if seed else 0
+        kind = 1 + seed % VARIANTS if seed else 0
         text = re.sub(r"\s+", " ", cyrillic(respell(text)).replace("\u2014", "-").replace("\u2013", "-")).strip()
         ids = [self.ids["|"], *(self.ids[c] for c in text if c in self.ids and c not in "_~|"), self.ids["~"]]
         fast, tone = TAKES[kind]

@@ -221,7 +221,7 @@ def local(monkeypatch, tmp_path):
     def load(folder, quality, own=False):
         engine.speaker.quality = "" if own else quality.key
     monkeypatch.setattr(engine, "_trouble", "")
-    monkeypatch.setattr(engine.store, "folder", lambda quality: tmp_path)
+    monkeypatch.setattr(engine.store, "folder", lambda quality: None if quality == "quloq" else tmp_path)      # quloq ixtiyoriy
     monkeypatch.setattr(engine.speaker, "load", load)
     monkeypatch.setattr(engine.speaker, "say", model.say)
     monkeypatch.setattr(engine.speaker, "say_saida",

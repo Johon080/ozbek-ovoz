@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 
 from ..emotions import EMOTIONS, EVENTS, Dialect, Segment, fold, name_alone, parse_script, speaker_of
 from ..names import gender, is_person, role
-from ..normalize import changes, normalize
+from ..normalize import changes, cyr_to_lat, normalize
 from ..scene import effect_seconds
 from .base import TTSError, Unit, Voice, chunk_text, sentences
 
@@ -156,6 +156,14 @@ def _has_voice(unit: Unit) -> bool:
     return any(s.kind == "text" and re.search(r"\w", s.text) for s in unit.segments)
 
 
+def _words(text: str, lexicon: dict[str, str] | None, dialect: Dialect | None) -> dict[str, str] | None:
+    """Foydalanuvchi lug'ati va dvigatel buzib o'qiydigan so'zlar (matnda borlari). Foydalanuvchi yozgani ustun."""
+    if not dialect or not dialect.words:
+        return lexicon
+    here, mine = cyr_to_lat(text), {cyr_to_lat(k).casefold().strip() for k in lexicon or {}}
+    return {**(lexicon or {}), **{k: v for k, v in dialect.words.items() if k in here and k.casefold() not in mine}} or None
+
+
 def voice_names(voices: list[Voice]) -> dict[str, str]:
     """[ovoz: ...] da yozsa bo'ladigan nomlar: id, ism, "ayol" va "erkak" (shu jinsdagi birinchi ovoz)."""
     out = {fold(sex): v.id for sex in ("ayol", "erkak") for v in reversed(voices) if v.gender == sex and v.real}
@@ -168,6 +176,7 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
               pace: str | None = None, model: str = "") -> Plan:
     """dialog: True/False - foydalanuvchi aytgan, None - matnga qarab aniqlanadi. style - butun matn ohangi."""
     text = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    lexicon = _words(text, lexicon, dialect)
     names = find_dialog(text)
     on = bool(names) if dialog is None else dialog
     script = parse_script(text, on, set(names), dialect, voice_names(voices))   # ovozi tanlanmagan so'zlovchi ham topiladi: ismi o'qilib ketmaydi
@@ -195,7 +204,8 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
         own = next((s.voice for s in raw if s.voice), None) or (voice_of.get(who, default) if who else default)
         plan.units.append(Unit(raw, spoken, source, own, mood, who, raw[0].line, model=model,
                                pace=next((s.pace for s in raw if s.pace), pace),
-                               rate=next((s.rate for s in raw if s.rate != 1.0), 1.0)))
+                               rate=next((s.rate for s in raw if s.rate != 1.0), 1.0),
+                               gain=next((s.gain for s in raw if s.gain), 0.0)))
 
     cur: list[Segment] = []
     for seg in script.segments:
@@ -302,6 +312,7 @@ def _attach_sounds(units: list[Unit]) -> None:
 
 def reading_changes(text: str, read_numbers: bool = True, lexicon: dict | None = None, dialect: Dialect | None = None) -> list[dict]:
     """Foydalanuvchiga ko'rsatish uchun: qaysi yozuv qanday o'qiladi ("50%" -> "ellik foiz")."""
+    lexicon = _words(text, lexicon, dialect)
     names = find_dialog(text)
     script = parse_script(text, bool(names), set(names), dialect)
     out: list[dict] = []

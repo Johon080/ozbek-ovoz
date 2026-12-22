@@ -107,7 +107,7 @@
 
         <div class="foot">
           <span class="count" id="count" aria-live="off">0 belgi</span>
-          <button type="button" class="link" id="open-rows" aria-pressed="false" title="Har bir qatorga alohida ovoz, uslub va tezlik"><svg class="i"><use href="#i-rows"/></svg><span>Qatorlar</span></button>
+          <button type="button" class="link" id="open-rows" aria-pressed="false" title="Har bir qatorga alohida ovoz, uslub, tezlik va balandlik"><svg class="i"><use href="#i-rows"/></svg><span>Qatorlar</span></button>
           <button type="button" class="link" id="open-file"><svg class="i"><use href="#i-file"/></svg><span>Fayldan</span></button>
           <button type="button" class="link" id="save-project" title="Matn, ovoz va sozlamalarni loyiha qilib saqlash" hidden><svg class="i"><use href="#i-keep"/></svg><span>Saqlash</span></button>
           <button type="button" class="link" id="clear" hidden><svg class="i"><use href="#i-trash"/></svg><span>Tozalash</span></button>
@@ -164,8 +164,13 @@
         <h2 class="sr-only">Audio kutubxona</h2>
         <div class="shelf" role="group" aria-label="Audio kutubxona"><button type="button" id="shelf-audio" aria-pressed="true">Audiolarim</button><button type="button" id="shelf-project" aria-pressed="false">Loyihalar</button></div>
         <p class="hint" id="mine-note"></p>
+        <div class="find" id="mine-find" hidden>
+          <label class="sr-only" for="find-mine">Kutubxonadan qidirish</label>
+          <input type="search" id="find-mine" placeholder="Nomi yoki ovozi boʻyicha qidirish" autocomplete="off" spellcheck="false">
+        </div>
         <ul id="mine-list"></ul>
         <ul id="project-list" hidden></ul>
+        <button type="button" class="link" id="mine-more" hidden></button>
       </section>
 
       <details class="help">
@@ -173,7 +178,7 @@
         <dl>
           <div><dt>Ohang</dt><dd>Gapni belgilang yoki kursorni qatorga qoʻying, keyin «Ohang»ni bosing. Bitta gapga bitta ohang yetadi.</dd></div>
           <div><dt>Kulgi va effektlar</dt><dd>«Tovush» kursor turgan joyga haqiqiy kulgi yoki qoʻngʻiroq, taqillash kabi effekt qoʻyadi.</dd></div>
-          <div><dt>Qatorlar</dt><dd>«Qatorlar»ni bossangiz, har bir gapning ovozi, uslubi va tezligi alohida tanlanadi, oʻrni almashadi va bittadan eshitiladi.</dd></div>
+          <div><dt>Qatorlar</dt><dd>«Qatorlar»ni bossangiz, har bir gapning ovozi, uslubi, tezligi va balandligi alohida tanlanadi, oʻrni almashadi va bittadan eshitiladi.</dd></div>
           <div><dt>Urgʻu</dt><dd>BOSH harflar bilan yozilgan soʻz kuchliroq aytiladi: «Bu juda MUHIM».</dd></div>
           <div><dt>Dialog</dt><dd>Har qatorni ism bilan boshlang: «Ali: Salom!». Har bir ismga alohida ovoz tanlanadi.</dd></div>
           <div><dt>Sonlar va sanalar</dt><dd>99 000 soʻm, 25%, 12.05.2027 oʻzi soʻz bilan oʻqiladi. Boshqacha oʻqilishi kerak boʻlsa, «Talaffuz lugʻati»ga yozing.</dd></div>
@@ -233,6 +238,11 @@
             <div class="set-row"><label for="timbre">Tembr</label><output id="timbre-out" for="timbre"></output></div>
             <input type="range" id="timbre" min="-4" max="4" step="0.5" value="0">
             <p class="hint">Chapga yoʻgʻonroq, oʻngga ingichkaroq. Bu effekt: ovoz egasi oʻzgarmaydi, asl nusxasi saqlanadi.</p>
+          </div>
+          <div class="set">
+            <div class="set-row"><label for="volume">Ovoz balandligi</label><output id="volume-out" for="volume"></output></div>
+            <input type="range" id="volume" min="-12" max="6" step="1" value="0">
+            <p class="hint">Faqat ovoz oʻzgaradi, musiqa va fon joyida qoladi. Bitta gapning balandligi «Qatorlar»da tanlanadi.</p>
           </div>
           <div class="set">
             <span class="set-name" id="length-title">Davomiylik</span>
