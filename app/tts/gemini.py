@@ -52,6 +52,9 @@ VOICES = [
     ("Sadachbia", "erkak", "jonli", "reklama video"), ("Sadaltager", "erkak", "bilimdon", "taqdimot podkast"),
 ]
 PLAIN = {v[0] for v in VOICES}
+# Yoshi faqat ma'lum bo'lganida yoziladi (Google hujjatidagi tavsif yoki personajning o'zi): qolganiga taxmin qo'yilmaydi
+_AGES = {"Leda": "yosh", "Puck": "yosh", "Gacrux": "katta", "@bola": "ogil", "@qizaloq": "qiz", "@osmir_yigit": "osmir",
+         "@osmir_qiz": "osmir", "@bobo": "bobo", "@buvi": "buvi"}
 # Ovoz balandligi 2026-12-18 da o'lchangan (asosiy ton, Hz): past ton - yo'g'on, baland ton - ingichka
 _F0 = {"Algieba": 104, "Umbriel": 111, "Sadaltager": 128, "Alnilam": 128, "Iapetus": 131, "Enceladus": 134,
        "Achird": 141, "Pulcherrima": 143, "Charon": 145, "Puck": 147, "Rasalgethi": 147, "Fenrir": 149,
@@ -345,6 +348,8 @@ LICENSE = "Google Gemini API shartlari"
 class GeminiEngine(TTSEngine):
     name = "gemini"
     label = "Google Gemini"
+    model_name = "Gemini TTS"
+    license_url = "https://ai.google.dev/gemini-api/terms"
     emotion_support = "full"
     needs_key = "GEMINI_API_KEY"
     description = "30 ta ovoz va 10 ta personaj: pichirlash, baqirish, kulish, yig\u02bblash haqiqiy ijroda."
@@ -354,14 +359,18 @@ class GeminiEngine(TTSEngine):
 
     async def voices(self) -> list[Voice]:
         out = [Voice(n, n, g, d, tone=_tone(n, g), group="Ayol ovozlari" if g == "ayol" else "Erkak ovozlari",
-                     tags=t.split(), license=LICENSE) for n, g, d, t in VOICES]
+                     tags=t.split(), license=LICENSE, age=_AGES.get(n, "")) for n, g, d, t in VOICES]
         # Personaj - Google ovoziga berilgan rol (uslub va ton), alohida odam ovozi emas
-        out += [Voice(cid, c[0], c[1], c[6], group="Personajlar", tags=c[7].split(), real=False, license=LICENSE)
+        out += [Voice(cid, c[0], c[1], c[6], group="Personajlar", tags=c[7].split(), real=False, license=LICENSE, age=_AGES.get(cid, ""))
                 for cid, c in CHARACTERS.items()]
         return out
 
     def presets(self) -> list[dict]:
         return preset_list(False)
+
+    def sounds(self, sample=None) -> list[dict]:
+        return [{"key": k, "label": v["label"], "write": v.get("write", k), "preview": sample(f"tovush-{k}") if sample else None}
+                for k, v in EVENTS.items()]
 
     async def default_voice(self) -> str:
         return "Kore"

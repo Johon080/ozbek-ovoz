@@ -37,8 +37,8 @@ from .. import listen
 from ..audio import to_int16
 from ..config import settings
 from ..cutter import activity
-from ..emotions import EMOTIONS, Dialect, Segment, fold
-from ..manners import GROUPS, MANNERS, SOUNDS, TONES, preset_list
+from ..emotions import EMOTIONS, EVENTS, Dialect, Segment, fold
+from ..manners import GROUPS, HEARD, MANNERS, SOUNDS, TONES, WEAK, preset_list
 from .base import EMPTY, RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, http
 
 log = logging.getLogger("ozbek-ovoz.gapiring")
@@ -342,9 +342,9 @@ class Speaker:
 
 # ====================================================================== dvigatel
 F1 = Voice("f1", "F1", "ayol", "tiniq, tabiiy, jonli", tone="o\u02bbrta", group="Haqiqiy ovozlar",
-           tags=["reklama", "video", "podkast"], license="Gapi, CC BY 4.0")
+           tags=["reklama", "video", "podkast"], license="CC BY 4.0")
 M1 = Voice("m1", "M1", "erkak", "bosiq, ishonchli", tone="o\u02bbrta", group="Haqiqiy ovozlar",
-           tags=["yangilik", "taqdimot", "hikoya"], license="Gapi, CC BY 4.0")
+           tags=["yangilik", "taqdimot", "hikoya"], license="CC BY 4.0")
 
 
 def _effect(base: Voice, key: str, name: str, note: str, tone: str, pitch: float, timbre: float, *tags: str) -> Voice:
@@ -381,10 +381,12 @@ class GapiringEngine(TTSEngine):
     emotion_support = "full"
     local = True
     credit = CREDIT
+    model_name = "Gapiring Large V2"
+    license_url = "https://creativecommons.org/licenses/by/4.0/"
     description = "Haqiqiy o\u02bbzbekcha ovoz, shu kompyuterda ishlaydi: bepul, limitsiz, internetsiz."
     default_style = "assistant-neutral"
     dialect = Dialect(styles={fold(m.write): k for k, m in MANNERS.items()}, write={k: m.write for k, m in MANNERS.items()},
-                      tones=TONES, sounds=SOUNDS, paces=True)
+                      tones=TONES, sounds=SOUNDS, weak=WEAK, paces=True)
 
     def __init__(self) -> None:
         self.store, self.speaker = Store(), Speaker()
@@ -472,6 +474,10 @@ class GapiringEngine(TTSEngine):
         label = EMOTIONS.get(name, {}).get("label", name)
         raise TTSError(f"Gapiringda \u00ab{label}\u00bb uslubi yo\u02bbq. Boshqa uslub tanlang yoki Google ovoziga o\u02bbting.", "text")
 
+    def tone_label(self, key: str) -> str:
+        m = MANNERS.get(key)
+        return m.write[:1].upper() + m.write[1:] if m and key != self.default_style else ""
+
     def styles(self, sample=None) -> list[dict]:
         """43 ta uslub va belgilari, guruhlari bilan. pace - tez/sekin gapirishni modelning o'zi biladi."""
         rows = [{"key": m.key, "group": m.group, "label": m.label, "write": m.write, "note": m.note, "text": m.sample,
@@ -481,6 +487,11 @@ class GapiringEngine(TTSEngine):
 
     def presets(self) -> list[dict]:
         return preset_list(True)
+
+    def sounds(self, sample=None) -> list[dict]:
+        """Modelning o'zi chiqaradigan tovushlar (o'lchab tekshirilganlari)."""
+        return [{"key": k, "label": EVENTS[k]["label"], "write": EVENTS[k].get("write", k),
+                 "preview": sample(f"gtovush-{k}") if sample else None} for k in HEARD]
 
     def seconds(self, unit: Unit, weight: float) -> float:
         """Bo'lak taxminan necha soniya chiqadi."""

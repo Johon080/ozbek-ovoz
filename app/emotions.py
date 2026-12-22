@@ -181,6 +181,7 @@ class Dialect:
     write: dict[str, str] = field(default_factory=dict)             # uslub kaliti -> matnga yozilishi: "operator samimiy"
     tones: dict[str, str | None] = field(default_factory=dict)      # umumiy ohang -> shu dvigatel uslubi; None - uddalay olmaydi
     sounds: dict[str, str | None] = field(default_factory=dict)     # umumiy tovush -> matndagi belgisi; None - chiqara olmaydi
+    weak: tuple[str, ...] = ()                                      # belgisi bor, lekin ko'pincha eshitilmaydigan tovushlar
     paces: bool = False                                             # [tez], [sekin] alohida ohang emas, tanlangan ohangning sur'ati
 
 
@@ -379,6 +380,19 @@ def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | Non
     while script.segments and script.segments[-1].kind == "pause" and script.segments[-1].soft:
         script.segments.pop()
     return script
+
+
+def tone_names(dialect: Dialect | None = None) -> dict[str, str]:
+    """Ohang belgisi (fold) -> shu tizimdagi yozuvi. Sahifa boshqa tizimda yozilgan belgini ham taniydi: Google'da
+    [yordamchi samimiy] - mehribon, Gapiringda [xursand] - yordamchi quvnoq. "" - bu tizim uddalay olmaydi."""
+    common = {**{k: k for k in EMOTIONS}, **{fold(v["label"]): k for k, v in EMOTIONS.items()},
+              **{a: k for a, k in ALIASES.items() if k in EMOTIONS or k == "/"}}
+    out = {name: "oddiy" if key == "/" else key for name, key in common.items()}
+    if not dialect:
+        return {fold(m.write): "oddiy" if m.near == "/" else m.near for m in MANNERS.values()} | out
+    out = {name: "oddiy" if key == "oddiy" else dialect.write.get(dialect.tones.get(key) or "", "")
+           for name, key in out.items() if not (dialect.paces and key in ("tez", "sekin"))}
+    return out | {fold(w): w for w in dialect.write.values()}
 
 
 def strip_tags(text: str) -> str:

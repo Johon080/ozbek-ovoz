@@ -1,4 +1,5 @@
-/* Ovoz studiyasi: matn varagʻi, ohanglar, ovoz tanlash, fondagi ish, natija va tarix. */
+/* Ovoz studiyasi: ovoz tizimi (Gapiring yoki Google), matn varagʻi, ohanglar, ovoz tanlash, fondagi ish, natija va tarix.
+   Qatorlar koʻrinishi, loyihalar va model fayllari: ustaxona.js. */
 "use strict";
 
 const STARTS = [
@@ -32,24 +33,63 @@ Bobo: [mehribon] Mayli, bolam, oshxonada yana sabzi bor.` },
 Buyurtma berish uchun 1 ni, yetkazib berish boʻyicha savollar uchun 2 ni bosing.
 Operator bilan gaplashish uchun kutib turing.` },
 ];
-const FILTERS = [
-  ["Hammasi", () => true], ["Sevimli", (v) => S.stars.has(v.id)],
-  ["Ayol", (v) => v.gender === "ayol"], ["Erkak", (v) => v.gender === "erkak"],
-  ["Bola", (v) => v.gender === "bola" || /osmir/.test(v.id)], ["Keksa", (v) => /bobo|buvi/.test(v.id)],
-  ["Reklama", (v) => v.tags.includes("reklama")], ["Hikoya", (v) => v.tags.includes("hikoya")],
-  ["Multfilm", (v) => v.tags.includes("multfilm")], ["Yangilik", (v) => v.tags.includes("yangilik")],
+/* Gapiring uchun oʻz namunalari: uslub nomlari modelning haqiqiy uslublari */
+const LOCAL_STARTS = [
+  { key: "reklama", name: "Reklama", about: "Chegirma eʼloni, ishontiruvchi ohang", voice: "f1", text: `[operator ishontiruvchi] Diqqat! «Bahor» doʻkonlarida faqat shu hafta barcha kiyimlarga 30 foiz chegirma!
+[operator quvnoq] Birinchi yuzta xaridorga esa sovgʻa bor.
+[operator ishontiruvchi] Shoshiling, aksiya yakshanbagacha!
+[operator jiddiy] Manzil: Toshkent, Chilonzor tumani. Telefon: +998 90 123 45 67.` },
+  { key: "video", name: "YouTube", about: "Jonli, tabiiy suhbat ohangi", voice: "f1", text: `[yordamchi quvnoq] Salom, doʻstlar! Bugun telefon batareyasini ikki baravar uzoq ishlatishning 5 ta oson usulini koʻrsataman.
+[yordamchi] Birinchisi juda oddiy: ekran yorugʻligini 50% ga tushiring.
+[qiziquvchan] Beshinchisini esa koʻpchilik bilmaydi!
+[doʻstona] Oxirigacha koʻring, foydasi tegadi.` },
+  { key: "dialog", name: "Dialog", about: "F1 va M1 suhbatlashadi", voice: "f1", cast: { Malika: "f1", Ali: "m1" }, text: `Ali: [doʻstona] Salom, Malika! Qalaysan?
+Malika: [kulgi] Ali? Seni koʻrmaganimga ancha boʻldi-ku!
+Ali: [yordamchi] Ha, ishlar koʻp edi. Lekin endi boʻshman.
+Malika: [yordamchi samimiy] Unda bugun choyga kel, maza qilib gaplashamiz.` },
+  { key: "ertak", name: "Ertak", about: "Bolalarga, shoshilmasdan", voice: "f1", text: `[ertak] Bir bor ekan, bir yoʻq ekan. Qalin oʻrmonda kichkina quyoncha yashagan ekan.
+[ertak] Bir kuni u uzoq togʻ ortiga sayohatga chiqibdi.
+[xavotirli] Yarim yoʻlda esa osmonni qora bulut qoplabdi.
+[ertak] Shunda quyoncha katta eman tagiga yashirinibdi.` },
+  { key: "yangilik", name: "Yangiliklar", about: "Diktor oʻqishi", voice: "m1", text: `[yangiliklar] Assalomu alaykum. Kunning asosiy xabarlari.
+[yangiliklar] Toshkentda yangi metro bekati ochildi. U kuniga 45 000 yoʻlovchiga xizmat koʻrsatadi.
+[jiddiy yangilik] Togʻli hududlarda qor koʻchishi xavfi eʼlon qilindi.
+[yangiliklar] Ertaga havo ochiq, harorat 12–14 °C boʻladi.` },
+  { key: "vazira", name: "Eslatma", about: "Rasmiy, xotirjam ohang", voice: "f1", text: `[rasmiy samimiy] Assalomu alaykum!
+[rasmiy xotirjam] Eslatib oʻtamiz: 26-dekabr kuni soat 14:30 da uchrashuvingiz bor.
+[rasmiy xotirjam] Mahsulot boʻyicha qoldiq 527 000 soʻm.
+[rasmiy samimiy] Eʼtiboringiz uchun rahmat.` },
+  { key: "avtojavob", name: "Avtojavob", about: "Kompaniya telefoni uchun", voice: "f1", text: `[operator samimiy] Assalomu alaykum! «Bahor» kompaniyasiga qoʻngʻiroq qilganingiz uchun rahmat.
+[operator] Buyurtma berish uchun 1 ni, yetkazib berish boʻyicha savollar uchun 2 ni bosing.
+[operator xotirjam] Operator bilan gaplashish uchun kutib turing.` },
+  { key: "kitob", name: "Audio kitob", about: "Uzoq tinglashga qulay", voice: "m1", text: `[audio kitob] Kech kuz edi. Bogʻdagi daraxtlar yalangʻochlanib, yoʻlaklarni sariq barglar qoplagan edi.
+[audio kitob] Chol eski kursida oʻtirib, uzoqqa tikilardi. U oʻgʻlini kutardi.` },
 ];
+const starts = () => (local() ? LOCAL_STARTS : STARTS);
+const CHIPS = [
+  ["Hammasi", () => true], ["Sevimli", (v) => S.stars.has(v.id)],
+  ["Ayol", (v) => v.gender === "ayol"], ["Erkak", (v) => v.gender === "erkak"], ["Bola", (v) => v.gender === "bola"],
+];
+/* Yosh toifalari toʻliq turadi: bunday ovoz boʻlmasa, sahifa buni yashirmaydi va nima qilish mumkinligini aytadi */
+const AGES = [["ogil", "Oʻgʻil bola"], ["qiz", "Qiz bola"], ["osmir", "Oʻsmir"], ["yosh", "Yosh"], ["orta", "Oʻrta yosh"], ["katta", "Katta yosh"], ["bobo", "Bobo"], ["buvi", "Buvi"]];
+const TIMBRES = [["ingichka", "Ingichka"], ["oʻrta", "Oʻrtacha"], ["yoʻgʻon", "Yoʻgʻon"]];
+const USES = [["reklama", "Reklama"], ["yangilik", "Diktor, yangilik"], ["hikoya", "Hikoya, ertak"], ["video", "Video"], ["podkast", "Podkast"], ["taqdimot", "Taqdimot"], ["dialog", "Dialog"], ["tabrik", "Tabrik"], ["multfilm", "Multfilm"]];
 const PAUSES = [["0,5 soniya", "[pauza 0.5s]"], ["1 soniya", "[pauza 1s]"], ["2 soniya", "[pauza 2s]"], ["3 soniya", "[pauza 3s]"]];
-const DEFAULTS = { voice: "", tone: "", speed: 1, pitch: 0, seconds: 0, numbers: true, dialog: true, cast: {}, lexicon: [], music: null, musicVolume: 0.25 };
+const DEFAULTS = { engine: "", per: {}, voice: "", tone: "", speed: 1, pace: "", pitch: 0, timbre: 0, seconds: 0, numbers: true, dialog: true, cast: {}, lexicon: [],
+  music: null, musicVolume: 0.25, ambience: "", ambienceVolume: 0.3, effectsVolume: 0.6, model: "" };
 const THREADS = ["--cobalt", "--ishkor", "--anor", "--zafar"];
 const TAG = /\[([^\[\]\n]{1,40})\]/g;
 const LINE_HEAD = /^\s*(?:(?:\[[^\[\]\n]{1,40}\]\s*)*)(\p{L}[\p{L}\p{N}_ ʻʼ'’‘`-]{0,39}?)\s*:\s+/u;
 
 const S = {
-  set: { ...DEFAULTS }, voices: [], stars: new Set(), filter: 0, role: "", wholeText: false, tray: "",
+  set: { ...DEFAULTS }, voices: [], stars: new Set(), chip: 0, find: "", age: "", timbre: "", use: "", role: "", wholeText: false, tray: "", group: "",
+  catalogs: {}, tones: [], names: {}, presets: [], sounds: [], view: "matn",
   check: null, job: null, result: null, demo: null, mine: null, uploading: null, limit: null, ready: false, linesOpen: false,
 };
-const engine = () => (STATUS.engines.find((e) => e.available) || STATUS.engines[0]).name;
+const engine = () => S.set.engine;
+const system = () => STATUS.engines.find((e) => e.name === S.set.engine) || STATUS.engines[0];
+const local = () => Boolean(STATUS && S.set.engine && system().local);
+const maxChars = () => (STATUS && S.set.engine ? system().max_chars : 20000);
 const text = () => $("#text").value;
 const voiceOf = (id) => S.voices.find((v) => v.id === id);
 const icon = (name) => `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
@@ -110,25 +150,38 @@ function lineAt(pos) {
   return [from, to < 0 ? t.length : to];
 }
 
-/* Qatorning ohangi: boshidagi ohang tegi almashtiriladi, boʻlmasa ism va ikki nuqtadan keyin qoʻyiladi. */
-function toneLine(line, key) {
-  const head = (LINE_HEAD.exec(line) || [""])[0];
-  const rest = line.slice(head.length);
-  const lead = rest.match(/^\s*/)[0];
-  let body = rest.slice(lead.length);
-  const m = body.match(/^\[([^\[\]\n]{1,40})\]\s*/);
-  if (m && isTone(m[1])) body = body.slice(m[0].length);
-  return head + lead + (key ? `[${key}] ` : "") + body;
-}
 const plain = (s) => s.toLowerCase().replace(/[ʻʼ'’‘`\s]/g, "");
 function isTone(name) {
   const k = plain(name);
-  return k === "oddiy" || Boolean(STATUS) && STATUS.emotions.emotions.some((e) => plain(e.key) === k || plain(e.label) === k);
+  if (local() && (k === "tez" || k === "sekin")) return false;                         // Gapiringda bular surʼat, ohang emas
+  return k === "oddiy" || Object.hasOwn(S.names, k);
 }
+/* Qator boshidagi belgilar: ism, [ovoz: ...], ohang, surʼat, [tezlik ...]. Qolgani matn. */
+function readLine(line) {
+  const head = (LINE_HEAD.exec(line) || [""])[0];
+  const got = { head, lead: line.slice(head.length).match(/^\s*/)[0], voice: "", tone: "", pace: "", rate: "" };
+  let rest = line.slice(head.length + got.lead.length), m;
+  while ((m = rest.match(/^\[([^\[\]\n]{1,40})\]\s*/))) {
+    const inner = m[1].trim(), set = inner.match(/^(ovoz|tezlik)\s*[:=]?\s*(.+)$/i), k = plain(inner);
+    const part = set ? (set[1].toLowerCase() === "ovoz" ? "voice" : "rate") : local() && (k === "tez" || k === "sekin") ? "pace" : isTone(inner) ? "tone" : "";
+    if (!part || got[part]) break;
+    got[part] = set ? set[2].trim() : inner;
+    rest = rest.slice(m[0].length);
+  }
+  got.body = rest;
+  return got;
+}
+const writeLine = (x) => x.head + x.lead + (x.voice ? `[ovoz: ${x.voice}] ` : "") + (x.tone ? `[${x.tone}] ` : "") + (x.pace ? `[${x.pace}] ` : "") + (x.rate ? `[tezlik ${x.rate}] ` : "") + x.body;
+/* Qatorning ohangi: boshidagi ohang tegi almashtiriladi, boʻlmasa ism va ikki nuqtadan keyin qoʻyiladi. */
+const toneLine = (line, tone) => writeLine({ ...readLine(line), tone });
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
-function addTone(key) {
+/* write: matnga yoziladigan nomi; key: serverga «butun matn uslubi» sifatida ketadigan kaliti */
+function addTone(write) {
+  const key = write;
   if (S.wholeText) {
-    S.set.tone = S.set.tone === key ? "" : key;
+    const all = (S.tones.find((t) => t.write === write) || { key: "" }).key;
+    S.set.tone = S.set.tone === all ? "" : all;
     save(); drawTools(); drawTray(); onText();
     return;
   }
@@ -191,19 +244,21 @@ function onText() {
   store("draft", t);
   try { sessionStorage.setItem("ovoz.draft", t); } catch (e) { /* yopiq xotira */ }
   $("#starts").hidden = n > 0;
+  $("#save-project").hidden = !n;
   if (n && hearing.includes("/misol-")) $("#preview").pause();       // tugmasi yashirindi, ovozi ham toʻxtasin
   $("#clear").hidden = !n;
   const count = $("#count");
-  count.classList.toggle("over", S.ready && n > STATUS.max_chars);
-  if (S.ready && n > STATUS.max_chars) count.textContent = `${fmtNum(n)} belgi. Koʻpi bilan ${fmtNum(STATUS.max_chars)} belgi boʻlsin.`;
-  else if (!n) count.textContent = "Lotin yoki kirill, 20 000 belgigacha";
+  const max = maxChars();
+  count.classList.toggle("over", S.ready && n > max);
+  if (S.ready && n > max) count.textContent = `${fmtNum(n)} belgi. Koʻpi bilan ${fmtNum(max)} belgi boʻlsin.`;
+  else if (!n) count.textContent = `Lotin yoki kirill, ${fmtNum(max)} belgigacha`;
   else count.textContent = `${fmtNum(n)} belgi, ${S.set.seconds ? `${S.set.seconds} soniyaga sigʻdiriladi` : `taxminan ${duration((S.check && S.check.for === t ? S.check.seconds : n / 14.5 / S.set.speed))}`}`;
   cancelAnimationFrame(drawFrame);
-  drawFrame = requestAnimationFrame(() => { grow(); drawMarks(); });
+  drawFrame = requestAnimationFrame(() => { grow(); drawMarks(); drawRows(); });
   clearTimeout(checkTimer);
   if (!n) { S.check = null; if (checkRun) checkRun.abort(); drawCheck(); drawWho(); }
   else if (S.ready) checkTimer = setTimeout(check, 450);
-  if (S.textFault && (S.textFault === "empty" ? t.trim() : n <= STATUS.max_chars)) fault("");
+  if (S.textFault && (S.textFault === "empty" ? t.trim() : n <= max)) fault("");
   drawGo();
 }
 
@@ -244,10 +299,14 @@ function paint(part, bad) {
 }
 
 /* ====================================================================== ohang, tovush, pauza */
+function toneName(key) {
+  const t = S.tones.find((x) => x.key === key);
+  return t ? (t.group ? cap(t.write) : t.label) : "";
+}
 function drawTools() {
   if (!STATUS) return;
-  const tone = STATUS.emotions.emotions.find((e) => e.key === S.set.tone);
-  $("#tone-label").textContent = tone ? tone.label : "Ohang";
+  const tone = toneName(S.set.tone);
+  $("#tone-label").textContent = tone || "Ohang";
   $$(".tool[data-tray]").forEach((b) => {
     b.setAttribute("aria-expanded", String(S.tray === b.dataset.tray));
     b.classList.toggle("on", b.dataset.tray === "tones" && Boolean(tone));
@@ -255,19 +314,56 @@ function drawTools() {
   $("#tray").hidden = !S.tray;
   if (!S.tray && hearing && $$("#tray [data-hear]").some((b) => b.dataset.hear === hearing)) $("#preview").pause();
 }
+/* Uslub namunasi hozir tanlangan ovozda (F1 yoki M1) eshitiladi */
+function toneSample(t) {
+  if (!t.previews) return t.preview;
+  const v = voiceOf(S.role ? roleVoice(S.role) : S.set.voice) || {};
+  return t.previews[v.base || v.id] || t.previews.f1;
+}
+const PRESETS = "Tayyor uslublar";
 function drawTray() {
-  const cell = (label, value, preview, on, kind) => `<div class="cell ${on ? "on" : ""}">${preview ? `<button type="button" class="hear" data-hear="${esc(preview)}" aria-label="${esc(label)}: namunani tinglash">${icon("play")}</button>` : ""}<button type="button" class="pick" data-${kind}="${esc(value)}" ${kind === "tone" && S.wholeText ? `aria-pressed="${on}"` : ""}>${esc(label)}</button></div>`;
+  const cell = (label, value, preview, on, kind, note = "") => `<div class="cell ${on ? "on" : ""}">${preview ? `<button type="button" class="hear" data-hear="${esc(preview)}" aria-label="${esc(label)}: namunani tinglash">${icon("play")}</button>` : ""}<button type="button" class="pick" data-${kind}="${esc(value)}" ${kind === "tone" && S.wholeText ? `aria-pressed="${on}"` : ""}>${esc(label)}${note ? `<small>${esc(note)}</small>` : ""}</button></div>`;
   const box = $("#tray");
   if (S.tray === "tones") {
+    const names = [...new Set(S.tones.map((t) => t.group || "Ohanglar"))], groups = S.presets.length ? [PRESETS, ...names] : names;
+    if (!groups.includes(S.group)) S.group = local() ? groups[0] : names[0];
+    const on = (t) => S.wholeText && S.set.tone === t.key;
+    const cells = S.group === PRESETS
+      ? S.presets.map((p) => (p.available ? cell(p.label, p.key, "", S.wholeText && presetOn(p), "preset", p.note)
+        : `<div class="cell off"><button type="button" class="pick" data-lack="${esc(p.key)}">${esc(p.label)}<small>bu tizimda yoʻq</small></button></div>`))
+      : [...(S.group === names[0] ? [cell("Oddiy", "", "", S.wholeText && !S.set.tone, "tone")] : []),
+        ...S.tones.filter((t) => (t.group || "Ohanglar") === S.group).map((t) => cell(t.label, t.write, toneSample(t), on(t), "tone", t.note))];
     box.innerHTML = `<div class="tray-top"><div class="choice"><label><input type="radio" name="where" value="here" ${S.wholeText ? "" : "checked"}><span>Shu gapga</span></label><label><input type="radio" name="where" value="all" ${S.wholeText ? "checked" : ""}><span>Butun matnga</span></label></div>
       <p>${S.wholeText ? "Ohang belgilanmagan hamma gap shu ohangda oʻqiladi." : "Kursor turgan qator yoki belgilangan soʻzlar shu ohangda oʻqiladi."}</p></div>
-      <div class="cells">${cell("Oddiy", "", "", S.wholeText && !S.set.tone, "tone")}${STATUS.emotions.emotions.map((e) => cell(e.label, e.key, e.preview, S.wholeText && S.set.tone === e.key, "tone")).join("")}</div>`;
+      ${groups.length > 1 ? `<div class="groups" role="group" aria-label="Uslub guruhlari">${groups.map((g) => `<button type="button" data-group="${esc(g)}" aria-pressed="${g === S.group}">${esc(g)}</button>`).join("")}</div>` : ""}
+      <div class="cells ${local() || S.group === PRESETS ? "noted" : ""}">${cells.join("")}</div>`;
   } else if (S.tray === "sounds") {
-    box.innerHTML = `<div class="tray-top"><p>Tovush kursor turgan joyda eshitiladi.</p></div><div class="cells">${STATUS.emotions.events.map((e) => cell(e.label, `[${e.write}]`, e.preview, false, "sound")).join("")}</div>`;
+    const none = local() ? "<p class=\"tray-note\">Yoʻtal, esnash, yigʻi va boshqa tovushlar Gapiring modelida yoʻq: ular Google ovozlarida bor.</p>" : "";
+    box.innerHTML = `<div class="tray-top"><p>Tovush kursor turgan joyda eshitiladi.</p></div>
+      <p class="tray-name">Ovozning oʻzidan</p><div class="cells">${S.sounds.map((e) => cell(e.label, `[${e.write}]`, e.preview, false, "sound")).join("")}</div>${none}
+      <p class="tray-name">Ovoz effektlari, alohida trekda</p><div class="cells">${STATUS.emotions.effects.map((e) => cell(e.label, `[${e.write}]`, e.preview, false, "sound")).join("")}</div>`;
   } else if (S.tray === "pauses") {
     box.innerHTML = `<div class="tray-top"><p>Kursor turgan joyda jim turadi. Nuqta va boʻsh qatorda oʻzi ham qisqa toʻxtaydi.</p></div><div class="cells">${PAUSES.map(([l, t]) => cell(l, t, "", false, "sound")).join("")}</div>`;
   }
   drawHearing();
+}
+const presetOn = (p) => (S.tones.find((t) => t.key === p.style || t.write === p.style) || { key: "" }).key === S.set.tone && (p.ambience || "") === S.set.ambience && S.preset === p.key;
+/* Tayyor uslub: bitta gapga faqat ohangi, butun matnga esa ovozi, foni va tezligi bilan qoʻyiladi. */
+function usePreset(key) {
+  const p = S.presets.find((x) => x.key === key), tone = S.tones.find((t) => t.key === p.style || t.write === p.style);
+  if (!S.wholeText) { addTone(tone ? tone.write : ""); if (p.voice || p.ambience) toast("Bu gapga faqat ohangi qoʻyildi. Ovozi va foni «Butun matnga» tanlanganda qoʻshiladi."); return; }
+  const before = JSON.stringify(S.set), was = S.preset;
+  const now = voiceOf(S.set.voice) || {}, base = now.base || now.id;
+  const voice = p.voice ? (voiceOf(p.voice) ? p.voice : voiceOf(`${base}-${p.voice}`) ? `${base}-${p.voice}` : "") : now.real === false && S.fromPreset ? base : "";
+  S.preset = p.key;
+  S.fromPreset = Boolean(p.voice);
+  S.set = { ...S.set, tone: tone ? tone.key : "", ambience: p.ambience || "", speed: p.speed || 1, voice: voiceOf(voice) ? voice : S.set.voice };
+  changed(); drawTools(); drawTray(); drawVoices(); drawWho();
+  toast(`«${p.label}» uslubi qoʻyildi.${p.why ? ` ${p.why}` : ""}`, "info", 5000, { label: "Qaytarish", run: () => { S.set = JSON.parse(before); S.preset = was; changed(); drawTools(); drawTray(); drawVoices(); drawWho(); } });
+}
+function tellLack(key) {
+  const p = S.presets.find((x) => x.key === key), other = STATUS.engines.find((e) => !e.local && e.available);
+  toast(p.why, "info", 7000, other ? { label: "Googleʼga oʻtish", run: () => switchSystem(other.name) } : null);
 }
 function closeTray() { S.tray = ""; drawTools(); }
 
@@ -281,11 +377,14 @@ function setupTools() {
     drawTools(); drawTray();
   }));
   $("#loud").addEventListener("click", addLoud);
-  $("#tray").addEventListener("change", (e) => { if (e.target.name === "where") { S.wholeText = e.target.value === "all"; drawTray(); $(`#tray input[value="${e.target.value}"]`).focus(); } });
+  $("#tray").addEventListener("change", (e) => { if (e.target.name === "where") { S.wholeText = e.target.value === "all"; drawTray(); $(`#tray input[value="${e.target.value}"]`).focus({ preventScroll: true }); } });
   $("#tray").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b || b.dataset.hear) return;
-    if (b.dataset.tone !== undefined) addTone(b.dataset.tone);
+    if (b.dataset.group) { S.group = b.dataset.group; const x = $("#tray .groups").scrollLeft; drawTray(); $("#tray .groups").scrollLeft = x; $$("#tray [data-group]").find((g) => g.dataset.group === S.group).focus({ preventScroll: true }); return; }
+    if (b.dataset.lack) { tellLack(b.dataset.lack); return; }
+    if (b.dataset.preset) usePreset(b.dataset.preset);
+    if (b.dataset.tone !== undefined) { S.preset = ""; addTone(b.dataset.tone); }
     if (b.dataset.sound !== undefined) addSound(b.dataset.sound);
     if (!wide.matches && !S.wholeText) closeTray();
   });
@@ -293,18 +392,18 @@ function setupTools() {
 }
 
 /* ====================================================================== qisqa namunalar (bitta pleyer) */
-let hearing = "";
-function hear(url) {
+let hearing = "", free = false;                          // free: tugmasi [data-hear] emas (qator oʻzi boshqaradi)
+function hear(url, own = false) {
   const a = $("#preview");
   if (hearing === url) { a.pause(); return; }
   $("#audio").pause();
-  hearing = url;
+  hearing = url; free = own;
   a.src = url;
   a.play().catch((e) => { if (e.name !== "AbortError") { hearing = ""; drawHearing(); toast("Audio ochilmadi. Internetni tekshiring.", "error"); } });
   drawHearing();
 }
 function drawHearing() {
-  if (hearing && !$$("[data-hear]").some((b) => b.dataset.hear === hearing)) $("#preview").pause();
+  if (hearing && !free && !$$("[data-hear]").some((b) => b.dataset.hear === hearing)) $("#preview").pause();
   $$("[data-hear]").forEach((b) => {
     const on = b.dataset.hear === hearing;
     const use = $("use", b);
@@ -328,23 +427,28 @@ function request() {
   for (const [name, id] of Object.entries(S.set.cast)) if (voiceOf(id) && (names.has(name) || !S.check || S.check.for !== text())) cast[name] = id;
   const lexicon = {};
   for (const [from, to] of S.set.lexicon) if (from.trim() && to.trim()) lexicon[from.trim()] = to.trim();
+  const s = S.set, own = local();
   return {
+    model: own ? s.model : "", pace: own ? s.pace || null : null, timbre: s.timbre || (own ? 0 : null),
+    ambience: s.ambience || null, ambience_volume: s.ambienceVolume, effects_volume: s.effectsVolume,
     text: text(), engine: engine(), voice: S.set.voice || null, style: S.set.tone || null, speed: S.set.seconds ? 1 : S.set.speed, pitch: S.set.pitch,
     seconds: S.set.seconds || null, dialog: S.set.dialog ? null : false, speakers: cast, read_numbers: S.set.numbers, lexicon,
     music_id: S.set.music ? S.set.music.id : null, music_name: S.set.music ? S.set.music.name : "", music_volume: S.set.musicVolume,
   };
 }
-/* Tayyor audio hozirgi matn va sozlamalarga mosmi? */
+/* Tayyor audio hozirgi matn va sozlamalarga mosmi? Eski audiolarda yangi sozlamalar yozilmagan: ular odatiy hisoblanadi. */
+const OLD_REQUEST = { model: "", pace: null, timbre: null, ambience: null, ambience_volume: 0.3, effects_volume: 0.6 };
 function sameAs(res) {
   if (!res || !res.request) return false;
-  const now = request();
+  const now = request(), was = { ...OLD_REQUEST, ...res.request };
   const flat = (v) => (v && typeof v === "object" ? JSON.stringify(Object.entries(v).sort()) : JSON.stringify(v));
-  return Object.keys(now).every((k) => k === "music_name" || (k === "music_volume" && !now.music_id) || flat(now[k]) === flat(res.request[k]));
+  const idle = { music_name: true, music_volume: !now.music_id, ambience_volume: !now.ambience, effects_volume: !/\[\s*effekt/i.test(now.text) };
+  return Object.keys(now).every((k) => idle[k] || flat(now[k]) === flat(was[k]));
 }
 
 async function check() {
   const t = text();
-  if (!t.trim() || t.length > STATUS.max_chars) { S.check = null; drawCheck(); return; }
+  if (!t.trim() || t.length > maxChars()) { S.check = null; drawCheck(); return; }
   if (checkRun) checkRun.abort();
   checkRun = new AbortController();
   const base = S.result && !S.result.demo ? S.result.id : null;
@@ -362,7 +466,7 @@ async function check() {
 }
 function onCount() {
   const t = text();
-  if (t && t.length <= STATUS.max_chars && !S.set.seconds && S.check.seconds) $("#count").textContent = `${fmtNum(t.length)} belgi, taxminan ${duration(S.check.seconds)}`;
+  if (t && t.length <= maxChars() && !S.set.seconds && S.check.seconds) $("#count").textContent = `${fmtNum(t.length)} belgi, taxminan ${duration(S.check.seconds)}`;
 }
 
 function drawCheck() {
@@ -373,16 +477,18 @@ function drawCheck() {
   if (!cast.hidden) {
     cast.innerHTML = c.roles.map((r, i) => {
       const v = voiceOf(r.voice);
-      return `<button type="button" class="role" data-role="${esc(r.name)}" style="--thread:var(${THREADS[i % 4]})" aria-label="${esc(r.name)}: ovozi ${esc(v ? v.name : r.voice)}, almashtirish"><b>${esc(r.name)}</b><span>${esc(v ? v.name : r.voice)}</span></button>`;
+      return `<button type="button" class="role" data-role="${esc(r.name)}" style="--thread:var(${THREADS[i % 4]})" aria-label="${esc(r.name)}: ovozi ${esc(v ? v.name : r.voice)}, almashtirish"><b translate="no">${esc(r.name)}</b><span>${esc(v ? v.name : r.voice)}</span></button>`;
     }).join("");
     if (at) focusRole(at);
   }
-  const box = $("#advice");
-  const parts = [];
+  const box = $("#advice"), parts = [], tags = [...text().matchAll(TAG)].map((m) => m[1].trim());
+  const typed = (name) => tags.find((x) => plain(x) === plain(name)) || name;      // belgi foydalanuvchi yozgandek koʻrinadi
   if (c) {
-    c.unknown.slice(0, 5).forEach((u, i) => parts.push(`<div class="tip"><p>${u.suggest ? `<b>${esc(u.tag)}</b> tushunarsiz. <b>[${esc(u.suggest)}]</b> boʻlsa kerak.` : `<b>${esc(u.tag)}</b> tushunarsiz, oʻqilmaydi.`}</p>${u.suggest ? `<button type="button" class="btn secondary small" data-fix="${i}">Tuzatish</button>` : `<button type="button" class="btn secondary small" data-drop="${i}">Oʻchirish</button>`}</div>`));
+    (c.cannot || []).slice(0, 4).forEach((name) => parts.push(`<div class="tip"><p><b translate="no">[${esc(typed(name))}]</b> Gapiring modelida yoʻq: shu joy oddiy oʻqiladi, soxta effekt qoʻyilmaydi.</p><button type="button" class="btn secondary small" data-lose="${esc(name)}">Oʻchirish</button></div>`));
+    (c.weak || []).slice(0, 2).forEach((name) => parts.push(`<div class="tip"><p><b translate="no">[${esc(typed(name))}]</b> Gapiringda koʻpincha eshitilmaydi.</p><button type="button" class="btn secondary small" data-lose="${esc(name)}">Oʻchirish</button></div>`));
+    c.unknown.slice(0, 5).forEach((u, i) => parts.push(`<div class="tip"><p>${u.suggest ? `<b translate="no">${esc(u.tag)}</b> tushunarsiz. <b translate="no">[${esc(u.suggest)}]</b> boʻlsa kerak.` : `<b translate="no">${esc(u.tag)}</b> tushunarsiz, oʻqilmaydi.`}</p>${u.suggest ? `<button type="button" class="btn secondary small" data-fix="${i}">Tuzatish</button>` : `<button type="button" class="btn secondary small" data-drop="${i}">Oʻchirish</button>`}</div>`));
     if (c.changes.length) {
-      parts.push(`<details class="reads" ${S.readsOpen ? "open" : ""}><summary>Qanday oʻqiladi: ${c.changes.length} ta son va qisqartma</summary><ul>${c.changes.map((x) => `<li><b>${esc(x.from)}</b><span>${esc(x.to)}</span><button type="button" class="icon" data-say="${esc(x.from)}" data-as="${esc(x.to)}" aria-label="${esc(x.from)}: boshqacha oʻqitish">${icon("edit")}</button></li>`).join("")}</ul></details>`);
+      parts.push(`<details class="reads" ${S.readsOpen ? "open" : ""}><summary>Qanday oʻqiladi: ${c.changes.length} ta son va qisqartma</summary><ul>${c.changes.map((x) => `<li><b translate="no">${esc(x.from)}</b><span translate="no">${esc(x.to)}</span><button type="button" class="icon" data-say="${esc(x.from)}" data-as="${esc(x.to)}" aria-label="${esc(x.from)}: boshqacha oʻqitish">${icon("edit")}</button></li>`).join("")}</ul></details>`);
     }
   }
   box.hidden = !parts.length;
@@ -395,7 +501,10 @@ function setupCheck() {
   $("#advice").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.fix !== undefined || b.dataset.drop !== undefined) {
+    if (b.dataset.lose) {
+      const m = [...text().matchAll(TAG)].find((x) => plain(x[1]) === plain(b.dataset.lose)) || [...text().matchAll(/<[^<>\n]{1,40}>/g)].find((x) => plain(x[0]).includes(plain(b.dataset.lose).replace(/[<>]/g, "")));
+      if (m) put("", m.index, m.index + m[0].length + (text()[m.index + m[0].length] === " " ? 1 : 0));
+    } else if (b.dataset.fix !== undefined || b.dataset.drop !== undefined) {
       const u = S.check.unknown[Number(b.dataset.fix ?? b.dataset.drop)];
       const m = [...text().matchAll(TAG)].find((x) => `[${x[1].trim()}]` === u.tag);
       const at = m ? m.index : text().indexOf(u.tag);            // <qichqir> kabi burchak qavsli belgi ham boʻladi
@@ -415,18 +524,55 @@ function setupCheck() {
 }
 
 /* ====================================================================== ovoz tanlash */
+function matching() {
+  const words = plain(S.find.trim()).length ? S.find.toLowerCase().split(/\s+/).map(plain).filter(Boolean) : [];
+  return S.voices.filter((v) => CHIPS[S.chip][1](v) && (!S.age || v.age === S.age) && (!S.timbre || v.tone === S.timbre) && (!S.use || v.tags.includes(S.use))
+    && words.every((w) => plain(`${v.name} ${describe(v)} ${v.tags.join(" ")} ${v.real === false ? "effekt" : ""}`).includes(w)));
+}
+function badge(v) {
+  if (v.cloned) return `<em class="badge real">sizning ovozingiz</em>`;
+  if (v.real === false) return `<em class="badge effect">effekt</em>`;
+  return `<em class="badge real">${local() ? "haqiqiy ovoz" : "Google ovozi"}</em>`;
+}
 function drawVoices() {
-  $("#filters").innerHTML = FILTERS.map(([name], i) => `<button type="button" data-filter="${i}" aria-pressed="${i === S.filter}">${name}</button>`).join("");
-  const now = S.role ? roleVoice(S.role) : S.set.voice;
-  const list = S.voices.filter(FILTERS[S.filter][1]);
+  const now = S.role ? roleVoice(S.role) : S.set.voice, sys = STATUS ? system() : {};
+  const shown = CHIPS.map((c, i) => ({ name: c[0], i, n: S.voices.filter(c[1]).length })).filter((c) => c.i < 2 || c.n);
+  $("#filters").innerHTML = shown.map(({ name, i }) => `<button type="button" data-chip="${i}" aria-pressed="${i === S.chip}">${name}</button>`).join("");
+  const pick = (id, title, list, value, key) => {
+    const count = (x) => S.voices.filter((v) => (key === "tags" ? v.tags.includes(x) : v[key] === x)).length;
+    $(id).innerHTML = `<option value="">${title}</option>` + list.map(([k, label]) => `<option value="${esc(k)}" ${k === value ? "selected" : ""}>${esc(label)} (${count(k)})</option>`).join("");
+    $(id).classList.toggle("on", Boolean(value));
+  };
+  pick("#by-age", "Yoshi", AGES, S.age, "age");
+  pick("#by-timbre", "Tembri", TIMBRES, S.timbre, "tone");
+  pick("#by-use", "Vazifasi", USES, S.use, "tags");
+  const list = matching();
   $("#for-role").hidden = !S.role;
-  $("#for-role").innerHTML = S.role ? `<b>${esc(S.role)}</b> uchun ovoz tanlang` : "";
-  $("#voices").innerHTML = list.length ? list.map((v) => `<li class="voice ${v.id === now ? "on" : ""}">
+  $("#for-role").innerHTML = S.role ? `<b translate="no">${esc(S.role)}</b> uchun ovoz tanlang` : "";
+  const meta = `${sys.model_name || ""}, ${sys.local ? "shu kompyuterda" : "internet orqali"}`;
+  let group = "";
+  $("#voices").innerHTML = list.length ? list.map((v) => {
+    const head = v.group && v.group !== group ? `<li class="voice-group">${esc(group = v.group)}</li>` : "";
+    return `${head}<li class="voice ${v.id === now ? "on" : ""}">
       <button type="button" class="icon hear" ${v.preview ? `data-hear="${esc(v.preview)}" data-name="${esc(v.name)}" aria-label="${esc(v.name)}: tinglash"` : `disabled aria-label="${esc(v.name)}: namunasi yoʻq"`}>${icon("play")}</button>
-      <button type="button" class="take-it" data-voice="${esc(v.id)}" aria-pressed="${v.id === now}"><b>${esc(v.name)}</b><span>${esc(describe(v))}</span></button>
-      <button type="button" class="icon star" data-star="${esc(v.id)}" aria-pressed="${S.stars.has(v.id)}" aria-label="${esc(v.name)}: sevimli">${icon("star")}</button></li>`).join("")
-    : `<li class="none">Yulduzchani bosing, yoqqan ovozlar shu yerda yigʻiladi.</li>`;
+      <button type="button" class="take-it" data-voice="${esc(v.id)}" aria-pressed="${v.id === now}"><b>${esc(v.name)}${badge(v)}</b><span>${esc(describe(v))}</span><small>${esc([meta, v.license].filter(Boolean).join(", "))}</small></button>
+      <button type="button" class="icon star" data-star="${esc(v.id)}" aria-pressed="${S.stars.has(v.id)}" aria-label="${esc(v.name)}: sevimli">${icon("star")}</button></li>`;
+  }).join("") : noVoice();
+  drawCredit();
   drawHearing();
+}
+/* Bunday ovoz yoʻq boʻlsa: soxtasi koʻrsatilmaydi, nima bor va haqiqiysini qanday qoʻshish aytiladi */
+function noVoice() {
+  if (S.chip === 1 && !S.find && !S.age && !S.timbre && !S.use) return `<li class="none">Yulduzchani bosing, yoqqan ovozlar shu yerda yigʻiladi.</li>`;
+  const age = AGES.find((a) => a[0] === S.age);
+  let text = "Bunday ovoz topilmadi.", more = "";
+  if (age && local()) {
+    text = `«${age[1]}» toifasida haqiqiy ovoz hali yoʻq: Gapiring modelida faqat F1 va M1 bor, ularning yoshi rasman aytilmagan.`;
+    if (S.age === "bobo" || S.age === "buvi" || S.age === "katta") more += `<button type="button" class="btn secondary small" data-manner="emotional-elderly">«Keksalarcha» uslubi</button>`;
+    if (STATUS.engines.some((e) => !e.local && e.available)) more += `<button type="button" class="btn secondary small" data-go-system>Google personajlari</button>`;
+    more += `<p>Haqiqiy ovoz qoʻshish uchun shu odamning yozma roziligi va bir soatcha toza yozuvi kerak: yoʻriqnomasi loyihaning <b>OVOZ_QOSHISH.md</b> faylida.</p>`;
+  } else if (age) text = `«${age[1]}» toifasiga aniq mos keladigan ovoz yoʻq: Google ovozlarning yoshini aytmagan.`;
+  return `<li class="none"><p>${text}</p>${more}<button type="button" class="link" data-all-voices>Hamma ovozlarni koʻrsatish</button></li>`;
 }
 function describe(v) {
   const who = { ayol: "ayol", erkak: "erkak", bola: "" }[v.gender] || "";
@@ -463,6 +609,7 @@ function mark(id) {
 function drawWho() {
   const roles = S.check && S.check.dialog ? S.check.roles : [];
   const v = voiceOf(roles.length ? roles[0].voice : S.set.voice);
+  $("#who-note").translate = roles.length < 2;                 // ismlar tarjima qilinmaydi
   if (roles.length > 1) {
     $("#who-name").textContent = `${roles.length} ta ovoz`;
     $("#who-note").textContent = roles.map((r) => r.name).join(", ");
@@ -476,18 +623,23 @@ function drawWho() {
 
 function setupVoices() {
   $("#filters").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-filter]");
+    const b = e.target.closest("[data-chip]");
     if (!b) return;
-    S.filter = Number(b.dataset.filter);
+    S.chip = Number(b.dataset.chip);
     const x = $("#filters").scrollLeft;
     drawVoices();
     $("#filters").scrollLeft = x;
-    $(`[data-filter="${S.filter}"]`).focus({ preventScroll: true });
+    $(`[data-chip="${S.chip}"]`).focus({ preventScroll: true });
     $("#voices-tab").scrollTop = 0;
   });
+  $("#find-voice").addEventListener("input", (e) => { S.find = e.target.value; drawVoices(); });
+  for (const [id, key] of [["#by-age", "age"], ["#by-timbre", "timbre"], ["#by-use", "use"]]) $(id).addEventListener("change", (e) => { S[key] = e.target.value; drawVoices(); });
   $("#voices").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.allVoices !== undefined) { clearFilters(); drawVoices(); $("#voices-tab").scrollTop = 0; return; }
+    if (b.dataset.goSystem !== undefined) { switchSystem(STATUS.engines.find((x) => !x.local && x.available).name); return; }
+    if (b.dataset.manner) { S.set.tone = b.dataset.manner; S.wholeText = true; changed(); drawTools(); toast("Butun matn «Keksalarcha» uslubida oʻqiladi. Ovozning oʻzi oʻsha qoladi."); return; }
     if (b.dataset.voice) pickVoice(b.dataset.voice);
     if (b.dataset.star) {
       if (S.stars.has(b.dataset.star)) S.stars.delete(b.dataset.star); else S.stars.add(b.dataset.star);
@@ -500,6 +652,8 @@ function setupVoices() {
     openPanel("voices", roles.length ? roles[0].name : "");
   });
 }
+
+const clearFilters = () => { S.chip = 0; S.find = S.age = S.timbre = S.use = ""; $("#find-voice").value = ""; };
 
 /* Panel kompyuterda yonda turadi, telefonda pastdan chiqadi: ikkalasida bitta element. */
 function openPanel(tab, role = "") {
@@ -560,7 +714,22 @@ function drawSettings() {
   $("#speed-note").hidden = !s.seconds;
   $("#speed-out").textContent = s.seconds ? "" : s.speed === 1 ? "asl holicha" : `${num(s.speed, 2)}×`;
   $("#pitch").value = String(s.pitch); fill($("#pitch"));
-  $("#pitch-out").textContent = s.pitch === 0 ? "asl holicha" : s.pitch < 0 ? `yoʻgʻonroq, ${num(-s.pitch, 1)}` : `ingichkaroq, ${num(s.pitch, 1)}`;
+  $("#pitch-out").textContent = s.pitch === 0 ? "asl holicha" : s.pitch < 0 ? `pastroq, ${num(-s.pitch, 1)}` : `balandroq, ${num(s.pitch, 1)}`;
+  $("#timbre").value = String(s.timbre); fill($("#timbre"));
+  $("#timbre-out").textContent = s.timbre === 0 ? "asl holicha" : s.timbre < 0 ? `yoʻgʻonroq, ${num(-s.timbre, 1)}` : `ingichkaroq, ${num(s.timbre, 1)}`;
+  $("#pace-set").hidden = !local();
+  $(`#pace input[value="${s.pace}"]`).checked = true;
+  $("#ambience").innerHTML = `<option value="">Yoʻq</option>` + (STATUS ? STATUS.ambience : []).map((a) => `<option value="${esc(a.key)}" ${a.key === s.ambience ? "selected" : ""}>${esc(a.label)}</option>`).join("");
+  const bed = STATUS && STATUS.ambience.find((a) => a.key === s.ambience);
+  $("#ambience-hear").hidden = !(bed && bed.preview);
+  if (bed && bed.preview) $("#ambience-hear").dataset.hear = bed.preview;
+  $("#ambience-note").textContent = bed ? `${cap(bed.note)}. Ovozdan alohida trekda turadi.` : "Yomgʻir, dengiz, gulxan: ASMR, ertak va podkast uchun.";
+  $("#ambience-level").hidden = !bed;
+  $("#ambience-volume").value = String(s.ambienceVolume); fill($("#ambience-volume"));
+  $("#ambience-volume-out").textContent = `${Math.round(s.ambienceVolume * 100)}%`;
+  $("#effects-set").hidden = !/\[\s*effekt/i.test(text());
+  $("#effects-volume").value = String(s.effectsVolume); fill($("#effects-volume"));
+  $("#effects-volume-out").textContent = `${Math.round(s.effectsVolume * 100)}%`;
   const quick = [0, 15, 30, 60].includes(s.seconds) && !S.ownLength;
   $(`#length input[value="${quick ? s.seconds : "own"}"]`).checked = true;
   $("#own-length").hidden = quick;
@@ -572,16 +741,20 @@ function drawSettings() {
   $("#music-volume-out").textContent = `${Math.round(s.musicVolume * 100)}%`;
   $("#numbers").checked = s.numbers;
   $("#dialog").checked = s.dialog;
-  const own = s.speed !== 1 || s.pitch !== 0 || s.seconds || s.music || !s.numbers || !s.dialog || s.lexicon.length;
+  const own = s.speed !== 1 || (s.pace && local()) || s.pitch !== 0 || s.timbre !== 0 || s.ambience || s.seconds || s.music || !s.numbers || !s.dialog || s.lexicon.length;
   $("#open-settings").classList.toggle("on", Boolean(own));
   $("#reset").hidden = !own;
+  drawModels();
 }
 function drawLexicon() {
   $("#lexicon").innerHTML = S.set.lexicon.map(([from, to], i) => `<li><input type="text" data-i="${i}" data-k="0" value="${esc(from)}" maxlength="80" placeholder="Yozilishi" aria-label="Yozilishi"><input type="text" data-i="${i}" data-k="1" value="${esc(to)}" maxlength="110" placeholder="Oʻqilishi" aria-label="Oʻqilishi"><button type="button" class="icon" data-del="${i}" aria-label="${esc(from || "Soʻz")}: oʻchirish">${icon("close")}</button></li>`).join("");
 }
 function setupSettings() {
   const live = (id, key) => $(id).addEventListener("input", () => { S.set[key] = Number($(id).value); changed(); });
-  live("#speed", "speed"); live("#pitch", "pitch"); live("#music-volume", "musicVolume");
+  live("#speed", "speed"); live("#pitch", "pitch"); live("#timbre", "timbre"); live("#music-volume", "musicVolume");
+  live("#ambience-volume", "ambienceVolume"); live("#effects-volume", "effectsVolume");
+  $("#pace").addEventListener("change", (e) => { S.set.pace = e.target.value; changed(); });
+  $("#ambience").addEventListener("change", (e) => { S.set.ambience = e.target.value; if (hearing === $("#ambience-hear").dataset.hear) $("#preview").pause(); changed(); });
   $$("#settings-tab input[type=range]").forEach((r) => {
     let was = r.value;
     r.addEventListener("pointerdown", () => { was = r.value; });
@@ -609,9 +782,9 @@ function setupSettings() {
   $("#music-file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) addMusic(f); });
   $("#music-remove").addEventListener("click", () => { S.set.music = null; changed(); $("#music-add").focus(); });
   $("#reset").addEventListener("click", () => {
-    const { voice, tone, cast } = S.set;
+    const { engine: name, per, voice, tone, cast, model } = S.set;
     const before = JSON.stringify(S.set);
-    S.set = { ...structuredCloneSafe(DEFAULTS), voice, tone, cast };
+    S.set = { ...structuredCloneSafe(DEFAULTS), engine: name, per, voice, tone, cast, model };
     S.ownLength = false;
     drawLexicon(); changed();
     toast("Sozlamalar asliga qaytdi.", "info", 6000, { label: "Qaytarish", run: () => { S.set = JSON.parse(before); drawLexicon(); changed(); } });
@@ -646,7 +819,7 @@ function replaceText(next, set, message) {
   if (set) { S.set = { ...S.set, ...set }; S.ownLength = false; drawLexicon(); }
   $("#text").value = next;
   S.check = null; S.role = "";
-  save(); drawSettings(); drawTools(); drawCheck(); onText();
+  save(); drawSettings(); drawTools(); drawCheck(); onText(); drawRows(true);
   clearTimeout(checkTimer); check();
   if (message) {
     toast(message, "info", 6000, before.text.trim() ? { label: "Qaytarish", run: () => { S.set = JSON.parse(before.set); replaceText(before.text); drawVoices(); } } : null);
@@ -663,8 +836,8 @@ async function openFile(file) {
 }
 /* Namuna matnlar. Har birining tayyor audiosi bor: uni eshitish uchun hech narsa kutilmaydi. */
 function drawStarts() {
-  const ready = (STATUS && STATUS.examples) || {};
-  $("#start-row").innerHTML = STARTS.map((s, i) => {
+  const ready = (STATUS && S.catalogs[engine()] && S.catalogs[engine()].examples) || {};
+  $("#start-row").innerHTML = starts().map((s, i) => {
     const play = ready[s.key] ? `<button type="button" class="hear" data-hear="${esc(ready[s.key])}" data-name="${esc(s.name)}" aria-label="${esc(s.name)}: tinglash">${icon("play")}</button>` : "";
     return `<div class="start-cell"><button type="button" class="start" data-start="${i}"><b>${esc(s.name)}</b><span>${esc(s.about)}</span></button>${play}</div>`;
   }).join("");
@@ -679,11 +852,11 @@ function setupText() {
   $("#start-row").addEventListener("click", (e) => {
     const b = e.target.closest("[data-start]");
     if (!b) return;
-    const s = STARTS[Number(b.dataset.start)];
-    replaceText(s.text, { voice: s.voice || S.set.voice, tone: "", cast: {} });
+    const s = starts()[Number(b.dataset.start)];
+    replaceText(s.text, { voice: s.voice || S.set.voice, tone: "", cast: { ...s.cast } });
     window.scrollTo({ top: 0 });
   });
-  $("#clear").addEventListener("click", () => { replaceText("", { tone: "", cast: {} }, "Matn tozalandi."); if (wide.matches) ta.focus(); });
+  $("#clear").addEventListener("click", () => { S.project = null; replaceText("", { tone: "", cast: {} }, "Matn tozalandi."); if (wide.matches && S.view === "matn") ta.focus(); });
   $("#open-file").addEventListener("click", () => $("#file").click());
   $("#file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) openFile(f); });
   let timer = 0;
@@ -741,7 +914,7 @@ async function go() {
   if (S.job || !S.ready) return;
   const t = text();
   if (!t.trim()) { fault("Avval matn yozing yoki namunalardan birini tanlang.", true); S.textFault = "empty"; $("#text").focus(); return; }
-  if (t.length > STATUS.max_chars) { fault(`Matn ${fmtNum(t.length)} belgi, koʻpi bilan ${fmtNum(STATUS.max_chars)} belgi boʻlsin. Matnni qismlarga boʻlib oʻqiting.`); S.textFault = "long"; return; }
+  if (t.length > maxChars()) { fault(`Matn ${fmtNum(t.length)} belgi, koʻpi bilan ${fmtNum(maxChars())} belgi boʻlsin. Matnni qismlarga boʻlib oʻqiting.`); S.textFault = "long"; return; }
   const again = S.result && !S.result.demo && sameAs(S.result);
   await run(null, again ? ["*"] : [], again ? S.result.id : S.partial || (S.result && !S.result.demo ? S.result.id : null));
 }
@@ -857,7 +1030,7 @@ function weave() {
   box.classList.add("weaving");
   box.classList.remove("demo");
   $("#play").disabled = true;
-  if (first) $("#result-title").textContent = S.job.title || headline(text());
+  if (first) { $("#result-title").translate = false; $("#result-title").textContent = S.job.title || headline(text()); }
   drawWait();
   $("#caption").textContent = "";
   drawGo(); redraw();
@@ -891,17 +1064,25 @@ function showResult(res, keep = false) {
   $("#more-list").hidden = true;
   $("#more").setAttribute("aria-expanded", "false");
   if (!keep || audio.getAttribute("src") !== res.audio) { audio.pause(); audio.src = res.audio; }
+  $("#result-title").translate = Boolean(res.demo);
   $("#result-title").textContent = res.demo ? "Namuna: shunday chiqadi" : res.title;
   $("#save-mp3").href = `${res.audio}?yuklash=1`; $("#save-mp3").download = `${res.name}.mp3`;
   $("#save-srt").href = `${res.srt}?yuklash=1`; $("#save-srt").download = `${res.name}.srt`;
   $("#save-wav").href = `${res.wav}?yuklash=1`; $("#save-wav").download = `${res.name}.wav`;
-  $("#save-wav").hidden = res.duration > 900;
+  const wavMax = 60 * ((STATUS && STATUS.wav_minutes) || 15);
+  $("#save-wav").hidden = res.duration > wavMax;
+  $("#save-ogg").hidden = !res.ogg || res.duration > wavMax;
+  if (res.ogg) { $("#save-ogg").href = `${res.ogg}?yuklash=1`; $("#save-ogg").download = `${res.name}.ogg`; }
+  for (const [id, key, end] of [["#save-voice", "ovoz", "ovoz"], ["#save-bed", "fon", "fon"], ["#save-raw", "asl", "asl"]]) {
+    $(id).hidden = !res.ogg || res.duration > wavMax || (key !== "asl" && !res.tracks);
+    if (res.wav) { $(id).href = `${res.wav}?yuklash=1&trek=${key}`; $(id).download = `${res.name}_${end}.wav`; }
+  }
   S.shareFile = null;
   const notes = (res.notes || []).filter((n) => !n.key);
   $("#notes").hidden = !notes.length;
   $("#notes").innerHTML = notes.map((n) => `<p>${esc(n.text)}</p>`).join("");
   if (!res.demo) store("oxirgi", res.id);
-  drawLines(); redraw(); onTime(); drawGo();
+  drawLines(); drawVariants(); redraw(); onTime(); drawGo();
   $$(".take").forEach((li) => li.classList.toggle("now", li.dataset.id === res.id));
 }
 /* Dialogda ip rangi soʻzlovchiniki, oddiy matnda har gapning oʻz rangi bor. */
@@ -915,12 +1096,37 @@ function drawLines() {
   const limit = S.linesOpen ? res.lines.length : 10;
   $("#lines").innerHTML = res.lines.slice(0, limit).map((l, i) => {
     const tone = STATUS.emotions.emotions.find((e) => e.key === l.emotion);
-    const small = [l.speaker, tone ? tone.label : ""].filter(Boolean).join(", ");
-    return `<li data-i="${i}" style="--thread:var(${THREADS[thread(res, i)]})"><button type="button" class="say" data-at="${i}">${esc(l.text)}${small ? `<small>${esc(small)}</small>` : ""}${l.warn ? `<small class="warn">${esc(l.warn)}</small>` : ""}</button><button type="button" class="icon" data-redo="${i}" aria-label="Shu gapni qayta oʻqitish" title="Shu gapni qayta oʻqitish">${icon("redo")}</button></li>`;
+    const how = l.tone || (tone ? tone.label : "");
+    const small = `${l.speaker ? `<span translate="no">${esc(l.speaker)}</span>` : ""}${l.speaker && how ? ", " : ""}${esc(how)}`;
+    return `<li data-i="${i}" style="--thread:var(${THREADS[thread(res, i)]})"><button type="button" class="say" data-at="${i}"><span translate="no">${esc(l.text)}</span>${small ? `<small>${small}</small>` : ""}${l.warn ? `<small class="warn">${esc(l.warn)}</small>` : ""}</button><button type="button" class="icon" data-redo="${i}" aria-label="Shu gapni qayta oʻqitish" title="Shu gapni qayta oʻqitish">${icon("redo")}</button></li>`;
   }).join("");
   const rest = res.lines.length - limit;
   $("#all-lines").hidden = rest <= 0;
-  $("#all-lines").textContent = `Yana ${rest} ta gapni koʻrsatish`;
+  if (rest > 0) $("#all-lines").textContent = `Yana ${rest} ta gapni koʻrsatish`;
+}
+
+/* Variantlarni solishtirish: shu matnning hamma variantlari. Bosilganda oʻsha gapdan davom etadi. */
+function drawVariants() {
+  const res = S.result, box = $("#variants");
+  const same = !res || res.demo || !S.mine ? [] : S.mine.items.filter((x) => x.root === res.root).sort((x, y) => x.version - y.version).slice(-6);
+  box.hidden = same.length < 2;
+  if (box.hidden) { box.innerHTML = ""; return; }
+  const differ = new Set(same.map((x) => x.voice)).size > 1;                // ovozi bir xil boʻlsa, davomiyligi yoziladi
+  box.innerHTML = `<span>Solishtirish</span>` + same.map((x) => `<button type="button" data-variant="${x.id}" aria-pressed="${x.id === res.id}" aria-label="${x.version}-variant, ${esc(x.voice)}">${x.version}<small>${differ ? esc(x.voice) : clock(x.duration)}</small></button>`).join("");
+}
+async function useVariant(id) {
+  const audio = $("#audio"), old = S.result, was = !audio.paused, t = audio.currentTime;
+  if (S.job || !old || id === old.id) return;
+  const i = Math.max(0, old.lines.findIndex((l) => t < l.end)), turn = ++takeTurn;
+  try {
+    const res = await api(`/api/history/${id}`);
+    if (turn !== takeTurn || S.job) return;
+    audio.pause();
+    showResult(res);
+    const line = res.lines.length === old.lines.length ? res.lines[i] : null;
+    seek(t <= 0.05 ? 0 : line ? line.start : (t / old.duration) * res.duration, was);
+    $(`[data-variant="${id}"]`).focus({ preventScroll: true });
+  } catch (e) { toast(e.message, "error"); loadMine(); }
 }
 
 /* ---------------------------------------------------------------------- abr toʻlqini */
@@ -1056,6 +1262,9 @@ function setupResult() {
     if (b.dataset.at !== undefined) seek(S.result.lines[Number(b.dataset.at)].start, true);
     if (b.dataset.redo !== undefined && !S.job) run({ ...S.result.request, include_base64: undefined }, [S.result.lines[Number(b.dataset.redo)].key], S.result.id);
   });
+  $("#variants").addEventListener("click", (e) => { const b = e.target.closest("[data-variant]"); if (b) useVariant(b.dataset.variant); });
+  audio.addEventListener("timeupdate", () => { if (S.stopAt && audio.currentTime >= S.stopAt) { S.stopAt = 0; audio.pause(); } });
+  audio.addEventListener("pause", () => { S.stopAt = 0; });
   $("#all-lines").addEventListener("click", () => { S.linesOpen = true; drawLines(); S.lineNow = -1; onTime(); });
   $("#more").addEventListener("click", () => { const box = $("#more-list"); box.hidden = !box.hidden; $("#more").setAttribute("aria-expanded", String(!box.hidden)); });
   $("#share").addEventListener("pointerdown", () => prepareShare(S.result));
@@ -1089,7 +1298,7 @@ async function share(res) {
 }
 async function copyLink(res) {
   const url = new URL(res.audio, window.location.href).href;
-  try { await navigator.clipboard.writeText(url); toast("Havola nusxalandi. Uni olgan odam audioni tinglay oladi."); } catch (e) { window.prompt("Havolani nusxalang:", url); }
+  try { await navigator.clipboard.writeText(url); toast("Havola nusxalandi. Uni olgan odam audioni tinglay oladi."); } catch (e) { window.prompt(Til.say("Havolani nusxalang:"), url); }
 }
 
 /* ====================================================================== ovozlarim */
@@ -1097,16 +1306,18 @@ async function loadMine() {
   try { S.mine = await api("/api/history"); } catch (e) { return; }
   S.limit = S.mine.limit;
   drawMine();
+  drawVariants();
 }
 function drawMine() {
   const items = S.mine.items;
-  $("#mine").hidden = $("#mine-link").hidden = !items.length;
-  $("#mine-note").textContent = `Har bir audio ${S.mine.keep_days} kun saqlanadi va faqat shu brauzerda koʻrinadi.`;
+  drawShelf();
+  $("#mine-note").textContent = S.shelf === "loyiha" ? "Loyihada matn, ovozlar va hamma sozlamalar saqlanadi."
+    : `Har bir audio ${S.mine.keep_days} kun saqlanadi va ${STATUS.personal ? "shu kompyuterda turadi" : "faqat shu brauzerda koʻrinadi"}.`;
   const groups = new Map();
   for (const it of items) groups.set(it.root, [...(groups.get(it.root) || []), it]);
   const row = (it, older) => `<li class="${older ? "older" : ""}"><div class="take ${S.result && S.result.id === it.id ? "now" : ""}" data-id="${it.id}">
       <button type="button" class="icon" data-hear="${esc(it.audio)}" data-name="${esc(it.title)}" aria-label="${esc(it.title)}: tinglash">${icon("play")}</button>
-      <button type="button" class="open" data-open="${it.id}"><b>${esc(it.title)}</b><small>${esc(it.voice)}, ${clock(it.duration)}, ${day(it.created)}${it.version > 1 ? `, ${it.version}-variant` : ""}</small></button>
+      <button type="button" class="open" data-open="${it.id}"><b translate="no">${esc(it.title)}</b><small>${esc(it.voice)}, ${clock(it.duration)}, ${day(it.created)}${it.version > 1 ? `, ${it.version}-variant` : ""}</small></button>
       <button type="button" class="icon" data-more="${it.id}" aria-expanded="${S.mineOpen === it.id}" aria-label="${esc(it.title)}: amallar">${icon("more")}</button></div>
       ${S.mineOpen === it.id ? `<div class="take-more">
         <button type="button" class="link" data-edit="${it.id}">${icon("edit")}<span>Tahrirlash</span></button>
@@ -1127,9 +1338,11 @@ async function openTake(id, edit) {
     showResult(res);
     if (edit) {
       const r = res.request;
+      if (r.engine !== engine() && STATUS.engines.some((e) => e.name === r.engine && e.available)) await useSystem(r.engine);
       const cast = {};
       for (const role of res.roles) cast[role.name] = role.voice;
-      replaceText(r.text, { voice: r.voice || S.set.voice, tone: r.style || "", speed: r.speed, pitch: r.pitch, seconds: r.seconds || 0, dialog: r.dialog !== false, cast: { ...cast, ...r.speakers }, numbers: r.read_numbers,
+      replaceText(r.text, { voice: r.voice || S.set.voice, tone: r.style || "", speed: r.speed, pitch: r.pitch, seconds: r.seconds || 0,
+        pace: r.pace || "", timbre: r.timbre || 0, ambience: r.ambience || "", ambienceVolume: r.ambience_volume ?? 0.3, effectsVolume: r.effects_volume ?? 0.6, model: r.model || S.set.model, dialog: r.dialog !== false, cast: { ...cast, ...r.speakers }, numbers: r.read_numbers,
         lexicon: Object.entries(r.lexicon), music: r.music_id ? { id: r.music_id, name: r.music_name || "musiqa" } : null, musicVolume: r.music_volume }, "Matn va sozlamalar ochildi.");
       window.scrollTo({ top: 0, behavior: calmMotion.matches ? "auto" : "smooth" });
     } else reveal();
@@ -1146,7 +1359,7 @@ function setupMine() {
     if (d.group) { S.groupOpen = d.group; drawMine(); }
     if (d.send) share(S.mine.items.find((x) => x.id === d.send));
     if (d.del) {
-      if (!window.confirm("Bu audio butunlay oʻchiriladi va havolasi ishlamay qoladi. Oʻchirilsinmi?")) return;
+      if (!window.confirm(Til.say("Bu audio butunlay oʻchiriladi va havolasi ishlamay qoladi. Oʻchirilsinmi?"))) return;
       try {
         await api(`/api/history/${d.del}`, { method: "DELETE" });
         if (hearing && S.mine.items.some((x) => x.id === d.del && x.audio === hearing)) $("#preview").pause();
@@ -1158,24 +1371,94 @@ function setupMine() {
   });
 }
 
+/* ====================================================================== ovoz tizimi: Gapiring yoki Google */
+function drawSystems() {
+  const box = $("#systems"), list = STATUS.engines;
+  box.hidden = list.length < 2;
+  if (box.hidden) return;
+  const about = (e) => (e.local ? ["Haqiqiy oʻzbekcha ovoz", e.available ? "bepul, cheksiz, shu kompyuterda" : "hali oʻrnatilmagan"]
+    : ["30 ta ovoz va 10 ta personaj", e.available ? "internet orqali, kunlik limiti bor" : "kalit kiritilmagan"]);
+  box.innerHTML = list.map((e) => {
+    const on = e.name === engine(), [what, how] = about(e);
+    return `<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-system="${esc(e.name)}" class="${e.available ? "" : "off"}">
+      <b>${esc(e.local ? e.label : "Google")}</b><span>${what}</span><small>${how}</small></button>`;
+  }).join("");
+}
+/* Tizimga oʻtadi: matn qoladi, ovoz va uslub esa har bir tizimning oʻziniki boʻladi. */
+async function useSystem(name) {
+  if (!S.catalogs[name]) {
+    const got = await api(`/api/voices?engine=${name}`);
+    S.catalogs[name] = { ...got, voices: got.voices.map((v) => ({ tags: [], note: "", tone: "", ...v })) };
+  }
+  const old = S.set.engine, set = S.set, now = S.catalogs[name];
+  if (old && old !== name) set.per = { ...set.per, [old]: { voice: set.voice, tone: set.tone, cast: set.cast } };
+  if (old !== name) {
+    // eski sozlamalarda (bitta tizimli saytdan) ovoz qaysi tizimniki ekani yozilmagan
+    const mine = set.per[name] || (!old && now.voices.some((v) => v.id === set.voice) ? { voice: set.voice, tone: set.tone, cast: set.cast } : {});
+    Object.assign(set, { engine: name, voice: mine.voice || "", tone: mine.tone || "", cast: mine.cast || {} });
+    S.preset = ""; S.role = "";
+  }
+  S.voices = now.voices;
+  S.presets = now.presets || [];
+  S.sounds = now.sounds || STATUS.emotions.events;
+  S.tones = now.styles && now.styles.length ? now.styles : STATUS.emotions.emotions.map((e) => ({ ...e, write: e.key }));
+  S.names = now.names || {};                                   // boshqa tizimda yozilgan belgi ham taniladi
+  if (!voiceOf(set.voice)) set.voice = now.default || (S.voices[0] || {}).id || "";
+  if (set.tone && !S.tones.some((t) => t.key === set.tone)) set.tone = "";
+  clearFilters();
+  save();
+}
+async function switchSystem(name) {
+  const target = STATUS.engines.find((e) => e.name === name);
+  if (!target || name === engine()) return;
+  if (!target.available) {
+    toast(target.local ? `Gapiring hali ishlamaydi: ${target.trouble}. Oʻrnatish buyrugʻini qayta ishga tushiring.` : "Google ovozlari uchun bepul Gemini kaliti kerak: uni .env faylidagi GEMINI_API_KEY ga yozing.", "info", 8000);
+    return;
+  }
+  try { await useSystem(name); } catch (e) { toast(e.message, "error"); return; }
+  S.check = null;
+  $("#preview").pause();
+  fault("");
+  drawEverything();
+  check();
+  if (S.result && S.result.demo) { S.result = null; $("#result").hidden = true; showDemo(); }
+  tellLimit();
+  say(`${target.local ? "Gapiring" : "Google"} ovozlari tanlandi`);
+}
+const tellLimit = () => { if (S.limit && !S.job && !local()) fault(`Bugungi limit tugagan. Yangi limit soat ${hour(S.limit.until)} da ochiladi.`, true); };
+function drawEverything() {
+  drawSystems(); drawStarts(); drawTools(); if (S.tray) drawTray(); drawVoices(); drawWho(); drawSettings(); drawLexicon(); drawCheck(); onText(); drawRows(true);
+}
+function setupSystems() {
+  const box = $("#systems");
+  box.addEventListener("click", (e) => { const b = e.target.closest("[data-system]"); if (b && S.ready) switchSystem(b.dataset.system).then(() => { const on = $("#systems [aria-checked=true]"); if (on) on.focus({ preventScroll: true }); }); });
+  box.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    const all = $$("[data-system]", box), i = all.indexOf(document.activeElement);
+    all[(i + (e.key === "ArrowLeft" || e.key === "ArrowUp" ? all.length - 1 : 1)) % all.length].click();
+  });
+}
+
 /* ====================================================================== ishga tushirish */
 async function connect() {
   $("#offline").hidden = true;
   try {
     await loadStatus();
-    const got = await api(`/api/voices?engine=${engine()}`);
-    S.voices = got.voices.map((v) => ({ tags: [], note: "", tone: "", ...v }));
-    if (!voiceOf(S.set.voice)) S.set.voice = got.default || (S.voices[0] || {}).id || "";
+    const usable = STATUS.engines.filter((e) => e.available);
     if (!STATUS.features.studio) throw new Error("Ovozlashtirish hali sozlanmagan: sayt egasi kalit qoʻshishi kerak.");
+    await useSystem((usable.find((e) => e.name === S.set.engine) || usable.find((e) => e.name === STATUS.default_engine) || usable[0]).name);
+    store("shaxsiy", STATUS.personal ? "1" : "");
   } catch (e) {
-    $("#offline p").textContent = e.message;
+    const home = e.code === "offline" && store("shaxsiy");
+    $("#offline p").textContent = home ? "Server oʻchiq: kompyuterda «Oʻzbek Ovoz» dasturini oching, keyin qayta ulaning. Matningiz shu yerda saqlangan." : e.message;
     $("#offline").hidden = false;
     return;
   }
   S.ready = true;
-  drawStarts(); drawTools(); drawVoices(); drawWho(); drawSettings(); drawLexicon();
-  onText();
+  drawEverything();
   await loadMine();
+  loadProjects();
   const running = (S.mine && S.mine.active[0]) || (store("ish") ? { id: store("ish"), state: "queued" } : null);
   const last = store("oxirgi");
   if (last && S.mine && S.mine.items.some((x) => x.id === last)) {
@@ -1183,19 +1466,22 @@ async function connect() {
   }
   if (running && !S.job) follow(running);
   if (!S.result && !S.job) showDemo();
-  if (S.limit && !S.job) fault(`Bugungi limit tugagan. Yangi limit soat ${hour(S.limit.until)} da ochiladi.`, true);
+  tellLimit();
 }
 async function showDemo() {
+  const name = local() ? "gapiring" : "namuna";
   try {
-    const demo = await api("/static/namuna/namuna.json");
-    if (!S.result && !S.job) showResult({ ...demo, id: "namuna", demo: true, audio: "/static/namuna/namuna.mp3", srt: "", wav: "", roles: demo.roles || [], notes: [] });
+    const demo = await api(`/static/namuna/${name}.json`);
+    if (!S.result && !S.job) showResult({ ...demo, id: "namuna", demo: true, audio: `/static/namuna/${name}.mp3`, srt: "", wav: "", ogg: "", roles: demo.roles || [], notes: [] });
   } catch (e) { /* namuna boʻlmasa ham sahifa ishlaydi */ }
 }
 
-load();
-setupTools(); setupText(); setupCheck(); setupVoices(); setupPanel(); setupSettings(); setupGo(); setupResult(); setupMine(); setupHearing();
-$("#offline button").addEventListener("click", connect);
-const ownDraft = () => { try { return sessionStorage.getItem("ovoz.draft"); } catch (e) { return null; } };
-$("#text").value = $("#text").value || (ownDraft() ?? store("draft") ?? "");
-$("#starts").hidden = Boolean(text());
-connect();
+function startPage() {
+  load();
+  setupSystems(); setupTools(); setupText(); setupCheck(); setupVoices(); setupPanel(); setupSettings(); setupGo(); setupResult(); setupMine(); setupHearing(); setupWorkshop();
+  $("#offline button").addEventListener("click", connect);
+  const ownDraft = () => { try { return sessionStorage.getItem("ovoz.draft"); } catch (e) { return null; } };
+  $("#text").value = $("#text").value || (ownDraft() ?? store("draft") ?? "");
+  $("#starts").hidden = Boolean(text());
+  connect();
+}

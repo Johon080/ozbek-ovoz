@@ -489,10 +489,11 @@ def test_silence_from_google_does_not_break(client, google, monkeypatch):
 
 def test_every_sample_can_be_heard(client):
     """Tinglash tugmasi bor joyda tayyor audio ham bor: 40 ovoz, 19 ohang, 10 tovush, 8 misol, bosh sahifadagi namuna."""
-    page = (studio.STATIC / "studio.js").read_text(encoding="utf-8")
-    starts = re.findall(r'^  \{ key: "(\w+)"', page, re.M)
+    page = (studio.STATIC / "studio.js").read_text(encoding="utf-8").split("const LOCAL_STARTS")
+    google, local = (re.findall(r'^  \{ key: "(\w+)"', part, re.M) for part in page)
     status = client.get("/api/status").json()
-    assert sorted(starts) == sorted(studio.EXAMPLES) == sorted(status["examples"])
+    assert len(google) == len(local) == 8 and set(google) | set(local) == set(studio.EXAMPLES)
+    assert set(google) <= set(status["examples"])
     voices = [v["preview"] for v in client.get("/api/voices?engine=gemini").json()["voices"]]
     tones, sounds = ([x["preview"] for x in status["emotions"][k]] for k in ("emotions", "events"))
     assert [len(x) for x in (voices, tones, sounds)] == [40, 19, 10]

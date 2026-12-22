@@ -31,6 +31,7 @@ class Plan:
     roles: list[Role] = field(default_factory=list)
     voice: str = ""                                          # ismsiz qatorlar ovozi
     unknown: list[dict] = field(default_factory=list)        # tushunilmagan teglar
+    weak: list[str] = field(default_factory=list)            # belgisi bor, lekin ko'pincha eshitilmaydigan tovushlar
     cannot: list[str] = field(default_factory=list)          # tushunarli, lekin bu dvigatel uddalay olmaydigan teglar
     lead: int = 0                                            # matn boshidagi pauza, ms
     intro: list[tuple[int, str]] = field(default_factory=list)          # birinchi gapdan oldingi effektlar: (necha ms da, nomi)
@@ -175,6 +176,7 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
     origin = {v.id: v.base for v in voices if v.base}                    # effektli ovoz -> asl ovoz
     if dialect:
         plan.cannot = _impossible(script.segments, dialect)
+        plan.weak = list(dict.fromkeys(EVENTS[s.text].get("write", s.text) for s in script.segments if s.kind == "event" and s.text in dialect.weak))
 
     def tone(mood: str | None) -> str | None:
         return dialect.tones.get(mood, mood) if dialect else mood        # None: dvigatel uddalay olmaydi, odatdagicha o'qiydi

@@ -83,6 +83,12 @@ p { margin: 0; }
   text-decoration: none; color: var(--muted); padding: 0 12px; min-height: 44px; display: inline-flex; align-items: center; border-radius: 10px; font-weight: 500; font-size: 16px;
 }
 .mine-link { margin-left: auto; color: var(--cobalt); }
+.lang { display: flex; margin-left: auto; border: 1px solid var(--line-strong); border-radius: 10px; overflow: hidden; flex: none; }
+.mine-link:not([hidden]) + .lang { margin-left: 0; }
+.lang button { min-width: 44px; min-height: 40px; padding: 0 10px; border: 0; background: none; color: var(--muted); font: 500 15px/1 var(--font-body); cursor: pointer; }
+@media (max-width: 640px) { .lang [aria-pressed="true"] { display: none; } .lang button { color: var(--ink); } }      /* telefonda: faqat ikkinchi til */
+@media (max-width: 379px) { .topbar { gap: 6px 8px; } .topbar:has(.mine-link:not([hidden])) .brand { gap: 6px; } .topbar:has(.mine-link:not([hidden])) .brand span { font-size: 15px; } .nav a, .mine-link { font-size: 14px; padding-left: 6px; padding-right: 6px; } }
+.lang [aria-pressed="true"] { background: var(--cobalt-soft); color: var(--cobalt); font-weight: 600; }
 .nav a:hover { color: var(--ink); background: var(--porcelain); }
 .nav a[aria-current="page"] { color: var(--cobalt); background: var(--cobalt-soft); }
 

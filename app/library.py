@@ -24,7 +24,7 @@ from .tts.base import EMPTY, RATE
 log = logging.getLogger("ozbek-ovoz.library")
 MB = 1024 * 1024
 ID = re.compile(r"[0-9a-f]{32}")
-BRIEF = ("title", "created", "duration", "voice", "version", "root", "owner", "name", "engine")
+BRIEF = ("title", "created", "duration", "voice", "version", "root", "owner", "name", "engine", "draft")
 
 
 def public_id(rid: str) -> str:
@@ -145,7 +145,7 @@ class Library:
 
     # ------------------------------------------------------------------ ro'yxat va tozalash
     def mine(self, owner: str, limit: int = 60) -> list[dict]:
-        rows = [{"id": rid, **v} for rid, v in self.items.items() if v["owner"] == owner and not v["partial"]]
+        rows = [{"id": rid, **v} for rid, v in self.items.items() if v["owner"] == owner and not v["partial"] and not v["draft"]]
         return sorted(rows, key=lambda r: -r["created"])[:limit]
 
     def expires(self, created: float) -> float:
@@ -161,7 +161,7 @@ class Library:
         """Muddati o'tgan audiolarni va joy yetmasa eng eskilarini o'chiradi."""
         now = time.time()
         for rid, v in list(self.items.items()):
-            if now > (v["created"] + 86400 if v["partial"] else self.expires(v["created"])):
+            if now > (v["created"] + 86400 if v["partial"] or v["draft"] else self.expires(v["created"])):
                 self.delete(rid)
         limit = settings.RENDER_STORE_MB * MB
         loose = []

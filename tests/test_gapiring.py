@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 import app.main as main
 from app import local_api, manners, studio
 from app.config import settings
-from app.emotions import EMOTIONS, EVENTS, fold, parse_script
+from app.emotions import EMOTIONS, EVENTS, fold, parse_script, tone_names
 from app.listen import letters
 from app.scene import AMBIENCE, EFFECTS
 from app.tts import ALL_ENGINES, get_engine, make_plan, render
@@ -101,6 +101,25 @@ def test_unsupported_tags_are_reported_not_read_aloud():
     assert [(u["tag"], u["suggest"]) for u in p.unknown] == [("[operator samimy]", "operator samimiy"),
                                                              ("[effekt: qongirok]", "effekt: qo\u02bbng\u02bbiroq"), ("[ovoz: kore]", "")]
     assert "[" not in " ".join(u.text for u in p.units)
+
+
+def test_mostly_silent_sounds_are_sent_but_said():
+    """Xo'rsinish va nafas modelda bor, lekin ko'pincha eshitilmaydi: yashirilmaydi, aytiladi."""
+    p = _plan("[xo'rsinib] Mayli. [kulgi] Zo'r. [nafas] Xo'p.")
+    assert p.weak == ["xorsinib", "nafas"] and not p.cannot and "[sigh]" in p.units[0].text
+    assert [s["key"] for s in ENGINE.sounds()] == ["kulgi"]
+    assert make_plan("[xo'rsinib] Mayli.", [], "Kore").weak == []
+
+
+def test_tone_names_of_the_other_system_are_understood():
+    """Matn bir tizimda yozilib, ikkinchisida ochilsa ham belgilar taniladi (yoki yo'qligi aytiladi)."""
+    here, google = tone_names(ENGINE.dialect), tone_names()
+    assert here["xursand"] == "yordamchi quvnoq" and here[fold("operator samimiy")] == "operator samimiy"
+    assert here["pichirlab"] == here["hayron"] == "" and "tez" not in here
+    assert google[fold("operator samimiy")] == "mehribon" and google["xursand"] == "xursand" and google["pichirlab"] == "pichirlab"
+    assert all(v in EMOTIONS or v == "oddiy" for v in google.values())
+    writes = {m.write for m in manners.MANNERS.values()}
+    assert all(v in writes or v in ("", "oddiy") for v in here.values())
 
 
 def test_pace_is_a_mark_not_a_style():
@@ -452,6 +471,41 @@ def test_voices_answer_describes_this_system(client):
     assert len(v["styles"]) == 46 and len(v["presets"]) == len(manners.PRESETS)
     assert v["engine"]["source"].startswith("https://huggingface.co/islomov/")
     assert client.get("/api/voices?engine=gemini").json()["styles"] == []
+
+
+def test_every_local_sample_can_be_heard(client):
+    """43 uslub ikkala ovozda, 8 ovoz, kulgi, 8 misol, 6 fon va 9 effekt: tugmasi bor joyda tayyor audio ham bor."""
+    v, status = client.get("/api/voices?engine=gapiring").json(), client.get("/api/status").json()
+    styles = [url for s in v["styles"] for url in s["previews"].values()]
+    voices, sounds = [x["preview"] for x in v["voices"]], [x["preview"] for x in v["sounds"]]
+    scene = [x["preview"] for x in [*status["ambience"], *status["emotions"]["effects"]]]
+    assert [len(x) for x in (styles, voices, sounds, v["examples"], scene)] == [92, 8, 1, 8, 15]
+    for url in [*styles, *voices, *sounds, *v["examples"].values(), *scene, "/static/namuna/gapiring.mp3"]:
+        assert url, "namunasi yo'q"
+        r = client.get(url)
+        assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg" and len(r.content) > 1000, url
+    demo = client.get("/static/namuna/gapiring.json").json()
+    assert demo["lines"] and demo["captions"] and len(demo["peaks"]) == 640 and demo["duration"] > 3
+
+
+def test_trying_one_line_is_not_kept_but_reused(client, local):
+    """Qatorni sinab eshitish: tarixda ko'rinmaydi, to'liq audioda esa o'sha o'qish qayta ishlatiladi."""
+    first = make(client, "Birinchi gap.\nIkkinchi gap.")
+    tried = make(client, "Uchinchi gap.", draft=True, base=first["id"])
+    assert [i["id"] for i in client.get("/api/history").json()["items"]] == [first["id"]]
+    local.calls.clear()
+    full = make(client, "Birinchi gap.\nIkkinchi gap.\nUchinchi gap.", base=tried["id"])
+    assert full["fresh"] <= 2 and "Uchinchi gap." not in [c.get("text") for c in local.calls]
+    assert full["root"] == first["root"] and full["version"] == 2          # orada sinov bo'lsa ham, bir audioning varianti
+    assert [i["version"] for i in client.get("/api/history").json()["items"]] == [2, 1]
+
+
+def test_lines_say_their_style(client):
+    res = make(client, "[operator samimiy] Assalomu alaykum. [xursand] Zo'r! [oddiy] Mayli.")
+    assert [x["tone"] for x in res["lines"]] == ["Operator samimiy", "Yordamchi quvnoq", ""]
+    c = client.post("/api/check", json={"text": "[nafas] Xo'p. [yo'tal] Mayli.", "engine": "gapiring"}).json()
+    assert c["weak"] == ["nafas"] and c["cannot"] == ["yotal"]
+    assert client.get("/api/status").json()["wav_minutes"] == settings.WAV_MINUTES
 
 
 def test_models_can_be_managed(client, monkeypatch):

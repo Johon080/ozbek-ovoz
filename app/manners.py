@@ -58,7 +58,7 @@ _ROWS = [
     ("assistant-neutral", HELPER, "Oddiy", "yordamchi", "/", "jonli suhbat ohangi",
      "Men shu yerdaman. Savolingizni bemalol berishingiz mumkin."),
     ("assistant-warm", HELPER, "Samimiy", "yordamchi samimiy", "mehribon", "iliq, tabassum bilan",
-     "Sizni yana ko\u02bbrib turganimdan xursandman. Bugun nima qilamiz?"),
+     "Salom! Sizni yana ko\u02bbrib turganimdan juda xursandman."),
     ("assistant-cheerful", HELPER, "Quvnoq", "yordamchi quvnoq", "xursand", "quvonch bilan",
      "Zo\u02bbr! Hammasi tayyor, endi bemalol boshlasak bo\u02bbladi."),
     ("assistant-empathetic", HELPER, "Hamdard", "yordamchi hamdard", "mehribon", "dardingizga sherik",
@@ -109,7 +109,7 @@ _ROWS = [
     ("emotional-upset", FEELING, "Xafa", "xafa", "gamgin", "ranjigan",
      "Men sizdan buni kutmagan edim. Juda xafa bo\u02bbldim."),
     ("emotional-irritated", FEELING, "Asabiy", "asabiy", "jahl", "sabri tugagan",
-     "Yana o\u02bbsha gap. Buni sizga uch marta aytdim-ku."),
+     "Buni sizga uch marta aytdim-ku. Endi qayta aytmayman."),
     ("emotional-worried", FEELING, "Xavotirli", "xavotirli", "qorqib", "tashvishda",
      "Hali ham kelmadi. Biror narsa bo\u02bblmadimikan?"),
     ("emotional-tired", FEELING, "Charchagan", "charchagan", "charchab", "holdan toygan",
@@ -155,6 +155,10 @@ SOUNDS: dict[str, str | None] = {
     "<laugh>": "[laugh]", "<laughter>": "[laugh]", "<chuckle>": "[laugh]", "<giggle>": "[laugh]", "<sigh>": "[sigh]",
     "<breath>": "[breath]", "<exhales>": "[breath]",
 }
+# Modelda bor deb yozilgan, lekin o'lchovda deyarli eshitilmagan tovushlar (xo'rsinish 32 urinishdan 2 tasida, nafas 48 tadan
+# 11 tasida). Matnga yozilsa, modelga yuboriladi, lekin saytda taklif qilinmaydi va foydalanuvchiga aytiladi.
+WEAK = ("xorsinib", "nafas")
+HEARD = ("kulgi",)
 
 
 # ====================================================================== tayyor sozlamalar (presetlar)

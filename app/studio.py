@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 from .audio import AudioError, clean_music, mp3_to_wav, to_opus
 from .config import settings
 from .cutter import weight
-from .emotions import catalog, strip_tags
+from .emotions import catalog, strip_tags, tone_names
 from .guard import RateLimiter, admin
 from .library import ID, library, new_id, public_id
 from .normalize import cyr_to_lat, normalize
@@ -99,6 +99,7 @@ class TTSRequest(BaseModel):
 class JobRequest(TTSRequest):
     base: str | None = Field(None, max_length=40, description="Oldingi audio id si: o'zgarmagan gaplar undan olinadi")
     redo: list[str] = Field(default_factory=list, max_length=2000, description="Qayta o'qiladigan gaplar; ['*'] - hammasi")
+    draft: bool = Field(False, description="Sinab eshitish (bitta qator): tarixga yozilmaydi, bir kundan keyin o'chadi")
 
 
 # ====================================================================== mehmon va chegaralar
@@ -324,18 +325,31 @@ def make_meta(rid: str, owner: str, req: TTSRequest, r: Render, voices: list, ba
     title = headline(r.plan)
     name = f"{slug(title)}_{slug(who)}" + (f"_v{version}" if version > 1 else "")
     warn = {n["key"]: n["text"] for n in r.notes if n.get("key")}
+    label = get_engine(req.engine).tone_label
     lines = [{"key": u.key, "text": u.source, "start": round(a, 3), "end": round(b, 3), "voice": u.voice,
               "voice_name": names.get(u.voice, u.voice), "speaker": u.speaker, "emotion": u.emotion, "line": u.line,
+              "tone": label(u.emotion) if u.emotion else "",
               "joined": c.joined, "warn": warn.get(u.key, "")}
              for u, (a, b), c in zip(r.plan.units, r.spans, r.clips)]
     return {"id": rid, "owner": owner, "created": time.time(), "title": title, "name": name, "voice": who,
+            "draft": getattr(req, "draft", False),
             "duration": round(r.duration, 2), "speed": round(r.speed, 3), "version": version,
             "root": (prev or {}).get("root") or rid, "base": (base or {}).get("id"),
             "fresh": r.fresh, "kept": len(r.plan.units) - r.fresh, "lines": lines,
             "captions": [[round(a, 3), round(b, 3), t] for a, b, t in r.captions], "peaks": peaks(r),
             "notes": [n for n in r.notes], "dialog": r.plan.dialog,
             "roles": [{"name": x.name, "voice": x.voice, "voice_name": names.get(x.voice, x.voice)} for x in r.plan.roles],
-            "engine": req.engine, "request": req.model_dump(exclude={"rate", "include_base64", "base", "redo"})}
+            "engine": req.engine, "request": req.model_dump(exclude={"rate", "include_base64", "base", "redo", "draft"})}
+
+
+def _parent(rid: str | None) -> dict | None:
+    """Variantlar guruhi uchun oldingi to'liq audio: orada bitta qatorni sinab eshitgan bo'lsa, u hisobga olinmaydi."""
+    for _ in range(6):
+        meta = library.meta(rid) if rid else None
+        if not meta or not (meta.get("draft") or meta.get("partial")):
+            return meta
+        rid = meta.get("base")
+    return None
 
 
 def result_view(meta: dict) -> dict:
@@ -356,8 +370,8 @@ async def _work(job: Job, stock: Stock, redo: set[str], scene: dict, voices: lis
             r = await render(req.text, req.engine, job.voice, speed=req.tempo(), seconds=req.seconds, stock=stock,
                              redo=redo, on_progress=job.step, keep=job.keep, **scene, **req.options())
             job.state = "mixing"
-            base = library.meta(req.base) if req.base else None
-            meta = make_meta(job.id, job.owner, req, r, voices, None if base and base.get("partial") else base)
+            meta = make_meta(job.id, job.owner, req, r, voices, _parent(req.base))
+            meta["base"] = req.base                                            # gaplar undan (sinovdan ham) olinadi
             stock, audio, srt = r.stock(), r.audio, r.srt
             del r                                                              # xom trek katta: saqlash paytida kerak emas
             await library.save(meta, stock, audio, srt)
@@ -409,12 +423,12 @@ def scenery() -> list[dict]:
     return [{"key": k, "label": label, "note": note, "preview": sample("fon-" + k)} for k, (label, note) in AMBIENCE.items()]
 
 
-EXAMPLES = ("reklama", "video", "dialog", "hikoya", "multfilm", "tabrik", "yangilik", "avtojavob")
+EXAMPLES = ("reklama", "video", "dialog", "hikoya", "multfilm", "tabrik", "yangilik", "avtojavob", "ertak", "vazira", "kitob")
 
 
-def examples() -> dict:
-    """Bosh sahifadagi namuna matnlarning tayyor audiosi: {kalit: manzil}."""
-    return {k: url for k in EXAMPLES if (url := sample("misol-" + k))}
+def examples(kind: str = "misol-") -> dict:
+    """Bosh sahifadagi namuna matnlarning tayyor audiosi: {kalit: manzil}. Har tizimning namunasi o'z ovozida."""
+    return {k: url for k in EXAMPLES if (url := sample(kind + k))}
 
 
 @router.get("/api/voices", dependencies=[Depends(admin)])
@@ -432,7 +446,8 @@ async def api_voices(engine: str = DEFAULT_ENGINE):
             default = await eng.default_voice()
         except TTSError:
             default = voices[0]["id"]
-    return {"engine": eng.info(), "voices": voices, "default": default, "styles": eng.styles(sample), "presets": eng.presets()}
+    return {"engine": eng.info(), "voices": voices, "default": default, "styles": eng.styles(sample), "presets": eng.presets(),
+            "names": tone_names(eng.dialect), "sounds": eng.sounds(sample), "examples": examples("gmisol-" if eng.local else "misol-")}
 
 
 def limit_state() -> dict | None:
@@ -453,12 +468,12 @@ async def api_check(req: JobRequest, request: Request):
         plan, _ = await _prepare(req)
     except TTSError as e:
         return {"problem": str(e), "code": e.code, "units": 0, "seconds": 0, "roles": [], "unknown": [], "changes": [],
-                "dialog": False, "fresh": 0, "chars": len(req.text), "limit": limit, "cannot": []}
+                "dialog": False, "fresh": 0, "chars": len(req.text), "limit": limit, "cannot": [], "weak": []}
     options, engine = req.options(), get_engine(req.engine)
     changes = await asyncio.to_thread(reading_changes, req.text, options["read_numbers"], options["lexicon"], engine.dialect)
     out = {"problem": "", "chars": len(req.text), "units": len(plan.units),
            "seconds": round(spoken_seconds(plan, engine) / req.tempo(), 1),
-           "dialog": plan.dialog, "roles": [vars(r) for r in plan.roles], "unknown": plan.unknown, "cannot": plan.cannot,
+           "dialog": plan.dialog, "roles": [vars(r) for r in plan.roles], "unknown": plan.unknown, "cannot": plan.cannot, "weak": plan.weak,
            "changes": changes[:200], "fresh": len(plan.units), "limit": limit}
     if req.base:
         have = {k for keys in library.keys(req.base) for k in keys}

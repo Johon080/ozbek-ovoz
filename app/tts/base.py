@@ -49,11 +49,12 @@ class Voice:
     pitch: float = 0.0          # effekt: ton va tembr, yarim tonlarda
     timbre: float = 0.0
     license: str = ""           # ovoz egasi va litsenziyasi
+    age: str = ""               # faqat ma'lum bo'lsa: ogil | qiz | osmir | yosh | katta | bobo | buvi
 
     def as_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "gender": self.gender, "note": self.note, "cloned": self.cloned,
                 "tone": self.tone, "group": self.group, "tags": self.tags, "real": self.real, "base": self.base,
-                "license": self.license}
+                "license": self.license, "age": self.age}
 
 
 @dataclass
@@ -108,6 +109,8 @@ class TTSEngine:
     description = ""
     local = False               # shu kompyuterda ishlaydi: matn tashqariga chiqmaydi, kunlik limit yo'q
     credit = ""                 # model muallifi va litsenziyasi: saytda ko'rsatiladi
+    model_name = ""             # ovoz kartasida yoziladigan model nomi
+    license_url = ""
     dialect: Dialect | None = None          # belgilarni o'zicha tushunsa (app/emotions.py)
     default_style: str | None = None        # ohang tanlanmaganda
 
@@ -192,12 +195,20 @@ class TTSEngine:
         """Tanlangan model nomi (bir nechta modeli bor dvigatelda)."""
         return ""
 
+    def tone_label(self, key: str) -> str:
+        """Gap yonida ko'rinadigan ohang nomi."""
+        return EMOTIONS.get(key, {}).get("label", "")
+
     def styles(self, sample=None) -> list[dict]:
         """Dvigatelning o'z uslublari (Gapiring). Bo'sh bo'lsa, umumiy ohanglar ishlatiladi."""
         return []
 
     def presets(self) -> list[dict]:
         """Bir bosishda tanlanadigan tayyor sozlamalar: Reklama, Ertak, Yangiliklar ..."""
+        return []
+
+    def sounds(self, sample=None) -> list[dict]:
+        """Matn ichiga qo'yiladigan tovushlar: shu tizimda haqiqatan eshitiladiganlari."""
         return []
 
     async def warm(self) -> None:
@@ -210,7 +221,7 @@ class TTSEngine:
         return {"name": self.name, "label": self.label, "available": self.available(),
                 "emotion_support": self.emotion_support, "cloning": self.cloning,
                 "needs_key": self.needs_key, "description": self.description, "local": self.local, "credit": self.credit,
-                "max_chars": self.max_chars}
+                "max_chars": self.max_chars, "model_name": self.model_name, "license_url": self.license_url}
 
 
 async def polish(units: list[Unit], clips: list[Clip], voices: dict[str, Voice], pitch: float = 0.0, timbre: float = 0.0) -> list[Clip]:

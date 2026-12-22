@@ -246,6 +246,7 @@ async def api_status():
         "scenarios": scenario_list(),
         "services": settings.BOOKING_SERVICES,
         "max_chars": settings.MAX_TTS_CHARS,
+        "wav_minutes": settings.WAV_MINUTES,
     }
 
 

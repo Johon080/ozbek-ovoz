@@ -41,6 +41,10 @@
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M9.500 7V4.500h5V7M7 7l.8 12.500h8.400L17 7m-7 3.500v5.500m4-5.500v5.500"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="m5 19 .8-3.800L15.500 5.500l3 3L8.800 18.200zM13.500 7.500l3 3"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.500" y="8.500" width="11" height="11" rx="2"/><path d="M15.500 5.500v-1h-11v11h1"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5.500m-5.500 5.300L12 5.300l5.500 5.500"/></symbol>
+  <symbol id="i-lower" viewBox="0 0 24 24"><path d="M12 5v13.500m-5.500-5.300 5.500 5.500 5.500-5.500"/></symbol>
+  <symbol id="i-rows" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="5.500" rx="1.500"/><rect x="4" y="13.500" width="16" height="5.500" rx="1.500"/></symbol>
+  <symbol id="i-keep" viewBox="0 0 24 24"><path d="M6 4.500h9.500L19 8v11.500H5.500V4.500zM8.500 4.500V9h6V4.500M8.500 19.500v-6h7v6"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4.500 20.500 19h-17zM12 10v4.200m0 2.300v.2"/></symbol>
 </svg>
@@ -53,6 +57,7 @@
     <a href="/calls" data-page="calls">Qoʻngʻiroqlar</a>
   </nav>
   <a class="mine-link" href="#mine" id="mine-link" hidden>Audiolarim</a>
+  <div class="lang" role="group" aria-label="Til"><button type="button" data-lang="uz" lang="uz" translate="no" aria-pressed="true" aria-label="Oʻzbekcha">Oʻz</button><button type="button" data-lang="ru" lang="ru" translate="no" aria-pressed="false" aria-label="Русский">Рус</button></div>
 </header>
 
 <main class="studio">
@@ -63,6 +68,9 @@
     <p></p>
     <button class="btn secondary" type="button">Qayta ulanish</button>
   </div>
+
+  <div class="systems" id="systems" role="radiogroup" aria-label="Ovoz tizimi" hidden></div>
+  <div class="model-card" id="model-card" role="status" hidden></div>
 
   <div class="work">
     <div class="left">
@@ -78,10 +86,15 @@
         </div>
 
         <div class="sheet-of-paper">
-          <div class="marks" id="marks" aria-hidden="true"></div>
+          <div class="marks" id="marks" aria-hidden="true" translate="no"></div>
           <label class="sr-only" for="text">Matn</label>
-          <textarea id="text" rows="5" spellcheck="false" autocapitalize="sentences" autocomplete="off"
+          <textarea id="text" lang="uz" rows="5" spellcheck="false" autocapitalize="sentences" autocomplete="off"
                     placeholder="Matnni shu yerga yozing yoki qoʻying"></textarea>
+        </div>
+
+        <div class="rows" id="rows" hidden>
+          <ul></ul>
+          <button type="button" class="link" id="row-add"><svg class="i"><use href="#i-plus"/></svg><span>Qator qoʻshish</span></button>
         </div>
 
         <div class="starts" id="starts" hidden>
@@ -94,7 +107,9 @@
 
         <div class="foot">
           <span class="count" id="count" aria-live="off">0 belgi</span>
+          <button type="button" class="link" id="open-rows" aria-pressed="false" title="Har bir qatorga alohida ovoz, uslub va tezlik"><svg class="i"><use href="#i-rows"/></svg><span>Qatorlar</span></button>
           <button type="button" class="link" id="open-file"><svg class="i"><use href="#i-file"/></svg><span>Fayldan</span></button>
+          <button type="button" class="link" id="save-project" title="Matn, ovoz va sozlamalarni loyiha qilib saqlash" hidden><svg class="i"><use href="#i-keep"/></svg><span>Saqlash</span></button>
           <button type="button" class="link" id="clear" hidden><svg class="i"><use href="#i-trash"/></svg><span>Tozalash</span></button>
           <button type="button" class="link" id="open-settings"><svg class="i"><use href="#i-sliders"/></svg><span>Sozlamalar</span></button>
           <input type="file" id="file" accept=".txt,.docx,.srt,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
@@ -121,8 +136,9 @@
           <button class="play" id="play" type="button" aria-label="Tinglash"><svg class="i"><use href="#i-play"/></svg></button>
           <div class="result-name"><h2 id="result-title"></h2><p id="result-meta"></p></div>
         </div>
+        <div class="variants" id="variants" role="group" aria-label="Variantlarni solishtirish" hidden></div>
         <canvas class="wave" id="wave" tabindex="0" role="slider" aria-label="Audioning eshitilayotgan joyi" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas>
-        <p class="caption" id="caption" aria-hidden="true"></p>
+        <p class="caption" id="caption" aria-hidden="true" translate="no"></p>
         <p class="stale" id="stale" role="status"></p>
         <div class="result-actions" id="result-actions">
           <a class="btn" id="save-mp3" href="#" download><svg class="i"><use href="#i-down"/></svg><span>Yuklab olish</span></a>
@@ -132,6 +148,10 @@
         <div class="more-list" id="more-list" hidden>
           <a id="save-srt" href="#" download><b>Subtitr (SRT)</b><small>YouTube, Premiere va kompyuterdagi CapCut uchun</small></a>
           <a id="save-wav" href="#" download><b>WAV</b><small>Montaj uchun, siqilmagan sifat</small></a>
+          <a id="save-ogg" href="#" download><b>OGG (Opus)</b><small>Telegramda ovozli xabar sifatida yuborish uchun</small></a>
+          <a id="save-voice" href="#" download><b>Faqat ovoz (WAV)</b><small>Musiqa, fon va effektlarsiz trek</small></a>
+          <a id="save-bed" href="#" download><b>Faqat fon (WAV)</b><small>Musiqa, fon tovushi va effektlar, ovozsiz trek</small></a>
+          <a id="save-raw" href="#" download><b>Asl ovoz (WAV)</b><small>Ton, tembr va tezlik oʻzgartirilmagan nusxasi</small></a>
           <button type="button" id="copy-link"><b>Havolani nusxalash</b><small>Havolani olgan odam audioni tinglay oladi</small></button>
         </div>
         <div class="notes" id="notes" hidden></div>
@@ -141,22 +161,26 @@
       </section>
 
       <section class="mine" id="mine" aria-label="Audiolarim" hidden>
-        <h2>Audiolarim</h2>
+        <h2 class="sr-only">Audio kutubxona</h2>
+        <div class="shelf" role="group" aria-label="Audio kutubxona"><button type="button" id="shelf-audio" aria-pressed="true">Audiolarim</button><button type="button" id="shelf-project" aria-pressed="false">Loyihalar</button></div>
         <p class="hint" id="mine-note"></p>
         <ul id="mine-list"></ul>
+        <ul id="project-list" hidden></ul>
       </section>
 
       <details class="help">
         <summary>Yaxshi chiqishi uchun maslahatlar</summary>
         <dl>
           <div><dt>Ohang</dt><dd>Gapni belgilang yoki kursorni qatorga qoʻying, keyin «Ohang»ni bosing. Bitta gapga bitta ohang yetadi.</dd></div>
-          <div><dt>Kulgi va xoʻrsinish</dt><dd>«Tovush» kursor turgan joyga haqiqiy kulgi, xoʻrsinish yoki yoʻtal qoʻyadi.</dd></div>
+          <div><dt>Kulgi va effektlar</dt><dd>«Tovush» kursor turgan joyga haqiqiy kulgi yoki qoʻngʻiroq, taqillash kabi effekt qoʻyadi.</dd></div>
+          <div><dt>Qatorlar</dt><dd>«Qatorlar»ni bossangiz, har bir gapning ovozi, uslubi va tezligi alohida tanlanadi, oʻrni almashadi va bittadan eshitiladi.</dd></div>
           <div><dt>Urgʻu</dt><dd>BOSH harflar bilan yozilgan soʻz kuchliroq aytiladi: «Bu juda MUHIM».</dd></div>
           <div><dt>Dialog</dt><dd>Har qatorni ism bilan boshlang: «Ali: Salom!». Har bir ismga alohida ovoz tanlanadi.</dd></div>
           <div><dt>Sonlar va sanalar</dt><dd>99 000 soʻm, 25%, 12.05.2027 oʻzi soʻz bilan oʻqiladi. Boshqacha oʻqilishi kerak boʻlsa, «Talaffuz lugʻati»ga yozing.</dd></div>
           <div><dt>Bitta gap yoqmasa</dt><dd>Tayyor audioda shu gap yonidagi aylana belgisini bosing: faqat oʻsha gap qayta oʻqiladi.</dd></div>
         </dl>
       </details>
+      <p class="credit" data-credit></p>
     </div>
 
     <aside class="right" id="dock" aria-label="Ovoz va sozlamalar">
@@ -171,11 +195,30 @@
 
         <div class="tab-body" id="voices-tab" role="tabpanel" aria-labelledby="tab-voices">
           <p class="for-role" id="for-role" hidden></p>
+          <div class="find">
+            <label class="sr-only" for="find-voice">Ovoz qidirish</label>
+            <input type="search" id="find-voice" placeholder="Qidirish: yumshoq, diktor, Kore…" autocomplete="off" spellcheck="false">
+          </div>
           <div class="filters" id="filters" role="group" aria-label="Ovozlarni saralash"></div>
+          <div class="picks">
+            <select id="by-age" aria-label="Yoshi boʻyicha"></select>
+            <select id="by-timbre" aria-label="Tembri boʻyicha"></select>
+            <select id="by-use" aria-label="Nima uchun ekani boʻyicha"></select>
+          </div>
           <ul class="voices" id="voices" aria-label="Ovozlar"></ul>
+          <p class="credit" data-credit></p>
         </div>
 
         <div class="tab-body settings" id="settings-tab" role="tabpanel" aria-labelledby="tab-settings" hidden>
+          <div class="set" id="pace-set" hidden>
+            <span class="set-name" id="pace-title">Gapirish surʼati</span>
+            <div class="choice" id="pace" role="radiogroup" aria-labelledby="pace-title">
+              <label><input type="radio" name="pace" value="sekin"><span>Sekin</span></label>
+              <label><input type="radio" name="pace" value="" checked><span>Oddiy</span></label>
+              <label><input type="radio" name="pace" value="tez"><span>Tez</span></label>
+            </div>
+            <p class="hint">Modelning oʻzi sekin yoki tez gapiradi. Bunday boshqaruvi yoʻq uslubda tayyor ovoz ozgina tezlatiladi yoki sekinlatiladi.</p>
+          </div>
           <div class="set">
             <div class="set-row"><label for="speed">Tezlik</label><output id="speed-out" for="speed"></output></div>
             <input type="range" id="speed" min="0.5" max="2" step="0.05" value="1">
@@ -184,7 +227,12 @@
           <div class="set">
             <div class="set-row"><label for="pitch">Ovoz toni</label><output id="pitch-out" for="pitch"></output></div>
             <input type="range" id="pitch" min="-4" max="4" step="0.5" value="0">
-            <p class="hint">Chapga yoʻgʻonroq, oʻngga ingichkaroq.</p>
+            <p class="hint">Baland yoki past ohangda gapiradi, surʼati oʻzgarmaydi.</p>
+          </div>
+          <div class="set">
+            <div class="set-row"><label for="timbre">Tembr</label><output id="timbre-out" for="timbre"></output></div>
+            <input type="range" id="timbre" min="-4" max="4" step="0.5" value="0">
+            <p class="hint">Chapga yoʻgʻonroq, oʻngga ingichkaroq. Bu effekt: ovoz egasi oʻzgarmaydi, asl nusxasi saqlanadi.</p>
           </div>
           <div class="set">
             <span class="set-name" id="length-title">Davomiylik</span>
@@ -199,9 +247,22 @@
             <p class="hint">Matn tanlangan vaqtga sigʻadigan tezlikda oʻqiladi.</p>
           </div>
           <div class="set">
+            <label class="set-name" for="ambience">Fon tovushi</label>
+            <div class="bed"><select id="ambience"></select><button type="button" class="icon hear" id="ambience-hear" data-hear="" data-name="Fon tovushi" aria-label="Fon tovushi: tinglash" hidden><svg class="i"><use href="#i-play"/></svg></button></div>
+            <div id="ambience-level" hidden>
+              <div class="set-row"><label for="ambience-volume">Fon balandligi</label><output id="ambience-volume-out" for="ambience-volume"></output></div>
+              <input type="range" id="ambience-volume" min="0" max="1" step="0.05" value="0.3">
+            </div>
+            <p class="hint" id="ambience-note"></p>
+          </div>
+          <div class="set" id="effects-set" hidden>
+            <div class="set-row"><label for="effects-volume">Effektlar balandligi</label><output id="effects-volume-out" for="effects-volume"></output></div>
+            <input type="range" id="effects-volume" min="0" max="1" step="0.05" value="0.6">
+          </div>
+          <div class="set">
             <span class="set-name" id="music-title">Fon musiqasi</span>
             <div class="music" id="music" hidden>
-              <span id="music-name"></span>
+              <span id="music-name" translate="no"></span>
               <button type="button" class="icon" id="music-remove" aria-label="Musiqani olib tashlash"><svg class="i"><use href="#i-close"/></svg></button>
             </div>
             <button type="button" class="btn secondary" id="music-add" aria-describedby="music-title"><svg class="i"><use href="#i-plus"/></svg><span>Musiqa qoʻshish</span></button>
@@ -218,6 +279,10 @@
             <button type="button" class="btn secondary" id="lexicon-add"><svg class="i"><use href="#i-plus"/></svg><span>Soʻz qoʻshish</span></button>
             <p class="hint">Notoʻgʻri oʻqilgan soʻzni eshitilishi boʻyicha yozing: «Wildberries» oʻrniga «Vayldberis».</p>
           </div>
+          <div class="set" id="models-set" hidden>
+            <span class="set-name">Gapiring modeli</span>
+            <div class="models" id="models" role="radiogroup" aria-label="Gapiring modeli"></div>
+          </div>
           <label class="switch"><input type="checkbox" id="numbers" checked><span>Son va sanalarni soʻz bilan oʻqish</span></label>
           <label class="switch"><input type="checkbox" id="dialog" checked><span>«Ism: gap» qatorlarini dialog deb oʻqish</span></label>
           <button type="button" class="link" id="reset" hidden><svg class="i"><use href="#i-redo"/></svg><span>Hammasini asliga qaytarish</span></button>
@@ -228,11 +293,21 @@
 </main>
 
 <dialog class="sheet" id="sheet" aria-label="Ovoz va sozlamalar"></dialog>
+<dialog class="ask" id="ask" aria-labelledby="ask-title">
+  <form method="dialog">
+    <h2 id="ask-title">Loyiha nomi</h2>
+    <label class="sr-only" for="ask-name">Nomi</label>
+    <input type="text" id="ask-name" maxlength="80" autocomplete="off">
+    <div class="ask-do"><button type="button" class="btn secondary" id="ask-no">Bekor qilish</button><button type="submit" class="btn">Saqlash</button></div>
+  </form>
+</dialog>
 <audio id="preview" preload="none"></audio>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="sr-only" id="say" role="status" aria-live="polite"></div>
 <noscript><p class="noscript">Sayt ishlashi uchun brauzerda JavaScript yoqilgan boʻlishi kerak.</p></noscript>
+<script src="/static/til.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/studio.js"></script>
+<script src="/static/ustaxona.js"></script>
 </body>
 </html>
