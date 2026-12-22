@@ -2,69 +2,97 @@
 
 Oʻzbek tilida gapiradigan ovoz studiyasi va telefon agenti. Bitta serverda:
 
-- **Ovoz studiyasi.** Matnni ravon oʻzbekcha ovozga aylantiradi: 30 ta ovoz va 10 ta personaj (bola, bobo, buvi, multfilm qahramoni ...), 19 xil ohang (pichirlab, baqirib, kulib, yigʻlab ...), 10 xil tovush (kulgi, xoʻrsinish, yoʻtal ...), dialog, fon musiqasi, aniq pauzalar, kerakli soniyaga sigʻdirish, MP3, WAV va SRT subtitr. Bitta gapni qayta oʻqitish mumkin, qolgani oʻzgarmaydi. Tayyor audiolar tarixda qoladi.
-- **Ovozni tinglab tekshirish.** Har bir audio foydalanuvchiga berilishidan oldin nutqni tanish modeliga eshittiriladi: soʻz tushib qolgan yoki buzilgan gap qayta oʻqitiladi.
+- **Ovoz studiyasi.** Matnni ravon oʻzbekcha ovozga aylantiradi. Avval ovoz tizimi, keyin uning ovozi va uslubi tanlanadi:
+  - **Gapiring** (kompyuterning oʻzida, bepul, cheksiz, internetsiz): F1 ayol va M1 erkak ovozi, 43 xil uslub va ohang; yoniga Saida ayol ovozi (Silero).
+  - **Google** (internet orqali, kunlik limiti bor): 30 ta ovoz va 10 ta personaj, 19 xil ohang (pichirlab, baqirib, kulib, yigʻlab ...), 10 xil tovush.
+  - Ikkalasida: dialog va har bir qatorga alohida ovoz, uslub, tezlik; talaffuz lugʻati; aniq pauzalar; ovoz toni va tembr; fon tovushi, effekt va musiqa alohida trekda; kerakli soniyaga sigʻdirish; MP3, WAV, Telegram uchun OGG va SRT subtitr. Bitta gapni qayta oʻqitish mumkin, qolgani oʻzgarmaydi. Loyihalar saqlanadi va qayta ochiladi. Sahifa oʻzbek va rus tilida.
+- **Ovozni tinglab tekshirish.** Google audiolari foydalanuvchiga berilishidan oldin nutqni tanish modeliga eshittiriladi: soʻz tushib qolgan yoki buzilgan gap qayta oʻqitiladi.
 - **Suhbatdosh agent.** Claude asosida: qarzni muloyim eslatadi, qabulga yozadi (zapis), uchrashuvni eslatadi, sayt mehmonlariga javob beradi. Mijozning gapini tushunadi, savolga javob beradi, natijani saqlaydi.
 - **Telefon qoʻngʻiroqlari.** Twilio yoki oʻz Asterisk serveringiz orqali: kiruvchi va chiquvchi qoʻngʻiroqlar, mijozlar roʻyxati boʻyicha kampaniya, qayta urinish, ruxsat etilgan soatlar, operatorga ulash.
 - **Sayt vidjeti.** Saytingizga bitta qator kod bilan qoʻyiladigan yordamchi (matn va ovoz).
 - **API.** Boshqa agentlar, botlar va saytlar uchun (`agent_tool.py` tayyor vosita).
 
-## Tez ishga tushirish
+## Kompyuterga oʻrnatish
 
-`http://localhost:8000` faqat sayt ishga tushirilgan kompyuterning oʻzida ochiladi, telefonda ochilmaydi. Telefondan foydalanish uchun saytni internetga joylash kerak (pastdagi Docker boʻlimiga qarang).
+Bitta buyruq hammasini oʻzi oʻrnatadi, brauzerda ochadi va ish stoliga belgi qoʻyadi. Keyingi safar shu belgini bosish kifoya. Administrator paroli va API kalit kerak emas.
 
-### Mac'da eng oson yoʻl
-
-1. Zipni oching: odatda `Downloads` ichida `ozbek-ovoz` papkasi paydo boʻladi.
-2. Terminalni oching (Cmd+Space, "Terminal" deb yozing) va quyidagini kiriting:
-
-   ```bash
-   bash ~/Downloads/ozbek-ovoz/start-mac.command
-   ```
-
-   Papka boshqa joyda boʻlsa, `bash ` deb yozing (oxirida boʻsh joy bilan), `start-mac.command` faylini Terminal oynasiga sudrab tashlang va Enter bosing.
-
-Birinchi marta skript 2–5 daqiqada kerakli hamma narsani (uv, Python 3.12, kutubxonalar, ffmpeg) shu papkaga oʻrnatadi, keyin brauzerda http://localhost:8000 ni oʻzi ochadi. Terminal oynasi ochiq turguncha sayt ishlaydi, toʻxtatish uchun Ctrl+C bosiladi. Keyingi safar xuddi shu buyruq bir necha soniyada ochadi.
-
-### Qoʻlda (Windows, Linux, Mac)
-
-Kerak: Python 3.11+ va ffmpeg.
+**Mac va Linux** (Terminal):
 
 ```bash
-# ffmpeg: Windows: winget install ffmpeg | macOS: brew install ffmpeg | Ubuntu: sudo apt install ffmpeg
-cd ozbek-ovoz
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env               # Windows: copy .env.example .env
-uvicorn app.main:app --port 8000
+curl -fsSL https://raw.githubusercontent.com/Johon080/ozbek-ovoz/main/ornat.sh | bash
 ```
 
-Brauzerda oching: http://localhost:8000
+**Windows** (PowerShell):
 
-Studiya uchun `.env` ga `GEMINI_API_KEY` ni yozing (Google AI Studio'da olinadi; bir nechta kalit vergul bilan ajratiladi). Kalitsiz ham ochiladi: bepul Edge ovozlari (Madina va Sardor) ishlaydi, lekin ular emotsiyaga faqat taqlid qiladi. Agent va telefon uchun kalitlar pastda yozilgan.
+```powershell
+irm https://raw.githubusercontent.com/Johon080/ozbek-ovoz/main/ornat.ps1 | iex
+```
 
-Docker bilan:
+| | |
+|---|---|
+| Kerak | macOS 13+, 64-bitli Windows 10/11 yoki Linux; 2 GB boʻsh joy; Gapiring uchun 1 GB boʻsh xotira |
+| Yuklab olinadi | dastur va kutubxonalar (taxminan 100 MB), birinchi ochilganda Gapiring modeli (347 MB). Keyin internet kerak emas |
+| Qayerda turadi | `ozbek-ovoz` papkasi: audio va modellar `data` ichida, kalitlar `.env` da |
+| Yangilash | shu buyruqni qayta bering: audio, loyiha va kalitlar joyida qoladi |
+| Toʻxtatish | Sozlamalar → «Dasturni toʻxtatish» |
+| Butunlay oʻchirish | dasturni toʻxtatib, papkani va ish stolidagi belgini oʻchiring |
+
+Server faqat shu kompyuterning oʻzini tinglaydi (`127.0.0.1`): tarmoqqa ham, internetga ham port ochilmaydi. Gapiring va Saida tanlanganda matn ham, ovoz ham kompyuterdan chiqmaydi; Google ovozi tanlanganda matn Google serveriga yuboriladi.
+
+### Telefondan ulanish
+
+Telefon katta modelni oʻzida ishlata olmaydi, shuning uchun u kompyuterga ulanadi: ovozni kompyuter tayyorlaydi. Ikkalasini [Tailscale](https://tailscale.com/download) yopiq tarmogʻi bogʻlaydi (shaxsiy foydalanish uchun bepul).
+
+1. Kompyuterga va telefonga Tailscale oʻrnating, ikkalasida bitta akkaunt bilan kiring.
+2. Saytda Sozlamalar → «Telefondan ulanish» → «Yoqish» ni bosing. Tailscale birinchi marta ruxsat soʻrasa, ochilgan sahifada «Enable» ni bosing.
+3. Telefon kamerasini chiqqan QR kodga qarating. Sahifani «Bosh ekranga qoʻshish» orqali ilova qilib qoʻysa boʻladi.
+
+Manzil HTTPS bilan ishlaydi va faqat sizning akkauntingizdagi qurilmalarga ochiladi, begonalarga 403 qaytadi. Kompyuter oʻchiq boʻlsa, telefondagi sahifa ochiladi va «Server oʻchiq» deb aytadi.
+
+### Dasturchilar uchun
+
+```bash
+pip install -r requirements.txt -r requirements-lokal.txt      # lokal ovozlarsiz: faqat requirements.txt va tizimda ffmpeg
+python yurgiz.py server
+```
+
+Internetdagi server uchun Docker (lokal ovozlarsiz, Google kaliti bilan):
 
 ```bash
 docker build -t ozbek-ovoz .
 docker run -p 8000:8000 --env-file .env -v ozbek-data:/data ozbek-ovoz
 ```
 
-Serverga 512 MB xotira yetadi: 20 000 belgilik matnda sayt 350 MB gacha oladi. Xotirasi 700 MB dan kam serverda ishlar navbat bilan, bittadan bajariladi. Docker va Railway `requirements.lock` dagi aniq versiyalarni oʻrnatadi: yangi chiqqan kutubxona saytni toʻsatdan buzib qoʻymaydi.
+Serverga 512 MB xotira yetadi: 20 000 belgilik matnda sayt 350 MB gacha oladi. Xotirasi 700 MB dan kam serverda ishlar navbat bilan, bittadan bajariladi. Docker va Railway `requirements.lock`, oʻrnatish buyrugʻi esa `requirements-lokal.lock` dagi aniq versiyalarni oʻrnatadi: yangi chiqqan kutubxona saytni toʻsatdan buzib qoʻymaydi.
+
+## Lokal ovoz modellari
+
+| Model | Hajmi | Xotira | Tezligi* | Harf xatosi** |
+|---|---|---|---|---|
+| Gapiring Large INT8 («Tez», odatdagisi) | 347 MB | 0,8 GB | 1,8× | 4,0% |
+| Gapiring Large FULL («Toʻliq») | 1 307 MB | 2,3 GB | 0,8× | 4,3% |
+| Gapiring Edge («Yengil», kuchsiz kompyuter uchun) | 118 MB | 0,35 GB | 4,9× | 4,0% |
+| Saida (Silero v5) | 89 MB | 0,2 GB | 30× dan ortiq | boshqa matnlarda 3,2% |
+
+\* Server protsessorining 2 ta oqimida (Xeon 2,3 GGs): 1 soniyada necha soniya ovoz tayyor boʻladi. \*\* 28 ta qiyin gap, ikki ovoz; nutqni tanish modeli shunday eshitgan, uning oʻzi ham haqiqiy odam yozuvlarida 4,6% xato qiladi. Toʻliq model aniqroq chiqmadi, shuning uchun odatda «Tez» tanlangan.
+
+Hech bir model 100% xatosiz emas. Raqam, sana va summalar «Qanday oʻqiladi» qatorida oldindan koʻrinadi, notoʻgʻri oʻqilgan soʻz talaffuz lugʻatiga yoziladi, bitta gap qayta oʻqitiladi.
+
+**Gapiring nimani qila olmaydi:** pichirlash, baqirish, yigʻlash va hayronlik unda yoʻq, sayt buni aytadi va soxta effekt qoʻymaydi. Haqiqiy bola, bobo yoki buvi ovozi ham yoʻq: ton va tembr oʻzgartirilgan presetlarga «effekt» deb yozilgan. Yangi haqiqiy ovoz qoʻshish: [OVOZ_QOSHISH.md](OVOZ_QOSHISH.md).
+
+**Litsenziya.** Gapiring by [Gapi](https://gapi.uz), an adaptation of [Kyutai Pocket TTS](https://huggingface.co/kyutai/pocket-tts), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): [model sahifasi](https://huggingface.co/islomov/gapi-uz-gapiring-v2). Saida: [Silero](https://github.com/snakers4/silero-models) `v5_cis_base_nostress`, MIT. Bu yozuvlarni saytdan olib tashlamang.
 
 ## Ovoz dvigatellari
 
 | Dvigatel | Kalit | Emotsiyalar | Klonlash | Qachon tanlash kerak |
 |---|---|---|---|---|
-| Edge (Madina, Sardor) | kerak emas | faqat taqlid | yoʻq | Bepul, tez, ravon. Oddiy oʻqish, eʼlon, qoʻngʻiroq |
-| Gemini TTS (asosiysi) | `GEMINI_API_KEY` | haqiqiy | yoʻq | Reklama, video, hikoya: pichirlash, baqirish, kulish. 30 ta ovoz va 10 ta personaj |
-| ElevenLabs v3 | `ELEVENLABS_API_KEY` | eng ifodali | ha | Eng jonli ovoz, oʻz ovozingizni klonlash, mijoz gapini tanish |
+| Gapiring va Saida | kerak emas | 43 ta uslub, kulgi | yoʻq | Oʻz kompyuterida bepul va cheksiz: diktor, reklama, ertak, telefon matnlari |
+| Gemini TTS | `GEMINI_API_KEY` | haqiqiy | yoʻq | Pichirlash, baqirish, yigʻlash, 30 ta ovoz va 10 ta personaj |
+| ElevenLabs v3 | `ELEVENLABS_API_KEY` | eng ifodali | ha | Oʻz ovozingizni klonlash, mijoz gapini tanish |
 | Aisha / VoiceLab | `AISHA_API_KEY` | qisman (kayfiyat) | oʻz kabinetida | VoiceLab.uz ovozlari, rasmiy API orqali |
+| Edge (Madina, Sardor) | kerak emas | faqat taqlid | yoʻq | Oddiy oʻqish, eʼlon |
 
-Saytda faqat keraklisini koʻrsatish: `ENABLED_ENGINES=gemini`.
-
-Rostini aytganda: Edge haqiqatan pichirlamaydi va kulmaydi. U tezlik, ohang va balandlikni oʻzgartirib, emotsiyaga taqlid qiladi. Reklamada haqiqiy emotsiya kerak boʻlsa, Gemini yoki ElevenLabs kalitini qoʻshing.
+Shaxsiy kompyuterda faqat Gapiring va Google koʻrinadi, boshqasi `ENABLED_ENGINES` bilan qoʻshiladi. Bir tizim ishlamay qolsa, sayt boshqasiga oʻzi oʻtmaydi: pullik xizmat bilmasdan ishlatilib qolmaydi.
 
 **VoiceLab haqida.** VoiceLab.uz saytidagi ovozlar aktyorlarga va kompaniyaga tegishli, shuning uchun ularni nusxalamadik. Ularni qonuniy ishlatish yoʻli bor: VoiceLab ortidagi Aisha kompaniyasining rasmiy API'si. `.env` ga oʻz `AISHA_API_KEY` kalitingizni yozing. Aisha javob formati ochiq hujjatlar asosida yozilgan va haqiqiy kalit bilan sinalmagan: xato chiqsa, `app/tts/aisha.py` ni tekshiring.
 
@@ -176,18 +204,26 @@ Ixtiyoriy: `data-color="#127F7B"`, `data-label="Yordamchi"`, `data-position="lef
 
 ## API va boshqa agentlar
 
-Barcha soʻrovlarga `X-API-Key: <API_KEY>` sarlavhasini qoʻshing. Toʻliq roʻyxat: `http://localhost:8000/docs`.
+Oʻz kompyuteringizda kalit kerak emas. Parol yoki `API_KEY` qoʻyilgan serverda har bir soʻrovga `X-API-Key: <API_KEY>` sarlavhasini qoʻshing; toʻliq roʻyxat oʻsha serverning `/docs` sahifasida.
 
 | Soʻrov | Nima qiladi |
 |---|---|
-| `POST /api/tts` | MP3 qaytaradi |
-| `POST /api/tts/full` | MP3 havolasi, SRT, oʻqilgan matn, davomiylik va `audio_base64` |
-| `POST /api/jobs`, `GET /api/jobs/{id}` | Fonda ovozlashtirish: jarayon foizi va natija. `base` va `redo` bilan faqat oʻzgargan gap qayta oʻqiladi |
+| `GET /api/v1/health` | Holat: qaysi tizim va model tayyor |
+| `GET /api/v1/voices?engine=gapiring` | Ovozlar |
+| `GET /api/v1/presets?engine=gapiring` | Tayyor uslublar va rol/ohanglar |
+| `POST /api/v1/synthesis` | Ovozlashtirishni navbatga qoʻyadi, `id` qaytaradi |
+| `GET /api/v1/jobs/{id}`, `POST /api/v1/jobs/{id}/cancel` | Jarayon foizi va natija, toʻxtatish |
+| `GET /api/v1/downloads/{id}.mp3` (`.wav`, `.ogg`, `.srt`) | Tayyor fayl |
+| `GET /api/models`, `POST` va `DELETE /api/models/{nomi}` | Lokal modellar: holati, yuklab olish, oʻchirish |
 | `POST /api/check` | Matnni oldindan tekshirish: soʻzlovchilar, xato teglar, sonlar qanday oʻqilishi, taxminiy davomiylik |
-| `GET /api/voices?engine=gemini` | Dvigatel ovozlari |
+| `POST /api/tts`, `POST /api/tts/full` | Kutib turib MP3 yoki havola, SRT va `audio_base64` olish |
 | `POST /api/agent/chat` | Agent bilan bitta xabar almashish |
-| `POST /api/campaigns` | Jadvaldan kampaniya yaratish |
-| `GET /api/calls` | Qoʻngʻiroqlar va natijalar |
+| `POST /api/campaigns`, `GET /api/calls` | Kampaniya, qoʻngʻiroqlar va natijalar |
+
+```bash
+curl -X POST http://localhost:8000/api/v1/synthesis -H "Content-Type: application/json" \
+  -d '{"text": "Mahsulot boʻyicha qoldiq 527 000 soʻm.", "engine": "gapiring", "voice": "f1"}'
+```
 
 ```bash
 curl -X POST http://localhost:8000/api/tts/full \
@@ -228,11 +264,15 @@ app/
   listen.py          tayyor ovozni eshitib tekshirish
   cutter.py          bitta audioni gaplarga ajratish
   names.py           ismga qarab ovoz tanlash
+  manners.py         Gapiring uslublari va presetlar
+  scene.py, tone.py  fon tovushi va effektlar, ovoz toni va tembr
+  local_api.py       model fayllari, loyihalar, /api/v1
+  own.py, phone.py   shaxsiy kompyuter himoyasi, telefondan ulanish
   config.py          .env sozlamalari
   emotions.py        ohang va tovush teglari
   normalize.py       raqam, sana, summani soʻzga aylantirish
   audio.py           ffmpeg, aralashtirish, effektlar, μ-law, ovoz faolligini aniqlash
-  tts/               Edge, Gemini, ElevenLabs, Aisha
+  tts/               Gapiring, Saida, Gemini, ElevenLabs, Aisha, Edge
   stt/               ElevenLabs Scribe, Gemini
   agent/             Claude bilan suhbat, vositalar, ssenariylar, telefon sessiyasi
   telephony/         Twilio, Asterisk, avtomatik terish
@@ -240,10 +280,15 @@ asterisk/            Asterisk sozlama namunalari
 static/              brauzer sahifalari va vidjet
 tests/               testlar
 agent_tool.py        tashqi agentlar uchun vosita
+ornat.sh, ornat.ps1  kompyuterga oʻrnatish (Mac va Linux, Windows)
+yurgiz.py            serverni yoqish, ochish, toʻxtatish
 ```
 
 ## Manbalar
 
+- [Gapiring v2 modeli](https://huggingface.co/islomov/gapi-uz-gapiring-v2) va [Python paketi](https://pypi.org/project/gapiring/)
+- [Silero modellari](https://github.com/snakers4/silero-models)
+- [Tailscale buyruqlari (serve)](https://tailscale.com/docs/reference/tailscale-cli)
 - [ElevenLabs modellari (Eleven v3, audio teglari)](https://elevenlabs.io/docs/overview/models)
 - [ElevenLabs: oʻzbekcha nutqni tanish](https://elevenlabs.io/speech-to-text/uzbek)
 - [Gemini: nutq yaratish (TTS)](https://ai.google.dev/gemini-api/docs/generate-content/speech-generation)

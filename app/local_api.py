@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import time
 from pathlib import Path
@@ -18,6 +19,7 @@ from .library import ID, library, new_id, public_id
 from .tts import DEFAULT_ENGINE, ENGINES, TTSError
 from .tts.gapiring import DEFAULT_QUALITY, MODELS, GapiringEngine
 
+log = logging.getLogger("ozbek-ovoz.lokal")
 router = APIRouter(dependencies=[Depends(admin)])
 
 
@@ -69,7 +71,11 @@ async def api_model_remove(name: str):
         raise HTTPException(409, "Hozir ovoz tayyorlanyapti. Tugagach o\u02bbchiring.")
     else:
         await engine.release(name)
-        engine.store.remove(name)
+        try:
+            engine.store.remove(name)
+        except OSError as e:                                      # Windows: boshqa dastur (antivirus) faylni ushlab turibdi
+            log.warning("model o'chirilmadi (%s): %s", name, e)
+            raise HTTPException(409, "Model fayli hozir band. Birozdan keyin qayta urinib ko\u02bbring.")
     return engine.store.status(name)
 
 

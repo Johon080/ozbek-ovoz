@@ -140,7 +140,7 @@ def memory_mb(files=("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.
     """Konteynerga (Railway, Docker) berilgan xotira, MB. Chegara qo'yilmagan bo'lsa None."""
     for path in files:
         try:
-            size = int(Path(path).read_text())
+            size = int(Path(path).read_text(encoding="ascii"))
         except (OSError, ValueError):            # bunday fayl yo'q yoki "max"
             continue
         return size // 1_000_000 if size < 1 << 40 else None

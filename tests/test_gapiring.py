@@ -552,6 +552,12 @@ def test_models_can_be_managed(client, monkeypatch):
     assert client.delete("/api/models/toliq").status_code == 200
     assert calls == [("start", "yengil"), ("remove", "toliq")]
 
+    def busy(_):
+        raise PermissionError(13, "band")                                               # Windows'da ochiq fayl o'chmaydi
+    monkeypatch.setattr(ENGINE.store, "remove", busy)
+    r = client.delete("/api/models/toliq")
+    assert r.status_code == 409 and "band" in r.json()["detail"]
+
 
 def test_projects_are_saved_and_private(client):
     data = {"text": "Salom. [ertak] Bir bor ekan.", "engine": "gapiring", "voice": "m1", "favourite": ["f1"]}
