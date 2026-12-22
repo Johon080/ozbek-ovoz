@@ -654,11 +654,14 @@ async def _wav(folder: Path, only: str = "", opus: bool = False) -> IO[bytes]:
     yarmida uzilsa ham diskda hech narsa qolmaydi.
     """
     meta = library._read(folder / "meta.json") or {}
-    if meta.get("duration", 0) > settings.WAV_MINUTES * 60:
-        raise HTTPException(400, f"WAV {settings.WAV_MINUTES} daqiqagacha bo\u02bblgan audio uchun. MP3 ni yuklab oling.")
+    long = meta.get("duration", 0) > settings.WAV_MINUTES * 60
+    if long and (only or not opus):
+        raise HTTPException(400, f"{'Alohida trek' if only else 'WAV'} {settings.WAV_MINUTES} daqiqagacha bo\u02bblgan audio uchun. MP3 ni yuklab oling.")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         path = os.path.join(tmp, "ovoz.wav")
         try:
+            if long:                                                           # soatlik OGG kichik: tayyor mp3 dan, WAV yig'ilmaydi
+                raise ValueError("uzun audio")
             req = TTSRequest(**meta["request"])
             if only == "fon" and not (req.music_id or req.ambience or "effekt" in req.text):
                 raise HTTPException(400, "Bu audioda musiqa ham, fon tovushi ham yo\u02bbq.")

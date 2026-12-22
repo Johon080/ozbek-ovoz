@@ -1078,7 +1078,7 @@ function showResult(res, keep = false) {
   $("#save-wav").href = `${res.wav}?yuklash=1`; $("#save-wav").download = `${res.name}.wav`;
   const wavMax = 60 * ((STATUS && STATUS.wav_minutes) || 15);
   $("#save-wav").hidden = res.duration > wavMax;
-  $("#save-ogg").hidden = !res.ogg || res.duration > wavMax;
+  $("#save-ogg").hidden = !res.ogg;
   if (res.ogg) { $("#save-ogg").href = `${res.ogg}?yuklash=1`; $("#save-ogg").download = `${res.name}.ogg`; }
   for (const [id, key, end] of [["#save-voice", "ovoz", "ovoz"], ["#save-bed", "fon", "fon"], ["#save-raw", "asl", "asl"]]) {
     $(id).hidden = !res.ogg || res.duration > wavMax || (key !== "asl" && !res.tracks);

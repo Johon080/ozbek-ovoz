@@ -503,6 +503,15 @@ def test_result_has_ogg_and_separate_tracks(client):
     assert not plain["tracks"] and client.get(plain["wav"] + "?trek=fon").status_code == 400
 
 
+def test_long_audio_still_has_ogg(client, monkeypatch):
+    res = make(client, "Salom. Marhamat.", ambience="dengiz")
+    monkeypatch.setattr(settings, "WAV_MINUTES", 0)                                     # "uzun": har qanday audio chegaradan oshadi
+    assert client.get(res["ogg"]).content[:4] == b"OggS"
+    for url, word in ((res["wav"], "WAV"), (res["wav"] + "?trek=ovoz", "Alohida trek"), (res["ogg"] + "?trek=ovoz", "Alohida trek")):
+        r = client.get(url)
+        assert r.status_code == 400 and r.json()["detail"].startswith(word)
+
+
 def test_voices_answer_describes_this_system(client):
     v = client.get("/api/voices?engine=gapiring").json()
     assert v["default"] == "f1" and v["engine"]["local"] and "Kyutai Pocket TTS" in v["engine"]["credit"] and "CC BY 4.0" in v["engine"]["credit"]
