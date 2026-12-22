@@ -12,16 +12,19 @@ import csv
 import hmac
 import io
 import ipaddress
+import itertools
 import json
 import logging
 import os
 import re
 import time
 import uuid
+import zipfile
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -37,6 +40,7 @@ from .emotions import EMOTIONS, catalog, strip_tags
 from .stt import STTError, get_stt, stt_available
 from .telephony import asterisk, twilio
 from .telephony.scheduler import RETRY_OUTCOMES, Dialer, place_call, schedule_retry, telephony_configured
+from .web import client_ip, install, page, read_limited
 from .tts import ALL_ENGINES, DEFAULT_ENGINE, ENGINES, TTSError, close_http, get_engine, render_script
 
 log = logging.getLogger("ozbek-ovoz")
@@ -112,7 +116,9 @@ async def lifespan(app: FastAPI):
         await close_http()
 
 
-app = FastAPI(title="O'zbek Ovoz", version=VERSION, lifespan=lifespan)
+# API ro'yxati (/docs) hammaga ochiq emas: pastda, login bilan.
+app = FastAPI(title="O'zbek Ovoz", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+install(app)
 
 
 @app.exception_handler(TTSError)
@@ -165,16 +171,10 @@ async def admin(request: Request) -> None:
 
 
 async def admin_strict(request: Request) -> None:
-    """Qo'ng'iroq qilish va ovoz klonlash: parol umuman o'rnatilmagan bo'lsa ham yopiq."""
+    """Qo'ng'iroqlar, kampaniyalar (ism, telefon, qarz) va ovoz klonlash: parol o'rnatilmagan bo'lsa butunlay yopiq."""
     if not auth_configured():
-        raise HTTPException(403, "Xavfsizlik uchun avval .env faylida ADMIN_PASSWORD (yoki API_KEY) o'rnating.")
+        raise HTTPException(403, "Bu boʻlim hozircha yopiq. Ovoz studiyasi ishlayapti.")
     await admin(request)
-
-
-def client_ip(request: Request) -> str:
-    # X-Forwarded-For ni o'zimiz o'qimaymiz (uni har kim soxtalashtira oladi): ishonchli proksi orqasida
-    # uvicorn uni FORWARDED_ALLOW_IPS bo'yicha o'zi tekshirib, request.client ga yozadi.
-    return request.client.host if request.client else "?"
 
 
 async def local_only(request: Request) -> None:
@@ -220,25 +220,25 @@ widget_global_limiter = RateLimiter(settings.WIDGET_MAX_PER_HOUR, window=3600,
 
 # ====================================================================== sahifalar
 @app.get("/", dependencies=[Depends(admin)], include_in_schema=False)
-def page_studio():
-    return FileResponse(STATIC / "index.html")
+def page_studio(request: Request):
+    return page("index.html", request)
 
 
 @app.get("/agent", dependencies=[Depends(admin)], include_in_schema=False)
-def page_agent():
-    return FileResponse(STATIC / "agent.html")
+def page_agent(request: Request):
+    return page("agent.html", request)
 
 
 @app.get("/calls", dependencies=[Depends(admin)], include_in_schema=False)
-def page_calls():
-    return FileResponse(STATIC / "calls.html")
+def page_calls(request: Request):
+    return page("calls.html", request)
 
 
 @app.get("/widget", include_in_schema=False)
-def page_widget():
+def page_widget(request: Request):
     if not settings.WIDGET_ENABLED:
-        raise HTTPException(404, "Vidjet o'chirilgan (WIDGET_ENABLED=true qiling)")
-    return FileResponse(STATIC / "widget.html")
+        raise HTTPException(404, "Yordamchi bu saytda yoqilmagan.")
+    return page("widget.html", request)
 
 
 @app.get("/widget.js", include_in_schema=False)
@@ -251,21 +251,49 @@ def widget_js():
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+@app.get("/openapi.json", dependencies=[Depends(admin_strict)], include_in_schema=False)
+def openapi_json():
+    return app.openapi()
+
+
+@app.get("/docs", dependencies=[Depends(admin_strict)], include_in_schema=False)
+def api_docs():
+    return get_swagger_ui_html(openapi_url="/openapi.json", title="O'zbek Ovoz API")
+
+
 @app.get("/healthz", include_in_schema=False)
 def healthz():
     return {"ok": True, "version": VERSION}
+
+
+def agent_ready() -> bool:
+    """Suhbatdosh agent uchun Claude kaliti bormi."""
+    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+
+
+async def need_agent() -> None:
+    if not agent_ready():
+        raise HTTPException(503, "Suhbatdosh agent hali ulanmagan. Ovoz studiyasi ishlayapti.")
+
+
+def features() -> dict:
+    """Saytda nima haqiqatan ishlaydi: sozlanmagan bo'limlar menyuda ko'rsatilmaydi."""
+    cloner = ENGINES.get("elevenlabs")
+    return {"studio": any(e.available() for e in ENGINES.values()), "agent": agent_ready(),
+            "calls": auth_configured(), "clone": bool(auth_configured() and cloner and cloner.available())}
 
 
 @app.get("/api/status", dependencies=[Depends(admin)])
 async def api_status():
     return {
         "version": VERSION,
+        "features": features(),
         "company": settings.COMPANY_NAME,
         "agent_name": settings.AGENT_NAME,
         "engines": [e.info() for e in ENGINES.values()],
         "stt": {"available": stt_available(), "engine": settings.CALL_STT_ENGINE},
         "claude": {"model": settings.AGENT_MODEL, "effort": settings.AGENT_EFFORT,
-                   "key": bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))},
+                   "key": agent_ready()},
         "telephony": {"mode": settings.TELEPHONY, "configured": telephony_configured(),
                       "hours": f"{settings.CALL_HOURS_START:02d}:00-{settings.CALL_HOURS_END:02d}:00",
                       "days": settings.CALL_DAYS, "timezone": settings.TIMEZONE,
@@ -519,15 +547,16 @@ async def _chat_turn(sid: str, chat: WebChat, message: str, speak: bool, engine:
 
 
 async def _transcribe_upload(file: UploadFile) -> str:
-    data = await file.read()
+    data = await read_limited(file, 10 * 1024 * 1024, "Audio juda katta: 10 MB dan oshmasin.")
     if not data:
         raise HTTPException(400, "Audio bo'sh")
-    if len(data) > 10 * 1024 * 1024:
-        raise HTTPException(400, "Audio juda katta")
     pcm = await decode_to_pcm(data, 16000)
     if len(pcm) < 16000 * 0.3:
         raise HTTPException(400, "Audio juda qisqa")
-    return (await get_stt().transcribe(encode_wav(pcm, 16000))).strip()
+    try:
+        return (await asyncio.wait_for(get_stt().transcribe(encode_wav(pcm, 16000)), 60)).strip()
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "Nutqni tanish juda uzoq davom etdi. Qisqaroq gapirib, qayta urinib ko\u02bbring.")
 
 
 class ChatRequest(BaseModel):
@@ -549,14 +578,14 @@ def _chat_kwargs(scenario: str, channel: str, name: str, phone: str, vars: dict,
             "vars": vars, "instructions": instructions}
 
 
-@app.post("/api/agent/chat", dependencies=[Depends(admin)])
+@app.post("/api/agent/chat", dependencies=[Depends(admin), Depends(need_agent)])
 async def api_agent_chat(req: ChatRequest):
     sid, chat = _get_chat(req.session_id, "admin",
                           **_chat_kwargs(req.scenario, req.channel, req.name, req.phone, req.vars, req.instructions))
     return await _chat_turn(sid, chat, req.message, req.speak, req.engine, req.voice)
 
 
-@app.post("/api/agent/voice", dependencies=[Depends(admin)])
+@app.post("/api/agent/voice", dependencies=[Depends(admin), Depends(need_agent)])
 async def api_agent_voice(file: UploadFile = File(...), session_id: str = Form(""), scenario: str = Form("maslahatchi"),
                           channel: str = Form("web"), name: str = Form(""), phone: str = Form(""),
                           vars: str = Form("{}"), instructions: str = Form(""), speak: bool = Form(True),
@@ -585,6 +614,8 @@ def _widget_guard(request: Request) -> None:
         raise HTTPException(404, "Vidjet o'chirilgan")
     widget_limiter.check(client_ip(request))
     widget_global_limiter.check("all")
+    if not agent_ready():
+        raise HTTPException(503, "Yordamchi hozircha ulanmagan.")
 
 
 @app.get("/api/widget/config")
@@ -636,16 +667,37 @@ def _cell(value) -> str:
     return str(value).strip()
 
 
+MAX_ROWS = 20000
+
+
+def _read_excel(data: bytes) -> list[dict]:
+    import openpyxl
+    broken = HTTPException(400, "Excel fayl ochilmadi: u buzilgan yoki Excel fayli emas. Uni CSV qilib saqlab, qayta yuklang.")
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:     # siqilgan "bomba" xotirani to'ldirmasin
+            if sum(i.file_size for i in z.infolist()) > 200 * 1024 * 1024:
+                raise HTTPException(400, "Excel fayl juda katta. Uni bo\u02bblib yuklang.")
+        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        sheet = wb.active if hasattr(wb.active, "iter_rows") else next(iter(wb.worksheets), None)
+        rows = list(itertools.islice(sheet.iter_rows(values_only=True), MAX_ROWS + 1)) if sheet is not None else []
+    except HTTPException:
+        raise
+    except Exception as e:                               # openpyxl buzilgan faylda har xil xato beradi
+        log.info("excel ochilmadi: %s: %s", type(e).__name__, e)
+        raise broken from None
+    if not rows:
+        return []
+    header = [_cell(h) for h in rows[0]]
+    return [{header[i]: _cell(v) for i, v in enumerate(r) if i < len(header) and header[i]} for r in rows[1:]]
+
+
 def read_table(data: bytes, filename: str) -> list[dict]:
     """CSV (vergul yoki nuqta-vergul, UTF-8 yoki Windows-1251) yoki Excel (.xlsx) jadvalini o'qiydi."""
-    if filename.lower().endswith((".xlsx", ".xlsm")):
-        import openpyxl
-        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-        rows = list(wb.active.iter_rows(values_only=True))
-        if not rows:
-            return []
-        header = [_cell(h) for h in rows[0]]
-        return [{header[i]: _cell(v) for i, v in enumerate(r) if i < len(header) and header[i]} for r in rows[1:]]
+    if data[:4] == b"\xd0\xcf\x11\xe0":       # eski .xls yoki parol qo'yilgan Excel
+        raise HTTPException(400, "Bu eski (.xls) yoki parol qo\u02bbyilgan Excel fayl. Uni .xlsx yoki CSV qilib saqlab, "
+                                 "qayta yuklang.")
+    if data[:2] == b"PK" or filename.lower().endswith((".xlsx", ".xlsm")):
+        return _read_excel(data)
     text = None
     for enc in ("utf-8-sig", "cp1251"):
         try:
@@ -653,17 +705,22 @@ def read_table(data: bytes, filename: str) -> list[dict]:
             break
         except UnicodeDecodeError:
             continue
-    if text is None:
-        raise HTTPException(400, "Fayl kodirovkasi tanilmadi (UTF-8 da saqlang)")
+    if text is None or "\0" in text:
+        raise HTTPException(400, "Bu jadval emas yoki fayl buzilgan. CSV (UTF-8) yoki .xlsx yuklang.")
     try:
         dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
     except csv.Error:
         dialect = csv.excel
-    return [{(k or "").strip(): _cell(v) for k, v in row.items() if k} for row in csv.DictReader(io.StringIO(text), dialect=dialect)]
+    try:
+        reader = csv.DictReader(io.StringIO(text, newline=""), dialect=dialect)
+        return [{(k or "").strip(): _cell(v) for k, v in row.items() if k} for row in itertools.islice(reader, MAX_ROWS)]
+    except csv.Error:
+        raise HTTPException(400, "Jadvalni o\u02bbqib bo\u02bblmadi. CSV (UTF-8) yoki .xlsx yuklang.")
 
 
-def import_rows(database: DB, campaign_id: int, scenario: str, rows: list[dict]) -> dict:
-    added, skipped, seen = 0, [], set()
+def check_rows(rows: list[dict]) -> tuple[list[tuple[str, str, dict]], list[dict]]:
+    """Jadval qatorlari -> [(telefon, ism, qolgan ustunlar)] va tashlab ketilgan qatorlar (sababi bilan)."""
+    good, skipped, seen = [], [], set()
     for i, row in enumerate(rows, start=2):
         phone_key = next((k for k in row if k.lower() in PHONE_COLS), None)
         name_key = next((k for k in row if k.lower() in NAME_COLS), None)
@@ -679,38 +736,48 @@ def import_rows(database: DB, campaign_id: int, scenario: str, rows: list[dict])
             continue
         seen.add(phone)
         variables = {k: v for k, v in row.items() if k not in (phone_key, name_key) and v and not k.startswith("_")}
-        status = "opted_out" if database.is_opted_out(phone) else "pending"
-        database.create_call(scenario, phone, row.get(name_key, "") if name_key else "", variables,
-                             campaign_id=campaign_id, status=status)
-        added += 1
-    return {"added": added, "skipped_count": len(skipped), "skipped": skipped[:50]}
+        good.append((phone, row.get(name_key, "") if name_key else "", variables))
+    return good, skipped
 
 
-@app.post("/api/campaigns", dependencies=[Depends(admin)])
+def import_campaign(database: DB, data: bytes, filename: str, name: str, scenario: str, instructions: str,
+                    engine: str, voice: str) -> dict:
+    """Jadvalni tekshiradi, keyin kampaniya yaratadi: yaroqsiz fayldan bo'sh kampaniya qolmaydi."""
+    rows = read_table(data, filename)
+    if not rows:
+        raise HTTPException(400, "Jadval bo\u02bbsh: birinchi qatorda ustun nomlari, keyin mijozlar bo\u02bblsin.")
+    columns = [k for k in dict.fromkeys(k for r in rows for k in r) if k]
+    if not any(k.lower() in PHONE_COLS for k in columns):
+        raise HTTPException(400, "Jadvalda telefon ustuni topilmadi. Birinchi qatorda \u00abtelefon\u00bb degan ustun bo\u02bblsin. "
+                                 f"Hozirgi ustunlar: {', '.join(columns[:8]) or 'nomsiz'}.")
+    good, skipped = check_rows(rows)
+    if not good:
+        raise HTTPException(400, "Jadvalda birorta ham to\u02bbg\u02bbri telefon raqami topilmadi. Namuna: 901234567 yoki +998901234567.")
+    cid = database.create_campaign(name.strip()[:100] or "Kampaniya", scenario, instructions.strip()[:4000], engine, voice)
+    for phone, person, variables in good:
+        database.create_call(scenario, phone, person, variables, campaign_id=cid,
+                             status="opted_out" if database.is_opted_out(phone) else "pending")
+    return {"campaign_id": cid, "added": len(good), "skipped_count": len(skipped), "skipped": skipped[:50]}
+
+
+@app.post("/api/campaigns", dependencies=[Depends(admin_strict)])
 async def api_create_campaign(name: str = Form(...), scenario: str = Form(...), instructions: str = Form(""),
                               tts_engine: str = Form(""), tts_voice: str = Form(""), file: UploadFile = File(...)):
     if scenario not in SCENARIOS:
         raise HTTPException(400, f"Ssenariy: {', '.join(SCENARIOS)}")
     if tts_engine and tts_engine not in ENGINES:
         raise HTTPException(400, f"Dvigatel: {', '.join(ENGINES)}")
-    data = await file.read()
-    if len(data) > 20 * 1024 * 1024:
-        raise HTTPException(400, "Fayl 20 MB dan oshmasin")
-    rows = read_table(data, file.filename or "")
-    if not rows:
-        raise HTTPException(400, "Jadval bo'sh")
-    cid = db().create_campaign(name.strip()[:100] or "Kampaniya", scenario, instructions.strip()[:4000],
-                               tts_engine, tts_voice.strip())
-    result = import_rows(db(), cid, scenario, rows)
-    return {"campaign_id": cid, **result}
+    data = await read_limited(file, 20 * 1024 * 1024, "Fayl juda katta: 20 MB dan oshmasin.")
+    return await asyncio.to_thread(import_campaign, db(), data, file.filename or "", name, scenario, instructions,
+                                   tts_engine, tts_voice.strip())
 
 
-@app.get("/api/campaigns", dependencies=[Depends(admin)])
+@app.get("/api/campaigns", dependencies=[Depends(admin_strict)])
 def api_campaigns():
     return {"campaigns": db().campaigns()}
 
 
-@app.get("/api/campaigns/{cid}", dependencies=[Depends(admin)])
+@app.get("/api/campaigns/{cid}", dependencies=[Depends(admin_strict)])
 def api_campaign(cid: int):
     camp = db().campaign(cid)
     if not camp:
@@ -730,13 +797,24 @@ def api_campaign_start(cid: int):
     return {"ok": True, "status": "running"}
 
 
-@app.post("/api/campaigns/{cid}/pause", dependencies=[Depends(admin)])
+@app.post("/api/campaigns/{cid}/pause", dependencies=[Depends(admin_strict)])
 def api_campaign_pause(cid: int):
     db().set_campaign_status(cid, "paused")
     return {"ok": True, "status": "paused"}
 
 
-@app.get("/api/campaigns/{cid}/export.csv", dependencies=[Depends(admin)])
+def _csv_safe(value) -> str:
+    """Excel "=", "+", "-", "@" bilan boshlangan katakni formula deb ishga tushiradi: oldiga ' qo'yamiz.
+
+    Telefon raqami (+998901234567) va oddiy manfiy son formula bo'la olmaydi, ular o'zgarishsiz qoladi.
+    """
+    text = "" if value is None else str(value)
+    if text[:1] in ("=", "+", "-", "@", "\t", "\r") and not re.fullmatch(r"[+-]?\d[\d ]*(?:[.,]\d+)?", text):
+        return "'" + text
+    return text
+
+
+@app.get("/api/campaigns/{cid}/export.csv", dependencies=[Depends(admin_strict)])
 def api_campaign_export(cid: int):
     camp = db().campaign(cid)
     if not camp:
@@ -751,23 +829,24 @@ def api_campaign_export(cid: int):
                 var_keys.append(k)
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["telefon", "ism", *var_keys, "holat", "natija", "urinishlar", "xulosa", "va'da sanasi",
+    w.writerow(["telefon", "ism", *map(_csv_safe, var_keys), "holat", "natija", "urinishlar", "xulosa", "va'da sanasi",
                 "va'da summasi", "davomiylik (s)", "yangilangan"])
     for c in reversed(calls):
         p = promises.get(c["id"], {})
-        w.writerow([c["phone"], c["name"], *[c["vars"].get(k, "") for k in var_keys], c["status"], c["outcome"],
-                    c["attempts"], c["summary"], p.get("date", ""), p.get("amount", ""), c["duration"], c["updated_at"]])
+        w.writerow([_csv_safe(v) for v in (
+            c["phone"], c["name"], *[c["vars"].get(k, "") for k in var_keys], c["status"], c["outcome"],
+            c["attempts"], c["summary"], p.get("date", ""), p.get("amount", ""), c["duration"], c["updated_at"])])
     return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="kampaniya-{cid}.csv"'})
 
 
 # ====================================================================== qo'ng'iroqlar
-@app.get("/api/calls", dependencies=[Depends(admin)])
+@app.get("/api/calls", dependencies=[Depends(admin_strict)])
 def api_calls(campaign_id: int | None = None, status: str | None = None, limit: int = 300):
     return {"calls": db().calls(campaign_id, min(max(limit, 1), 2000), status)}
 
 
-@app.get("/api/calls/{call_id}", dependencies=[Depends(admin)])
+@app.get("/api/calls/{call_id}", dependencies=[Depends(admin_strict)])
 def api_call(call_id: str):
     call = db().call(call_id)
     if not call:
@@ -815,7 +894,7 @@ async def api_test_call(req: TestCall):
     return {"call_id": call["id"], "provider_id": provider_id}
 
 
-@app.post("/api/calls/{call_id}/cancel", dependencies=[Depends(admin)])
+@app.post("/api/calls/{call_id}/cancel", dependencies=[Depends(admin_strict)])
 def api_call_cancel(call_id: str):
     call = db().call(call_id)
     if not call:
@@ -825,7 +904,7 @@ def api_call_cancel(call_id: str):
     return {"ok": True}
 
 
-@app.post("/api/calls/{call_id}/done", dependencies=[Depends(admin)])
+@app.post("/api/calls/{call_id}/done", dependencies=[Depends(admin_strict)])
 def api_call_done(call_id: str):
     """Operator vazifasi bajarildi."""
     call = db().call(call_id)
@@ -836,20 +915,20 @@ def api_call_done(call_id: str):
     return {"ok": True}
 
 
-@app.get("/api/appointments", dependencies=[Depends(admin)])
+@app.get("/api/appointments", dependencies=[Depends(admin_strict)])
 def api_appointments(date: str | None = None):
     if date and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
         raise HTTPException(400, "Sana YYYY-MM-DD")
     return {"appointments": db().appointments(date)}
 
 
-@app.post("/api/appointments/{appt_id}/cancel", dependencies=[Depends(admin)])
+@app.post("/api/appointments/{appt_id}/cancel", dependencies=[Depends(admin_strict)])
 def api_appointment_cancel(appt_id: int):
     db().x("UPDATE appointments SET status='cancelled' WHERE id=?", (appt_id,))
     return {"ok": True}
 
 
-@app.get("/api/promises", dependencies=[Depends(admin)])
+@app.get("/api/promises", dependencies=[Depends(admin_strict)])
 def api_promises():
     return {"promises": db().promises()}
 
@@ -859,12 +938,12 @@ class OptOut(BaseModel):
     reason: str = "qo'lda qo'shildi"
 
 
-@app.get("/api/optouts", dependencies=[Depends(admin)])
+@app.get("/api/optouts", dependencies=[Depends(admin_strict)])
 def api_optouts():
     return {"optouts": db().q("SELECT * FROM optouts ORDER BY created_at DESC LIMIT 2000")}
 
 
-@app.post("/api/optouts", dependencies=[Depends(admin)])
+@app.post("/api/optouts", dependencies=[Depends(admin_strict)])
 def api_optout_add(req: OptOut):
     phone = normalize_phone(req.phone)
     if len(phone) < 10:
@@ -873,7 +952,7 @@ def api_optout_add(req: OptOut):
     return {"ok": True, "phone": phone}
 
 
-@app.delete("/api/optouts/{phone}", dependencies=[Depends(admin)])
+@app.delete("/api/optouts/{phone}", dependencies=[Depends(admin_strict)])
 def api_optout_delete(phone: str):
     db().x("DELETE FROM optouts WHERE phone=?", (normalize_phone(phone),))
     return {"ok": True}
