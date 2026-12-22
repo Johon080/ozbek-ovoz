@@ -80,7 +80,7 @@ TONES = {
     "qorqib": "Eshityapsanmi? U yerda kimdir bor... Ketaylik bu yerdan.",
     "hayron": "Nima? Rostdanmi? Boʻlishi mumkin emas!",
     "kinoya": "Ha, albatta... Sen hech qachon kechikmaysan-ku.",
-    "charchab": "Bugun juda charchadim... Oyogʻimda zoʻrgʻa turibman.",
+    "charchab": "Bugun juda charchadim... Kel, biroz dam olaylik.",
     "tez": "Roʻyxatdan oʻting, kodni kiriting, sovgʻani oling! Hammasi bir daqiqada!",
     "sekin": "Diqqat bilan yozib oling: uchinchi qavat, toʻrtinchi xona.",
 }
