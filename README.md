@@ -2,8 +2,8 @@
 
 Oʻzbek tilida gapiradigan ovoz studiyasi va telefon agenti. Bitta serverda:
 
-- **Ovoz studiyasi.** Matnni ravon oʻzbekcha ovozga aylantiradi: pichirlab, baqirib, kulib va yana 15 xil emotsiya, dialog (har bir qahramon oʻz ovozida), fon musiqasi, MP3 va SRT subtitr. Reklama va videolar uchun.
-- **Ovoz klonlash.** Faqat ovoz egasining roziligi bilan (rozilik bazaga yozib qoʻyiladi).
+- **Ovoz studiyasi.** Matnni ravon oʻzbekcha ovozga aylantiradi: 30 ta ovoz va 10 ta personaj (bola, bobo, buvi, multfilm qahramoni ...), 19 xil ohang (pichirlab, baqirib, kulib, yigʻlab ...), 10 xil tovush (kulgi, xoʻrsinish, yoʻtal ...), dialog, fon musiqasi, aniq pauzalar, kerakli soniyaga sigʻdirish, MP3, WAV va SRT subtitr. Bitta gapni qayta oʻqitish mumkin, qolgani oʻzgarmaydi. Tayyor audiolar tarixda qoladi.
+- **Ovozni tinglab tekshirish.** Har bir audio foydalanuvchiga berilishidan oldin nutqni tanish modeliga eshittiriladi: soʻz tushib qolgan yoki buzilgan gap qayta oʻqitiladi.
 - **Suhbatdosh agent.** Claude asosida: qarzni muloyim eslatadi, qabulga yozadi (zapis), uchrashuvni eslatadi, sayt mehmonlariga javob beradi. Mijozning gapini tushunadi, savolga javob beradi, natijani saqlaydi.
 - **Telefon qoʻngʻiroqlari.** Twilio yoki oʻz Asterisk serveringiz orqali: kiruvchi va chiquvchi qoʻngʻiroqlar, mijozlar roʻyxati boʻyicha kampaniya, qayta urinish, ruxsat etilgan soatlar, operatorga ulash.
 - **Sayt vidjeti.** Saytingizga bitta qator kod bilan qoʻyiladigan yordamchi (matn va ovoz).
@@ -42,7 +42,7 @@ uvicorn app.main:app --port 8000
 
 Brauzerda oching: http://localhost:8000
 
-Hech qanday kalitsiz ham ishlaydi: bepul Edge ovozlari (Madina va Sardor) bilan studiya ochiladi. Agent va telefon uchun `.env` ga kalitlarni yozing (pastda).
+Studiya uchun `.env` ga `GEMINI_API_KEY` ni yozing (Google AI Studio'da olinadi; bir nechta kalit vergul bilan ajratiladi). Kalitsiz ham ochiladi: bepul Edge ovozlari (Madina va Sardor) ishlaydi, lekin ular emotsiyaga faqat taqlid qiladi. Agent va telefon uchun kalitlar pastda yozilgan.
 
 Docker bilan:
 
@@ -56,17 +56,19 @@ docker run -p 8000:8000 --env-file .env -v ozbek-data:/data ozbek-ovoz
 | Dvigatel | Kalit | Emotsiyalar | Klonlash | Qachon tanlash kerak |
 |---|---|---|---|---|
 | Edge (Madina, Sardor) | kerak emas | faqat taqlid | yoʻq | Bepul, tez, ravon. Oddiy oʻqish, eʼlon, qoʻngʻiroq |
-| Gemini TTS | `GEMINI_API_KEY` | haqiqiy | yoʻq | Reklama va video: pichirlash, baqirish, kulish. 30 ta ovoz |
+| Gemini TTS (asosiysi) | `GEMINI_API_KEY` | haqiqiy | yoʻq | Reklama, video, hikoya: pichirlash, baqirish, kulish. 30 ta ovoz va 10 ta personaj |
 | ElevenLabs v3 | `ELEVENLABS_API_KEY` | eng ifodali | ha | Eng jonli ovoz, oʻz ovozingizni klonlash, mijoz gapini tanish |
 | Aisha / VoiceLab | `AISHA_API_KEY` | qisman (kayfiyat) | oʻz kabinetida | VoiceLab.uz ovozlari, rasmiy API orqali |
 
+Saytda faqat keraklisini koʻrsatish: `ENABLED_ENGINES=gemini`.
+
 Rostini aytganda: Edge haqiqatan pichirlamaydi va kulmaydi. U tezlik, ohang va balandlikni oʻzgartirib, emotsiyaga taqlid qiladi. Reklamada haqiqiy emotsiya kerak boʻlsa, Gemini yoki ElevenLabs kalitini qoʻshing.
 
-**VoiceLab haqida.** VoiceLab.uz saytidagi ovozlar aktyorlarga va kompaniyaga tegishli, shuning uchun ularni nusxalamadik. Ularni qonuniy ishlatish yoʻli bor: VoiceLab ortidagi Aisha kompaniyasining rasmiy API'si. `.env` ga oʻz `AISHA_API_KEY` kalitingizni yozing, Aisha kabinetingizdagi klonlangan ovozlarni esa studiyadagi «Oʻz ovozingizni qoʻshish» boʻlimida voice_id orqali qoʻshing. Aisha javob formati ochiq hujjatlar asosida yozilgan va haqiqiy kalit bilan sinalmagan: xato chiqsa, `app/tts/aisha.py` ni tekshiring.
+**VoiceLab haqida.** VoiceLab.uz saytidagi ovozlar aktyorlarga va kompaniyaga tegishli, shuning uchun ularni nusxalamadik. Ularni qonuniy ishlatish yoʻli bor: VoiceLab ortidagi Aisha kompaniyasining rasmiy API'si. `.env` ga oʻz `AISHA_API_KEY` kalitingizni yozing. Aisha javob formati ochiq hujjatlar asosida yozilgan va haqiqiy kalit bilan sinalmagan: xato chiqsa, `app/tts/aisha.py` ni tekshiring.
 
 ## Emotsiya teglari
 
-Tegni gap oldiga qoʻying. Teg shu qator oxirigacha (yoki keyingi tegga qadar) amal qiladi, `[oddiy]` oddiy ohangga qaytaradi.
+Tegni gap oldiga qoʻying yoki studiyada «Ohang» tugmasidan tanlang (har birining namunasini eshitib koʻrsa boʻladi). Teg shu qator oxirigacha (yoki keyingi tegga qadar) amal qiladi, `[oddiy]` oddiy ohangga qaytaradi. Xato yozilgan teg oʻqilmaydi: sayt toʻgʻrisini taklif qiladi.
 
 | Teg | Maʼnosi | Teg | Maʼnosi |
 |---|---|---|---|
@@ -78,9 +80,10 @@ Tegni gap oldiga qoʻying. Teg shu qator oxirigacha (yoki keyingi tegga qadar) a
 | `[gamgin]` | gʻamgin | `[reklama]` | reklama diktori |
 | `[jahl]` | jahl bilan | `[hikoya]` | hikoyachi |
 | `[sokin]` | sokin | `[tez]`, `[sekin]` | tez yoki sekin |
-| `[jiddiy]` | jiddiy, rasmiy | `[oddiy]` | oddiy ohangga qaytish |
+| `[jiddiy]` | jiddiy, rasmiy | `[charchab]` | charchagan |
+| `[oddiy]` | oddiy ohangga qaytish | | |
 
-Bir lahzalik tovushlar: `[kulgi]`, `[xorsinib]`, `[yotal]`, `[nafas]`. Pauza: `[pauza 1s]`, `[pauza 500ms]`.
+Bir lahzalik tovushlar: `[kulgi]`, `[yengil kulgi]`, `[qiqirlash]`, `[xorsinib]`, `[entikish]`, `[hiqillash]`, `[nafas]`, `[yotal]`, `[tomoq qirish]`, `[esnash]`. Pauza: `[pauza 1s]`, `[pauza 500ms]`. KATTA HARFLAR bilan yozilgan soʻz urgʻu bilan oʻqiladi.
 
 ```text
 [reklama] Diqqat! Faqat shu hafta barcha kiyimlarga 30 foiz chegirma!
@@ -88,15 +91,17 @@ Bir lahzalik tovushlar: `[kulgi]`, `[xorsinib]`, `[yotal]`, `[nafas]`. Pauza: `[
 [baqirib] Shoshiling, aksiya 20-dekabrgacha! [kulgi]
 ```
 
-Raqamlar, sanalar, summalar va telefon raqamlari avtomatik soʻz bilan oʻqiladi: «1 250 000 soʻm» → «bir million ikki yuz ellik ming soʻm», «20-dekabr» → «yigirmanchi dekabr», telefon raqami esa guruhlab: «+998 90 123 45 67» → «plyus toʻqqiz yuz toʻqson sakkiz, toʻqson, yuz yigirma uch, qirq besh, oltmish yetti».
+Raqamlar, sanalar, summalar va telefon raqamlari avtomatik soʻz bilan oʻqiladi: «1 250 000 soʻm» → «bir million ikki yuz ellik ming soʻm», «20-dekabr» → «yigirmanchi dekabr», foiz, vaqt, oʻlchov birligi va qisqartmalar ham. Studiyada «Qanday oʻqiladi» qatorida koʻrinadi, xato boʻlsa oʻz lugʻatingizga toʻgʻrisini yozib qoʻyasiz. Telefon raqami guruhlab oʻqiladi: «+998 90 123 45 67» → «plyus toʻqqiz yuz toʻqson sakkiz, toʻqson, yuz yigirma uch, qirq besh, oltmish yetti».
 
-**Dialog.** «Dialog» belgisini yoqing va qatorlarni `Ism: gap` koʻrinishida yozing. Har bir ismga alohida ovoz tanlanadi. Tanlanmasa, birinchi qahramon tanlangan ovozda, keyingisi boshqa jinsdagi ovozda gapiradi.
+**Dialog.** Qatorlarni `Ism: gap` koʻrinishida yozing: sayt suhbat ekanini oʻzi taniydi va har bir ismga mos ovoz tanlaydi (Malikaga ayol, Aliga erkak, Boboga keksa ovoz). Ovozni almashtirish uchun ism ustiga bosing. Sozlamalarda oʻchirib qoʻyish ham mumkin.
 
-**Video uchun.** «Ovozlashtirish» dan keyin MP3 va SRT subtitrni yuklab oling. Fon musiqasini yuklasangiz, u ovoz ostiga avtomatik qoʻshiladi (balandligini sozlash mumkin). Fayllar serverda 24 soat saqlanadi.
+**Video uchun.** «Ovozlashtirish» dan keyin MP3 yoki WAV va SRT subtitrni yuklab oling. Fon musiqasini yuklasangiz, u ovoz ostiga qoʻshiladi va gapirilayotganda pasayadi. «Davomiylik» da kerakli soniyani yozsangiz, nutq shunga sigʻdiriladi. Tayyor audio 14 kun saqlanadi (`RENDER_KEEP_DAYS`) va faqat shu brauzerda koʻrinadi. Ish serverda bajariladi: sahifani yopsangiz ham toʻxtamaydi.
+
+**Google limiti.** Bepul kalitda har bir model kuniga 10 ta soʻrov beradi (bitta soʻrovga taxminan 1 500 belgi sigʻadi). Asosiy modelning limiti tugasa, sayt zaxira modelga oʻtadi va buni yozib qoʻyadi. Koʻp ishlatilsa, toʻlovli kalit oling. Bepul kalitga yuborilgan matnni Google oʻz mahsulotlarini yaxshilash uchun ishlatishi mumkin: maxfiy matn yubormang.
 
 ## Ovoz klonlash
 
-Faqat ovoz egasining roziligi bilan. Studiyada «Oʻz ovozingizni qoʻshish» boʻlimini oching, 1–3 daqiqalik toza yozuvni yuklang (shovqinsiz, bitta odam gapirgan), rozilik bergan odamning ismini yozing va belgini qoʻying. Kim, qachon rozilik bergani bazaga yoziladi. Klonlash ElevenLabs orqali ishlaydi va `ADMIN_PASSWORD` oʻrnatilgan boʻlishi shart.
+Faqat ovoz egasining roziligi bilan va faqat API orqali: `POST /api/voices/clone` (ElevenLabs kaliti va `ADMIN_PASSWORD` kerak). 1–3 daqiqalik toza yozuv, rozilik bergan odamning ismi va `consent=true` yuboriladi. Kim, qachon rozilik bergani bazaga yoziladi.
 
 Boshqa odamning ovozini (masalan, mashhur aktyor yoki diktorning) ruxsatsiz klonlash va ishlatish mumkin emas.
 
@@ -171,6 +176,8 @@ Barcha soʻrovlarga `X-API-Key: <API_KEY>` sarlavhasini qoʻshing. Toʻliq roʻy
 |---|---|
 | `POST /api/tts` | MP3 qaytaradi |
 | `POST /api/tts/full` | MP3 havolasi, SRT, oʻqilgan matn, davomiylik va `audio_base64` |
+| `POST /api/jobs`, `GET /api/jobs/{id}` | Fonda ovozlashtirish: jarayon foizi va natija. `base` va `redo` bilan faqat oʻzgargan gap qayta oʻqiladi |
+| `POST /api/check` | Matnni oldindan tekshirish: soʻzlovchilar, xato teglar, sonlar qanday oʻqilishi, taxminiy davomiylik |
 | `GET /api/voices?engine=gemini` | Dvigatel ovozlari |
 | `POST /api/agent/chat` | Agent bilan bitta xabar almashish |
 | `POST /api/campaigns` | Jadvaldan kampaniya yaratish |
@@ -201,6 +208,8 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
+Ovozning oʻzini eshitib tekshirish uchun alohida vosita bor: `.claude/skills/ovoz-tinglash` (ichida `SKILL.md`). U soʻzlar, shovqin, uzilish, kulgi va ohanglarni tekshiradi, qaysi javobiga qancha ishonsa boʻlishini ham yozadi.
+
 Testlar tashqi xizmatlarsiz ishlaydi: Claude, ovoz dvigatellari va telefoniya soxta (fake) obyektlar bilan almashtiriladi, audio esa ffmpeg bilan haqiqatan qayta ishlanadi.
 
 ## Tuzilishi
@@ -208,8 +217,13 @@ Testlar tashqi xizmatlarsiz ishlaydi: Claude, ovoz dvigatellari va telefoniya so
 ```text
 app/
   main.py            sahifalar va API
+  studio.py          studiya: fondagi ish, tarix, fayllar, chegaralar
+  library.py         tayyor audiolar ombori
+  listen.py          tayyor ovozni eshitib tekshirish
+  cutter.py          bitta audioni gaplarga ajratish
+  names.py           ismga qarab ovoz tanlash
   config.py          .env sozlamalari
-  emotions.py        emotsiya teglari
+  emotions.py        ohang va tovush teglari
   normalize.py       raqam, sana, summani soʻzga aylantirish
   audio.py           ffmpeg, aralashtirish, effektlar, μ-law, ovoz faolligini aniqlash
   tts/               Edge, Gemini, ElevenLabs, Aisha

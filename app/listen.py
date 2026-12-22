@@ -265,8 +265,9 @@ def check(x: np.ndarray, rate: int, texts: list[str], words: list[Word] | None, 
         return r
     r.missing, r.extra, r.match = compare(" ".join(texts), words)
     total = max(1, len(_words(" ".join(texts))))
-    if len(r.missing) >= 3 or (len(r.missing) >= 2 and len(r.missing) / total > 0.08) or (r.missing and total <= 5):
-        r.faults.append("soʻz tushib qolgan")
+    if len(r.missing) >= 3 or (len(r.missing) >= 2 and len(r.missing) / total > 0.08) \
+            or (total <= 5 and serious(r.missing, " ".join(texts))):
+        r.faults.append(LOST)
     elif r.missing:
         r.notes.append("soʻz tushib qolgan boʻlishi mumkin")
     if len(r.extra) >= 4 or (len(r.extra) >= 2 and len(r.extra) / total > 0.15):
@@ -282,7 +283,15 @@ def check(x: np.ndarray, rate: int, texts: list[str], words: list[Word] | None, 
     return r
 
 
-WORD_FAULTS = {"soʻz tushib qolgan", "ortiqcha yoki takror soʻz"}
+LOST = "soʻz tushib qolgan"
+
+
+def serious(missing: list[str], text: str) -> bool:
+    """Tushib qolgan so'z rostdan jiddiymi. Bitta qisqa so'zni ("ha", "bu") tanish modelining o'zi ko'p eshitmay qoladi."""
+    return len(missing) >= 2 or sum(map(len, missing)) >= 4 or (bool(missing) and len(_words(text)) <= len(missing))
+
+
+WORD_FAULTS = {LOST, "ortiqcha yoki takror soʻz"}
 
 
 async def inspect(x: np.ndarray, rate: int, texts: list[str], *, quiet_style: bool = False, loud_style: bool = False,

@@ -138,10 +138,10 @@ ODDIY_MATN = ("Hurmatli mijozlar! 2026-yil 20-dekabr kuni soat 9:00 da do'konimi
 def test_tezlik(bolak):
     matn = (bolak * (20_000 // len(bolak) + 1))[:20_000]
     vaqtlar = []
-    for _ in range(3):  # band kompyuterda ham barqaror boʻlsin: eng yaxshi natija olinadi
-        boshi = time.perf_counter()
+    for _ in range(3):  # faqat protsessor vaqti va eng yaxshi natija: band kompyuterda ham barqaror
+        boshi = time.process_time()
         normalize(matn)
-        vaqtlar.append(time.perf_counter() - boshi)
+        vaqtlar.append(time.process_time() - boshi)
         if vaqtlar[-1] < 0.5:
             break
     assert min(vaqtlar) < 0.5
@@ -149,10 +149,10 @@ def test_tezlik(bolak):
 
 def test_tezlik_lugat_bilan():
     lugat = {f"brend{i} a'b": f"oʻqilishi {i}" for i in range(200)}
-    boshi = time.perf_counter()
+    boshi = time.process_time()
     normalize((ODDIY_MATN * 100)[:20_000], lexicon=lugat)
     changes((ODDIY_MATN * 100)[:20_000], lexicon=lugat)
-    assert time.perf_counter() - boshi < 2
+    assert time.process_time() - boshi < 2
 
 
 # ---------------------------------------------------------------- foydalanuvchi lugʻati

@@ -124,6 +124,7 @@ def trim_silence(pcm: np.ndarray, rate: int, threshold: int = 300, keep_ms: int 
 
 # ---------------------------------------------------------------- yakuniy ishlov
 LOUDNESS = -14.0        # LUFS: YouTube, Instagram, TikTok shu darajaga tenglaydi
+MUSIC_TAIL = 1.5         # nutqdan keyin musiqa necha soniyada so'nadi
 OUT_RATE = 48000        # video dasturlari uchun odatiy chastota
 
 
@@ -212,8 +213,8 @@ async def master(voice: np.ndarray, rate: int, *, speed: float = 1.0, pitch: flo
         own = await loudness(path)
         bed = LOUDNESS - 28 + 22 * max(0.0, min(1.0, music_volume))          # LUFS: 0.25 -> ovozdan 22 dB past
         lift = min(24.0, bed - own) if own is not None else -20.0
-        total = length + 1.5
-        graph = (f"[0:a]{chain},volume={gain:.2f}dB,aresample={OUT_RATE},apad=pad_dur=1.5,asplit=2[v][key];"
+        total = length + MUSIC_TAIL
+        graph = (f"[0:a]{chain},volume={gain:.2f}dB,aresample={OUT_RATE},apad=pad_dur={MUSIC_TAIL},asplit=2[v][key];"
                  f"[1:a]aformat=sample_fmts=fltp:sample_rates={OUT_RATE}:channel_layouts=stereo,aloop=loop=-1:size=2e9,"
                  f"atrim=0:{total:.3f},asetpts=N/SR/TB,volume={lift + 5:.2f}dB,afade=t=in:d=0.6,"
                  f"afade=t=out:st={max(0.0, total - 1.8):.3f}:d=1.8[m];"

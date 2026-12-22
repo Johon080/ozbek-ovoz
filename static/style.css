@@ -76,7 +76,7 @@ p { margin: 0; }
   position: sticky; top: 0; z-index: 10;
 }
 .brand { display: flex; align-items: center; min-height: 44px; gap: 10px; text-decoration: none; color: var(--ink); }
-.brand span { font-family: var(--font-display); font-weight: 700; font-size: 18px; letter-spacing: -0.02em; font-kerning: none; }
+.brand span { white-space: nowrap; font-family: var(--font-display); font-weight: 700; font-size: 18px; letter-spacing: -0.02em; font-kerning: none; }
 .brand-mark { width: 26px; height: 26px; flex: none; }
 .nav { display: flex; gap: 4px; }
 .nav a, .mine-link {
@@ -234,6 +234,11 @@ details.panel[open] > summary { margin-bottom: 16px; }
   .page { padding: 18px 12px 48px; }
   .chat-log { max-height: 55vh; }
   .bubble { max-width: 90%; }
+}
+@media (max-width: 560px) {
+  .topbar:has(.nav:not([hidden])) .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }  /* menyu sig'sin: belgi qoladi */
+  .nav { flex: 1; justify-content: space-between; min-width: 0; }
+  .nav a { padding: 0 9px; font-size: 15px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }

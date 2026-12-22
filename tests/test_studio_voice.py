@@ -99,6 +99,20 @@ def test_reading_changes():
     assert {"from": "50%", "to": "ellik foiz"} in got and len([c for c in got if c["from"] == "50%"]) == 1
 
 
+def test_fast_and_slow_tones_are_guaranteed(studio):
+    """Model "tez" yoki "sekin"ni bajarmasa ham gap va'da qilingan tezlikda chiqadi; subtitr vaqti birga siljiydi."""
+    line = "Ro'yxatdan o'ting va sovg'angizni bugunoq do'konimizdan olib keting."
+    r = run(render(f"{line}\n[tez] {line}\n[sekin] {line}\n{line}", "gemini", "Kore"))
+    plain, fast, slow, last = (c.speech for c in r.clips)
+    norm = 0.118 * cutter.weight(r.plan.units[0].text)
+    assert plain == pytest.approx(last, rel=0.05)
+    assert fast <= 0.76 * norm or fast == pytest.approx(plain / 1.4, rel=0.03)
+    assert slow >= 1.28 * norm or slow == pytest.approx(plain / 0.75, rel=0.03)
+    assert fast < 0.85 * plain and slow > 1.1 * plain
+    for clip in r.clips:
+        assert all(0 <= t <= clip.speech for t, _ in clip.marks) and len(clip.pcm) / RATE >= clip.speech
+
+
 # ====================================================================== so'rov tuzish
 def test_one_request_keeps_lines_and_styles():
     p = plan("[xursand] Salom! Bugun ajoyib kun.\n[xursand] Keling!\nOddiy gap.")
@@ -193,6 +207,17 @@ def test_sentences_without_a_gap_stay_together(studio):
     assert r.captions[0][2].startswith("Birinchi") and r.captions[-1][0] > r.captions[0][0]
 
 
+def test_a_pause_inside_a_sentence_keeps_one_request(studio):
+    """Gap o'rtasidagi pauza modelga ham aytiladi (ohang uzilmaydi), uzunligini esa yig'ish aniq beradi."""
+    r = run(render("Unda soat 18:30 da [pauza 1s] choyga kel. [pauza 2s] Kutaman.", "gemini", "Kore"))
+    said = "".join(p["text"] for p in studio.bodies[0]["contents"][0]["parts"])
+    assert len(studio.bodies) == 1 and said.count("<long pause>") == 1
+    assert said.index("<long pause>") < said.index("choyga")
+    gaps = [b[0] - a[1] for a, b in zip(r.spans, r.spans[1:])]
+    assert gaps == [pytest.approx(1.0, abs=0.12), pytest.approx(2.0, abs=0.12)]
+    assert not any("pause" in t for *_, t in r.captions)
+
+
 def test_fit_to_seconds(studio):
     natural = run(render(TEXT, "gemini", "Kore"))
     want = round(natural.duration / 1.1, 1)
@@ -200,6 +225,17 @@ def test_fit_to_seconds(studio):
     assert fitted.duration == pytest.approx(want, abs=0.1) and not fitted.notes
     short = run(render(TEXT, "gemini", "Kore", stock=natural.stock(), seconds=2))
     assert short.notes[0]["code"] == "fit" and short.speed == 1.25
+    assert short.notes[0]["text"].startswith("2 soniya so\u02bbralgan edi")
+
+
+def test_fit_counts_the_music_tail(studio):
+    """So'ralgan soniya - faylning o'z uzunligi: musiqaning so'nadigan dumi ham shunga kiradi."""
+    natural = run(render(TEXT, "gemini", "Kore"))
+    t = np.arange(24000 * 4) / 24000
+    music, _ = run(clean_music(encode_wav((np.sin(2 * np.pi * 220 * t) * 9000).astype(np.int16), 24000)))
+    want = round(natural.duration + 1.0, 1)
+    fitted = run(render(TEXT, "gemini", "Kore", stock=natural.stock(), seconds=want, music=music))
+    assert fitted.duration == pytest.approx(want, abs=0.1) and not fitted.notes
 
 
 def test_hearing_can_be_unavailable(studio, monkeypatch):
@@ -218,6 +254,13 @@ def _speech(seconds=5.0):
         f = 140 + 90 * rng.random()
         out += [np.sin(2 * np.pi * f * t) * np.hanning(len(t)) * 0.4, rng.normal(0, 3e-4, int(RATE * 0.06))]
     return np.concatenate(out).astype(np.float32)
+
+
+def test_one_short_word_unheard_is_only_a_remark():
+    """Tanish modeli "ha", "bu" kabi so'zlarni o'zi ham ko'p eshitmaydi: shuning uchun gap qayta o'qitilmaydi."""
+    assert not listen.serious(["ha"], "Ha, ishlar ko'p edi, lekin endi bo'shman")
+    assert listen.serious(["ha"], "Ha!") and listen.serious(["choyga"], "Unda choyga kel")
+    assert listen.serious(["u", "bu"], "U bilan bu yerda uchrashdik") and not listen.serious([], "Salom")
 
 
 def test_measures_find_damage_and_pass_clean_audio():

@@ -15,6 +15,7 @@ import base64
 import logging
 import re
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -22,9 +23,9 @@ import aiohttp
 import numpy as np
 
 from .. import listen
-from ..audio import decode_to_pcm, read_wav, voice_fx
+from ..audio import decode_to_pcm, read_wav, resample, voice_fx
 from ..config import settings
-from ..cutter import cut
+from ..cutter import cut, weight
 from ..emotions import EMOTIONS, EVENTS, Segment
 from .base import RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, _all, http
 
@@ -96,6 +97,10 @@ CHARACTERS: dict[str, tuple] = {
 # Shu ohangda gap necha barobar cho'ziladi: audioni gaplarga bo'lishda kerak
 PACE = {"pichirlab": 1.15, "gamgin": 1.25, "sokin": 1.3, "yiglab": 1.3, "hikoya": 1.15, "sekin": 1.4, "charchab": 1.5,
         "kinoya": 1.3, "jiddiy": 1.1, "mehribon": 1.1, "baqirib": 1.1, "tez": 0.7}
+
+# Bu ohanglar tezlikni va'da qiladi: gap oddiy o'qishdan necha barobar uzun chiqishi kerak. Model bajarmasa, audio
+# shu chegaraga keltiriladi (zaxira model "tez"ni 1.2 barobar SEKIN o'qigan, asosiysi "sekin"ni 2.3 barobar cho'zgan).
+TEMPO = {"tez": (0.5, 0.74), "sekin": (1.3, 1.7)}
 
 # ====================================================================== kalitlar va limitlar
 _key_index = 0                                       # oxirgi ishlagan kalit
@@ -218,6 +223,9 @@ DEFECTS = {"bo\u02bbsh audio", "shovqin", "xirillash", "uzilish", "bir xil ohang
            "davomiylik matnga mos emas"}
 
 
+_ENDED = re.compile(r"[.!?\u2026][\"\u00bb\u201d)]*$")
+
+
 def _style(emotion: str | None, voice: str) -> str:
     """Google uchun ko'rsatma: personaj fe'li + ohang. Oddiy ovoz va oddiy ohangda ko'rsatma berilmaydi."""
     manner = CHARACTERS[voice][3] if voice in CHARACTERS else ""
@@ -259,13 +267,16 @@ def build_body(run: list[Unit], ids: list[int]) -> dict:
     label = {v: chr(65 + n) for n, v in enumerate(voices)} if len(voices) == 2 else {}
     parts: list[dict] = []
     for n, u in enumerate(run):
+        text = u.text
+        if u.pause is not None and n + 1 < len(run) and not _ENDED.search(text):
+            text += " <long pause>"                                # gap o'rtasidagi pauza: ohang uzilmaydi, chegara aniq
         meta = {k: v for k, v in (("speaker", label.get(u.voice)), ("style", _style(u.emotion, u.voice))) if v}
         if parts and parts[-1].get("speechMetadata", {}) == meta:
             prev = run[n - 1]
             near = prev.line == u.line and prev.pause is None and ids[n] == ids[n - 1] + 1
-            parts[-1]["text"] += (" " if near else "\n") + u.text
+            parts[-1]["text"] += (" " if near else "\n") + text
         else:
-            parts.append({"text": u.text, **({"speechMetadata": meta} if meta else {})})
+            parts.append({"text": text, **({"speechMetadata": meta} if meta else {})})
 
     def config(v: str) -> dict:
         name = CHARACTERS[v][2] if v in CHARACTERS else v if v in PLAIN else "Kore"
@@ -418,7 +429,7 @@ class GeminiEngine(TTSEngine):
         if ch and (ch[4] or ch[5]):
             y = (await voice_fx(pcm, RATE, ch[4], ch[5])).astype(np.float32) / 32768
             x = np.pad(y, (0, max(0, len(x) - len(y))))[:max(len(x), 1)]
-        return _clips(x, run, spans, trust, words, report, model)
+        return await _tempo(_clips(x, run, spans, trust, words, report, model), run)
 
     # ------------------------------------------------------------------ telefon: bitta gap, tez
     async def synth_line(self, segments: list[Segment], voice: str, opts: SynthOptions) -> list[AudioChunk]:
@@ -471,9 +482,9 @@ def _clips(x: np.ndarray, run: list[Unit], spans, trust: list[float], words, rep
             near = [w for w in words if start - 0.25 <= w.start < stop - 0.02]
             lost, extra, _ = listen.compare(text, near)
             lost = [w for w in lost if w in report.missing]         # butun audioda ham yo'q bo'lsagina
-            if lost or (worded and extra):
-                faults += worded or ["so\u02bbz tushib qolgan"]
-                missing = lost
+            missing = lost
+            if listen.serious(lost, text) or (worded and extra):
+                faults += worded or [listen.LOST]
         elif worded:
             faults += worded
         clip = Clip(x[a:b], end - a / RATE, faults=faults, missing=missing, model=model,
@@ -482,6 +493,26 @@ def _clips(x: np.ndarray, run: list[Unit], spans, trust: list[float], words, rep
         clips.append(clip)
         clips += [Clip(np.zeros(0, np.float32), 0.0, joined=True, model=model) for _ in range(after - first - 1)]
     return clips
+
+
+async def _tempo(clips: list[Clip], run: list[Unit]) -> list[Clip]:
+    """"Tez" haqiqatan tez, "sekin" haqiqatan sekin chiqsin (TEMPO): farq katta bo'lsa, ohangni buzmay tezlatadi."""
+    out = list(clips)
+    for n, (clip, unit) in enumerate(zip(clips, run)):
+        low, high = TEMPO.get(unit.emotion or "", (0.0, 0.0))
+        if not high or clip.joined or clip.speech < 0.3:
+            continue
+        more = next((k for k in range(n + 1, len(clips)) if not clips[k].joined), len(clips))
+        if any(u.emotion != unit.emotion for u in run[n:more]):    # boshqa ohang bilan qo'shilib ketgan
+            continue
+        ratio = clip.speech / (0.118 * sum(weight(u.text) for u in run[n:more]))
+        speed = min(max(ratio / min(max(ratio, low), high), 0.75), 1.4)
+        if abs(speed - 1) < 0.04:
+            continue
+        pcm = (await resample(clip.pcm, RATE, RATE, speed)).astype(np.float32) / 32768
+        out[n] = replace(clip, pcm=pcm, speech=min(clip.speech / speed, len(pcm) / RATE),
+                         marks=[(t / speed, text) for t, text in clip.marks])
+    return out
 
 
 def _edges(x: np.ndarray) -> tuple[float, float]:

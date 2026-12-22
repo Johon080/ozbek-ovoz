@@ -8,7 +8,7 @@ Sozlash (muhit o'zgaruvchilari):
 
 1) Python'dan:
     from agent_tool import synthesize
-    result = synthesize("[xursand] Assalomu alaykum!", engine="edge", out="salom.mp3")
+    result = synthesize("[xursand] Assalomu alaykum!", voice="Kore", out="salom.mp3")
     print(result["mp3_path"], result["srt_path"], result["duration"])
 
 2) LLM agentiga vosita sifatida:
@@ -20,7 +20,7 @@ Sozlash (muhit o'zgaruvchilari):
 
 4) Boshqa tillardan to'g'ridan-to'g'ri HTTP:
     curl -X POST "$OVOZ_URL/api/tts/full" -H "X-API-Key: $OVOZ_API_KEY" -H "Content-Type: application/json" \\
-         -d '{"text": "Salom!", "engine": "edge"}'
+         -d '{"text": "Salom!"}'
     Javob: {"audio_url", "srt_url", "srt", "text", "duration", "audio_base64"}
 """
 from __future__ import annotations
@@ -37,11 +37,13 @@ OVOZ_API_KEY = os.environ.get("OVOZ_API_KEY", "")
 
 EMOTION_HELP = (
     "Inline emotion tags (a tag applies until the end of its line, [oddiy] resets): "
-    "[pichirlab] whisper, [baqirib] shout, [kulib] speaking while laughing, [kulgi] a short laugh, "
+    "[pichirlab] whisper, [baqirib] shout, [kulib] speaking while laughing, "
     "[xursand] happy, [hayajon] excited, [gamgin] sad, [jahl] angry, [sokin] calm, [jiddiy] serious, "
-    "[mehribon] warm, [hayron] surprised, [qorqib] scared, [yiglab] crying, [kinoya] sarcastic, "
-    "[reklama] radio-ad announcer, [hikoya] storyteller, [tez] fast, [sekin] slow, "
-    "[xorsinib] sigh, [yotal] cough, [nafas] deep breath, [pauza 1s] pause."
+    "[mehribon] warm, [hayron] surprised, [qorqib] scared, [yiglab] crying, [kinoya] sarcastic, [charchab] tired, "
+    "[reklama] radio-ad announcer, [hikoya] storyteller, [tez] fast, [sekin] slow. "
+    "Sounds at one point in the text: [kulgi] laugh, [yengil kulgi] chuckle, [qiqirlash] giggle, [xorsinib] sigh, "
+    "[entikish] gasp, [hiqillash] sob, [nafas] deep breath, [yotal] cough, [tomoq qirish] throat clearing, "
+    "[esnash] yawn, [pauza 1s] pause. A word in CAPITALS is stressed."
 )
 
 TOOL_SCHEMA = {
@@ -49,16 +51,17 @@ TOOL_SCHEMA = {
     "description": (
         "Turns Uzbek text (Latin or Cyrillic) into natural speech and saves an MP3 plus SRT subtitles. "
         "Use it to voice videos, ads, announcements or messages in Uzbek. Numbers, dates, sums and phone "
-        "numbers are read as words automatically. " + EMOTION_HELP + " Engines: edge is free with two "
-        "voices and only imitates emotions; gemini and elevenlabs render real emotions (whisper, shout, "
-        "laughter); aisha uses the Aisha/VoiceLab voices of the server owner's account."
+        "numbers are read as words automatically. " + EMOTION_HELP + " Voices: female Kore, Zephyr, Leda, "
+        "Aoede, Sulafat; male Puck, Charon, Fenrir, Orus, Algieba; characters @bola (boy), @qizaloq (girl), "
+        "@bobo (grandfather), @buvi (grandmother), @yogon (movie trailer), @reklama_erkak and @reklama_ayol "
+        "(commercial announcers), @multfilm (cartoon). GET /api/voices lists them all."
     ),
     "input_schema": {
         "type": "object",
         "properties": {
             "text": {"type": "string", "description": "Uzbek text, optionally with emotion tags."},
             "engine": {"type": "string", "enum": ["edge", "gemini", "elevenlabs", "aisha"],
-                       "description": "Speech engine. Default edge."},
+                       "description": "Speech engine. Omit it to use the server's own."},
             "voice": {"type": "string", "description": "Voice id. Omit to use the engine's default voice."},
             "style": {"type": "string",
                       "description": "One emotion for the whole text, e.g. reklama, xursand, jiddiy, pichirlab."},
@@ -96,11 +99,12 @@ def _post(path: str, payload: dict, timeout: float = 300) -> dict:
         raise OvozError(f"Serverga ulanib bo'lmadi ({OVOZ_URL}): {e.reason}") from None
 
 
-def synthesize(text: str, engine: str = "edge", voice: str | None = None, style: str | None = None,
+def synthesize(text: str, engine: str | None = None, voice: str | None = None, style: str | None = None,
                speed: float = 1.0, dialog: bool = False, out: str | None = None) -> dict:
     """Matnni ovozga aylantiradi, MP3 va SRT fayllarni saqlaydi."""
-    data = _post("/api/tts/full", {"text": text, "engine": engine, "voice": voice, "style": style,
-                                   "speed": speed, "dialog": dialog, "include_base64": True})
+    payload = {"text": text, "engine": engine, "voice": voice, "style": style, "speed": speed,
+               "dialog": dialog or None, "include_base64": True}
+    data = _post("/api/tts/full", {k: v for k, v in payload.items() if v is not None})
     mp3_path = out or f"ovoz-{data['id'][:8]}.mp3"
     with open(mp3_path, "wb") as f:
         f.write(base64.b64decode(data["audio_base64"]))
@@ -118,7 +122,7 @@ def handle_tool_call(tool_input: dict) -> str:
     try:
         result = synthesize(
             tool_input["text"],
-            engine=tool_input.get("engine") or "edge",
+            engine=tool_input.get("engine"),
             voice=tool_input.get("voice"),
             style=tool_input.get("style"),
             speed=float(tool_input.get("speed") or 1.0),
@@ -133,7 +137,7 @@ def handle_tool_call(tool_input: dict) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description="O'zbekcha matnni ovozga aylantirish")
     parser.add_argument("text", help="matn (emotsiya teglari bilan bo'lishi mumkin)")
-    parser.add_argument("--engine", default="edge", choices=["edge", "gemini", "elevenlabs", "aisha"])
+    parser.add_argument("--engine", choices=["edge", "gemini", "elevenlabs", "aisha"])
     parser.add_argument("--voice")
     parser.add_argument("--style")
     parser.add_argument("--speed", type=float, default=1.0)

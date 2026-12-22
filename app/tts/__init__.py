@@ -7,9 +7,10 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from ..audio import master, resample
+from ..audio import MUSIC_TAIL, master, resample
 from ..config import settings
 from ..emotions import parse_script
+from ..listen import LOST
 from ..normalize import normalize
 from .aisha import AishaEngine
 from .base import RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, close_http
@@ -153,11 +154,12 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
     track = await asyncio.to_thread(assemble, units, clips, plan.lead)
     notes: list[dict] = []
     if seconds:
-        wanted = track.seconds / seconds
+        extra = MUSIC_TAIL if music else 0.0                       # so'ralgan soniya - faylning o'zi, musiqa dumi bilan
+        wanted = track.seconds / max(1.0, seconds - extra)
         speed = min(max(wanted, FIT[0]), FIT[1])
-        if abs(wanted - speed) > 0.01:
-            real = round(track.seconds / speed)
-            notes.append({"code": "fit", "text": f"Matn {seconds:g} soniyaga to\u02bbg\u02bbri kelmadi: {real} soniya chiqdi. "
+        real = track.seconds / speed + extra
+        if abs(real - seconds) >= 0.5:
+            notes.append({"code": "fit", "text": f"{_sec(seconds)} soniya so\u02bbralgan edi, {_sec(real)} soniya chiqdi. "
                           + ("Matnni qisqartiring." if wanted > speed else "Matn qo\u02bbshing yoki pauzalarni uzaytiring.")})
     speed = max(0.5, min(2.0, speed))
     audio, length = await master(track.pcm, RATE, speed=speed, pitch=pitch, music=music, music_volume=music_volume,
@@ -165,6 +167,11 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
     notes += _notes(units, clips)
     return Render(audio, length, plan, clips, track, [(a / speed, b / speed) for a, b in track.spans],
                   [(a / speed, b / speed, t) for a, b, t in track.captions], speed, len(need), notes)
+
+
+def _sec(value: float) -> str:
+    """14.24 -> "14,2", 30.0 -> "30"."""
+    return f"{value:.1f}".removesuffix(".0").replace(".", ",")
 
 
 def _context(units: list[Unit], need: list[int]) -> list[Unit]:
@@ -183,8 +190,10 @@ def _notes(units: list[Unit], clips: list[Clip]) -> list[dict]:
     out = []
     for u, c in zip(units, clips):
         if c.faults:
-            what = f"\u00ab{' '.join(c.missing[:4])}\u00bb aniq eshitilmadi" if c.missing else ", ".join(dict.fromkeys(c.faults))
-            out.append({"code": "check", "key": u.key, "text": f"\u00ab{u.source[:40]}\u00bb qatorida {what}. "
+            what = [f for f in dict.fromkeys(c.faults) if f != LOST or not c.missing]
+            if LOST in c.faults and c.missing:
+                what.insert(0, f"\u00ab{' '.join(c.missing[:4])}\u00bb aniq eshitilmadi")
+            out.append({"code": "check", "key": u.key, "text": f"\u00ab{u.source[:40]}\u00bb qatorida {', '.join(what)}. "
                                                                 "Eshitib ko\u02bbring, kerak bo\u02bblsa \u00abQayta\u00bb bosing."})
     if settings.GEMINI_TTS_FALLBACK and any(c.model == settings.GEMINI_TTS_FALLBACK for c in clips):
         out.append({"code": "fallback", "text": "Asosiy modelning bugungi limiti tugagani uchun zaxira model ishlatildi: "
