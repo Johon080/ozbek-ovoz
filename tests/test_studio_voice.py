@@ -6,12 +6,12 @@ import time
 import numpy as np
 import pytest
 
-from app import cutter, listen
-from app.audio import AudioError, clean_music, decode_to_pcm, encode_flac, encode_wav, loudness, master
+from app import audio, cutter, listen
+from app.audio import AudioError, clean_music, decode_to_pcm, encode_flac, encode_wav, loudness, master, to_int16
 from app.names import gender, role
 from app.tts import gemini, make_plan, reading_changes, render
-from app.tts.base import RATE, TTSError, Voice, chunk_text, sentences
-from app.tts.render import caption_pieces
+from app.tts.base import RATE, Clip, TTSError, Unit, Voice, chunk_text, sentences
+from app.tts.render import assemble, caption_pieces
 from conftest import FakeStudio
 
 run = asyncio.run
@@ -412,6 +412,35 @@ def test_checking_long_audio_needs_little_memory():
     assert peak < 90, f"{peak:.0f} MB"                             # oldin shuncha audioga 180 MB ketardi
 
 
+def test_joining_long_audio_needs_little_memory():
+    import tracemalloc
+    piece = to_int16(_speech(5))
+    size = len(piece) / RATE
+    units = [Unit([], f"{n}-gap.", f"{n}-gap.", "Kore", pause=300) for n in range(100)]
+    clips = [Clip(piece, size, [(0.0, u.source)]) for u in units]
+    tracemalloc.start()
+    track = assemble(units, clips)
+    peak = tracemalloc.get_traced_memory()[1] / track.pcm.nbytes
+    tracemalloc.stop()
+    assert track.seconds == pytest.approx(100 * (size + 0.3), abs=0.5) and len(track.captions) == 100
+    assert peak < 1.3, f"{peak:.1f} barobar"                       # oldin tayyor audioning ikki barobari ketardi
+
+
+def test_big_audio_goes_through_a_file(monkeypatch, tmp_path):
+    x = _speech(4)
+    small = run(master(x, RATE, speed=1.2))
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setattr(audio, "BIG", 1000)
+    assert run(master(x, RATE, speed=1.2)) == small                # natija bir xil
+    assert np.array_equal(run(decode_to_pcm(run(encode_flac([to_int16(x)] * 2, RATE)), RATE)), np.tile(to_int16(x), 2))
+    assert not list(tmp_path.iterdir())                            # vaqtinchalik fayl qolmaydi
+
+    def full(*a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(audio.tempfile, "TemporaryFile", full)     # diskda joy yo'q: quvur orqali beriladi
+    assert run(master(x, RATE, speed=1.2)) == small
+
+
 # ====================================================================== eshitish
 def _speech(seconds=5.0):
     rng = np.random.default_rng(5)
@@ -487,8 +516,8 @@ def test_master_loudness_speed_music():
         for junk in (b"%PDF-1.7 bu musiqa emas" * 50, b"#EXTM3U\n#EXTINF:1,\nfile:///etc/passwd\n", b""):
             with pytest.raises(AudioError, match="musiqa emas"):
                 await clean_music(junk)
-        flac = await encode_flac(x, RATE)
-        assert np.abs((await decode_to_pcm(flac, RATE)) / 32767 - x).max() < 1e-3
+        parts = [to_int16(x[:9000]), to_int16(x[:0]), to_int16(x[9000:])]
+        assert np.array_equal(await decode_to_pcm(await encode_flac(parts, RATE), RATE), to_int16(x))       # yo'qotishsiz
     run(go())
 
 

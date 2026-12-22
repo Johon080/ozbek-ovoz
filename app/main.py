@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import importlib
 import io
 import itertools
 import json
@@ -103,6 +104,8 @@ async def lifespan(app: FastAPI):
         state.audiosocket = await asterisk.serve_audiosocket(make_asterisk_session, settings.AUDIOSOCKET_HOST,
                                                              settings.AUDIOSOCKET_PORT)
         log.info("AudioSocket server: %s:%s", settings.AUDIOSOCKET_HOST, settings.AUDIOSOCKET_PORT)
+    if agent_ready():                                      # birinchi suhbatdosh kutib qolmasin
+        await asyncio.to_thread(importlib.import_module, "anthropic")
     if not auth_configured():
         log.warning("ADMIN_PASSWORD o'rnatilmagan: panel parolsiz ochiq, qo'ng'iroq va klonlash o'chiq. "
                     "Internetga chiqarishdan oldin .env da ADMIN_PASSWORD o'rnating.")

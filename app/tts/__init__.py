@@ -119,11 +119,12 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
                  lexicon: dict[str, str] | None = None, music: bytes | None = None, music_volume: float = 0.25,
                  max_chars: int = 20000, stock: Stock | None = None, redo: set[str] | None = None,
                  on_progress=None, check: bool = True, keep: Stock | None = None, fresh_ok: bool = True,
-                 fmt: str = "mp3") -> Render:
+                 wav: str | None = None) -> Render:
     """Matn -> tayyor audio. on_progress(tayyor belgilar, jami belgilar, bosqich).
 
     stock - oldingi audiodagi gaplar: o'zgarmagani qayta o'qitilmaydi. keep - ro'yxat: ish yarmida to'xtasa ham
     tayyor gaplar shu yerda qoladi. fresh_ok=False - faqat tayyor gaplardan yig'iladi, Google'ga so'rov ketmaydi.
+    wav - yo'l: mp3 qaytarilmaydi, o'sha faylga WAV yoziladi.
     """
     engine = get_engine(engine_name)
     if not engine.available():
@@ -170,7 +171,7 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
                           + ("Matnni qisqartiring." if wanted > speed else "Matn qo\u02bbshing yoki pauzalarni uzaytiring.")})
     speed = max(0.5, min(2.0, speed))
     audio, length = await master(track.pcm, RATE, speed=speed, pitch=pitch, music=music, music_volume=music_volume,
-                                 fmt=fmt)
+                                 wav=wav)
     notes += _notes(units, clips)
     return Render(audio, length, plan, clips, track, [(a / speed, b / speed) for a, b in track.spans],
                   [(a / speed, b / speed, t) for a, b, t in track.captions], speed, len(need), notes)

@@ -5,15 +5,18 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.lock .
+RUN pip install --no-cache-dir -r requirements.lock
 COPY app ./app
 COPY static ./static
 COPY agent_tool.py .
 
 ENV DATA_DIR=/data \
     PORT=8000 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    MALLOC_ARENA_MAX=2 \
+    MALLOC_MMAP_THRESHOLD_=262144 \
+    MALLOC_TRIM_THRESHOLD_=262144
 VOLUME ["/data"]
 # 8000: sayt va API, 9092: Asterisk AudioSocket (faqat TELEPHONY=asterisk bo'lsa)
 EXPOSE 8000 9092

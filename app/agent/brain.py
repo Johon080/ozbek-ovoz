@@ -12,8 +12,6 @@ import logging
 import re
 from typing import Awaitable, Callable
 
-import anthropic
-
 from ..config import settings
 from .tools import ToolContext, ToolInputError, run_tool
 
@@ -86,7 +84,8 @@ def already_said(sentence: str, spoken: list[str]) -> bool:
     return target in tail or difflib.SequenceMatcher(None, target, tail[-len(target) * 2:]).ratio() > 0.8
 
 
-def _client() -> anthropic.AsyncAnthropic:
+def _client():
+    import anthropic                        # og'ir kutubxona: faqat agent ulangan bo'lsa yuklanadi
     return anthropic.AsyncAnthropic(timeout=45.0, max_retries=2)
 
 
@@ -122,6 +121,7 @@ class AgentBrain:
 
     async def respond(self, user_text: str, on_sentence: Callable[[str], Awaitable[None]] | None = None) -> str:
         """Foydalanuvchi gapiga javob beradi. Har bir tugagan gap on_sentence orqali darhol aytiladi."""
+        import anthropic
         self.messages.append({"role": "user", "content": user_text})
         spoken: list[str] = []
 

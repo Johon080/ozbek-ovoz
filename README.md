@@ -51,6 +51,8 @@ docker build -t ozbek-ovoz .
 docker run -p 8000:8000 --env-file .env -v ozbek-data:/data ozbek-ovoz
 ```
 
+Serverga 512 MB xotira yetadi: 20 000 belgilik matnda sayt 350 MB gacha oladi. Xotirasi 700 MB dan kam serverda ishlar navbat bilan, bittadan bajariladi. Docker va Railway `requirements.lock` dagi aniq versiyalarni oʻrnatadi: yangi chiqqan kutubxona saytni toʻsatdan buzib qoʻymaydi.
+
 ## Ovoz dvigatellari
 
 | Dvigatel | Kalit | Emotsiyalar | Klonlash | Qachon tanlash kerak |

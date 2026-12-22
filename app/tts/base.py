@@ -11,6 +11,7 @@ from ..audio import FX_FILTERS, decode_to_pcm, read_wav, trim_silence, voice_fx
 from ..emotions import Segment
 
 RATE = 24000      # dvigatellar natijasi shu chastotada yig'iladi, tayyor fayl 48 kHz
+EMPTY = np.zeros(0, np.int16)
 
 
 class TTSError(RuntimeError):
@@ -71,7 +72,7 @@ class Unit:
 @dataclass
 class Clip:
     """Bitta bo'lakning tayyor ovozi. speech dan keyingi qism - tabiiy pauza (nafas)."""
-    pcm: np.ndarray                 # float32, RATE
+    pcm: np.ndarray                 # int16, RATE
     speech: float = 0.0             # gap tugagan joy, soniya
     marks: list[tuple[float, str]] = field(default_factory=list)     # subtitr bo'laklari: (soniya, matn)
     faults: list[str] = field(default_factory=list)
@@ -122,7 +123,7 @@ class TTSEngine:
         return await _all([one(n, u) for n, u in enumerate(units)])
 
     async def decode(self, chunks: list[AudioChunk], rate: int = RATE) -> np.ndarray:
-        """Dvigatel qaytargan bo'laklar -> bitta float32 audio (chetidagi jimlik kesilgan)."""
+        """Dvigatel qaytargan bo'laklar -> bitta int16 audio (chetidagi jimlik kesilgan)."""
         out: list[np.ndarray] = []
         for c in chunks:
             filt = FX_FILTERS.get(c.fx) if (c.fx and self.emotion_support == "imitation") else None
@@ -132,7 +133,7 @@ class TTSEngine:
             if out:
                 out.append(np.zeros(int(rate * 0.06), np.int16))
             out.append(pcm)
-        return np.concatenate(out).astype(np.float32) / 32768 if out else np.zeros(0, np.float32)
+        return np.concatenate(out) if out else EMPTY
 
     async def synth_line(self, segments: list[Segment], voice: str, opts: SynthOptions) -> list[AudioChunk]:
         """Bitta qator (bir xil so'zlovchi) bo'laklarini ovozlashtiradi. Pauzalar bu yerga kelmaydi."""

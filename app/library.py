@@ -16,12 +16,10 @@ import time
 import uuid
 from pathlib import Path
 
-import numpy as np
-
 from .audio import AudioError, decode_to_pcm, encode_flac
 from .config import settings
 from .tts import Clip, Stock
-from .tts.base import RATE
+from .tts.base import EMPTY, RATE
 
 log = logging.getLogger("ozbek-ovoz.library")
 MB = 1024 * 1024
@@ -92,7 +90,7 @@ class Library:
             rows.append({"keys": list(keys), "size": len(head.pcm), "speech": head.speech, "marks": head.marks,
                          "faults": head.faults, "missing": head.missing, "score": head.score, "model": head.model})
             sound.append(head.pcm)
-        flac = await encode_flac(np.concatenate(sound), RATE) if sound else b""
+        flac = await encode_flac(sound, RATE) if sound else b""
         await asyncio.to_thread(self._write, rid, meta, rows, flac, audio, srt)
         self.items[rid] = self._brief(meta)
         await asyncio.to_thread(self.sweep)
@@ -131,7 +129,7 @@ class Library:
         d = self.path(rid)
         try:
             rows = json.loads((d / "clips.json").read_text(encoding="utf-8"))
-            pcm = (await decode_to_pcm((d / "clips.flac").read_bytes(), RATE)).astype(np.float32) / 32768
+            pcm = await decode_to_pcm((d / "clips.flac").read_bytes(), RATE)
         except (OSError, ValueError, AudioError) as e:
             log.warning("bo'laklar ochilmadi: %s", type(e).__name__)
             return []
@@ -141,7 +139,7 @@ class Library:
             clip = Clip(pcm[at:at + r["size"]], r["speech"], [(float(t), str(p)) for t, p in r["marks"]], r["faults"],
                         r["missing"], r["score"], model=r["model"])
             at += r["size"]
-            rest = [Clip(np.zeros(0, np.float32), joined=True, model=r["model"]) for _ in r["keys"][1:]]
+            rest = [Clip(EMPTY, joined=True, model=r["model"]) for _ in r["keys"][1:]]
             out.append((tuple(r["keys"]), [clip, *rest]))
         return out if at <= len(pcm) + RATE // 10 else []
 

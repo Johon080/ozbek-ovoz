@@ -361,6 +361,50 @@ def test_store_is_cleaned(client, monkeypatch):
 
 
 # ====================================================================== musiqa va hujjat
+def test_wav_does_not_fill_memory_or_disk(client, monkeypatch, tmp_path_factory):
+    res = make(client)
+    tmp = tmp_path_factory.mktemp("vaqtincha")
+    monkeypatch.setattr("tempfile.tempdir", str(tmp))
+    sizes = []
+
+    class Peek(studio.Once):
+        def __init__(self, file, address, **k):
+            super().__init__(file, address, **k)
+            sizes.append((list(tmp.iterdir()), dict(studio._sending)))
+    monkeypatch.setattr(studio, "Once", Peek)
+    r = client.get(res["wav"])
+    assert r.status_code == 200 and int(r.headers["content-length"]) == len(r.content) > 100_000
+    assert sizes == [([], {"testclient": 1})]                          # yuborilayotganda diskda nomi yo'q
+    assert not studio._sending and not list(tmp.iterdir())
+    monkeypatch.setitem(studio._sending, "testclient", studio.EACH)
+    r = client.get(res["wav"])
+    assert r.status_code == 429 and "WAV" in r.json()["detail"]
+    del studio._sending["testclient"]
+    monkeypatch.setattr(studio, "_wav", None)                          # yig'ishda xato: joy band bo'lib qolmaydi
+    with pytest.raises(TypeError):
+        client.get(res["wav"])
+    assert not studio._sending
+
+
+def test_small_server_works_one_by_one(google, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    assert studio.memory_mb((tmp_path / "yo'q",)) is None
+    for text, size in (("max\n", None), ("9223372036854771712\n", None), ("512000000\n", 512), ("1000000000\n", 1000)):
+        (tmp_path / "chegara").write_text(text)
+        assert studio.memory_mb((tmp_path / "yo'q", tmp_path / "chegara")) == size
+    monkeypatch.setattr(studio, "memory_mb", lambda: 512)
+    google.slow = 1
+    with TestClient(main.app) as c:
+        ids = [start(c, f"Bu {n}-matn.").json()["id"] for n in range(2)]
+        time.sleep(0.4)
+        first, second = (c.get(f"/api/jobs/{k}").json() for k in ids)
+        assert (first["state"], second["state"], second["ahead"]) == ("reading", "queued", 1)
+        assert [wait(c, k)["state"] for k in ids] == ["done", "done"]
+    monkeypatch.setattr(studio, "memory_mb", lambda: 1000)
+    with TestClient(main.app):
+        assert studio.RUNNING == 2
+
+
 def test_music(client, google):
     song = encode_wav(tone(3, rate=24000, freq=220), 24000)
     up = client.post("/api/music", files={"file": ("fon.wav", song)}).json()

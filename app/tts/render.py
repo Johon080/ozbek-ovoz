@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .. import listen
+from ..audio import to_float
 from ..cutter import activity, silences, weight
 from ..normalize import normalize
 from .base import RATE, Clip, Unit
@@ -151,21 +152,26 @@ def assemble(units: list[Unit], clips: list[Clip], lead: int = 0) -> Track:
             groups[-1].append(i)
         else:
             groups.append([i])
-    levels = {g[0]: _level(clips[g[0]].pcm[:int(clips[g[0]].speech * RATE)]) for g in groups}
+    levels = {g[0]: _level(to_float(clips[g[0]].pcm[:int(clips[g[0]].speech * RATE)])) for g in groups}
     solid = [v for v in levels.values() if v > -50]
     ref = float(np.median(solid)) if solid else -20.0
-    track, spans = [np.zeros(int(RATE * (lead / 1000 + 0.05)), np.float32)], [(0.0, 0.0)] * len(units)
-    pos = len(track[0]) / RATE
+    at = int(RATE * (lead / 1000 + 0.05))
+    # Joy bir yo'la, ortig'i bilan olinadi (yozilmagan joyi xotirani band qilmaydi): uzun matnda ikkita nusxa bo'lmaydi
+    out = np.zeros(at + sum(len(clips[g[0]].pcm) + int(RATE * max(1.0, (units[g[-1]].pause or 0) / 1000)) + 2
+                            for g in groups), np.float32)
+    spans = [(0.0, 0.0)] * len(units)
+    pos = at / RATE
     marks: list[tuple[float, str]] = []
     stops: list[tuple[float, float]] = []                          # (gap boshi, gap oxiri): subtitr shu yerda tugaydi
     for n, g in enumerate(groups):
         first, last, clip = units[g[0]], units[g[-1]], clips[g[0]]
         limit = GAP.get(first.emotion or "", 0.6)
-        body, cuts = _tighten(clip.pcm[:int(clip.speech * RATE)], limit + 0.2)
+        voice, split = to_float(clip.pcm), int(clip.speech * RATE)
+        body, cuts = _tighten(voice[:split], limit + 0.2)
         low, high = LEVEL.get(first.emotion or "", (-2.5, 2.5))
         off = levels[g[0]] - ref
         gain = 10 ** ((min(max(off, low), high) - off) / 20) if levels[g[0]] > -50 else 1.0
-        tail = clip.pcm[int(clip.speech * RATE):]
+        tail = voice[split:]
         natural = len(tail) / RATE
         ending = n == len(groups) - 1
         if last.pause is not None:
@@ -181,7 +187,8 @@ def assemble(units: list[Unit], clips: list[Clip], lead: int = 0) -> Track:
             gap = min(max(natural, floor), 0.55 if turn else max(limit, GAP.get(after.emotion or "", 0.6)))
         keep = min(natural, gap)
         sound = _fade(np.concatenate([body, tail[:int(keep * RATE)]]) * gain, 0.006, 0.02)
-        rest = np.zeros(max(0, int(round((len(body) / RATE + gap) * RATE)) - len(sound)), np.float32)
+        out[at:at + len(sound)] = sound
+        size = max(len(sound), int(round((len(body) / RATE + gap) * RATE)))
 
         def moved(t: float, cuts=cuts) -> float:
             return t - sum(min(size, max(0.0, t - at)) for at, size in cuts)
@@ -197,10 +204,9 @@ def assemble(units: list[Unit], clips: list[Clip], lead: int = 0) -> Track:
             edges = begin + (finish - begin) * share / share[-1]
             for k, i in enumerate(g):
                 spans[i] = (float(edges[k]), float(edges[k + 1]))
-        track += [sound, rest]
-        pos += (len(sound) + len(rest)) / RATE
-    out = np.concatenate(track) if track else np.zeros(0, np.float32)
-    return Track(out, spans, _close(marks, stops))
+        at += size
+        pos += size / RATE
+    return Track(out[:at], spans, _close(marks, stops))
 
 
 def _close(marks: list[tuple[float, str]], stops: list[tuple[float, float]]) -> list[tuple[float, float, str]]:

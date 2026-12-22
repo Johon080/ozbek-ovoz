@@ -12,8 +12,10 @@ import hashlib
 import io
 import logging
 import lzma
+import os
 import re
 import secrets
+import tempfile
 import time
 import uuid
 import zipfile
@@ -21,14 +23,15 @@ import zlib
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import IO
 from xml.etree import ElementTree
 
 import numpy as np
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .audio import AudioError, clean_music, decode_to_pcm, encode_wav
+from .audio import AudioError, clean_music, mp3_to_wav
 from .config import settings
 from .cutter import weight
 from .emotions import EMOTIONS, catalog, strip_tags
@@ -113,6 +116,18 @@ MAX_PAUSES = 300_000                             # bitta matndagi pauzalar jami,
 
 # ====================================================================== ish (fonda)
 RUNNING, WAITING, EACH = 2, 8, 2                 # bir vaqtda ishlaydi, navbatda turadi, bitta mehmonga
+SMALL = 700                                      # MB: shundan kichik serverda ishlar bittadan bajariladi
+
+
+def memory_mb(files=("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")) -> int | None:
+    """Konteynerga (Railway, Docker) berilgan xotira, MB. Chegara qo'yilmagan bo'lsa None."""
+    for path in files:
+        try:
+            size = int(Path(path).read_text())
+        except (OSError, ValueError):            # bunday fayl yo'q yoki "max"
+            continue
+        return size // 1_000_000 if size < 1 << 40 else None
+    return None
 
 
 @dataclass
@@ -154,6 +169,13 @@ def _doors() -> None:
 
 
 _doors()
+
+
+@contextlib.asynccontextmanager
+async def _turn(text: str):
+    """Ishning navbati: juda uzun matn bir vaqtda bitta, hammasi bo'lib RUNNING ta."""
+    async with (_long if len(text) > 8000 else contextlib.nullcontext()), _gate:
+        yield
 
 
 def job_view(job: Job) -> dict:
@@ -306,7 +328,7 @@ async def _work(job: Job, stock: Stock, redo: set[str], music: bytes | None, voi
     """Ishning o'zi. Holat eng oxirida yoziladi: mehmon "xato"ni ko'rganda tayyor gaplar allaqachon saqlangan bo'ladi."""
     req, state = job.req, "error"
     try:
-        async with (_long if len(req.text) > 8000 else contextlib.nullcontext()), _gate:
+        async with _turn(req.text):
             job.began, job.state = time.time(), "reading"
             r = await render(req.text, req.engine, job.voice, speed=req.tempo(), pitch=req.pitch, seconds=req.seconds,
                              music=music, music_volume=req.music_volume, max_chars=settings.MAX_TTS_CHARS, stock=stock,
@@ -314,7 +336,9 @@ async def _work(job: Job, stock: Stock, redo: set[str], music: bytes | None, voi
             job.state = "mixing"
             base = library.meta(req.base) if req.base else None
             meta = make_meta(job.id, job.owner, req, r, voices, None if base and base.get("partial") else base)
-            await library.save(meta, r.stock(), r.audio, r.srt)
+            stock, audio, srt = r.stock(), r.audio, r.srt
+            del r                                                              # xom trek katta: saqlash paytida kerak emas
+            await library.save(meta, stock, audio, srt)
             state, job.done, job.keep = "done", job.total, []
     except asyncio.CancelledError:
         state = "stopped"
@@ -519,37 +543,69 @@ async def api_audio(pub: str, name: str, request: Request, yuklash: int = 0):
     headers = {"Cache-Control": "private, max-age=86400"}
     place = "attachment" if yuklash or m[2] != "mp3" else "inline"
     if m[2] == "wav":
-        upload_limiter.check(client_ip(request))
-        async with _wavs:
-            data = await _wav(folder)
-        return Response(data, media_type="audio/wav", headers=headers | {"Content-Disposition": f'{place}; filename="{name}"'})
+        address = client_ip(request)
+        if _sending[address] >= EACH or _sending.total() >= 6:
+            raise HTTPException(429, "Oldingi WAV hali yuklab olinyapti. U tugagach qayta bosing.")
+        upload_limiter.check(address)
+        _sending[address] += 1
+        try:
+            async with _wavs:
+                file = await _wav(folder)
+        except BaseException:
+            _sent(address)
+            raise
+        return Once(file, address, media_type="audio/wav", headers=headers | {
+            "Content-Disposition": f'{place}; filename="{name}"', "Content-Length": str(os.fstat(file.fileno()).st_size)})
     file, kind = ("audio.mp3", "audio/mpeg") if m[2] == "mp3" else ("subtitr.srt", "application/x-subrip")
     return FileResponse(folder / file, media_type=kind, filename=name, content_disposition_type=place, headers=headers)
 
 
-async def _wav(folder: Path) -> bytes:
-    """WAV so'ralganda saqlangan bo'laklardan yig'iladi (mp3 dan emas); bo'laklar qolmagan bo'lsa mp3 dan ochiladi."""
+_sending: Counter = Counter()                    # hozir yuklab olinayotgan WAV'lar: manzil -> soni
+
+
+def _sent(address: str) -> None:
+    _sending[address] -= 1
+    if _sending[address] <= 0:
+        del _sending[address]
+
+
+class Once(StreamingResponse):
+    """Vaqtinchalik faylni bo'lib-bo'lib yuboradi va yopadi, yuklab olish yarmida uzilsa yoki bir soatga cho'zilsa ham."""
+
+    def __init__(self, file: IO[bytes], address: str, **options):
+        super().__init__(iter(lambda: file.read(1 << 18), b""), **options)
+        self.file, self.address = file, address
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await asyncio.wait_for(super().__call__(scope, receive, send), 3600)
+        except asyncio.TimeoutError:
+            log.info("WAV bir soatda yuklab olinmadi, to'xtatildi")
+        finally:
+            self.file.close()
+            _sent(self.address)
+
+
+async def _wav(folder: Path) -> IO[bytes]:
+    """WAV so'ralganda saqlangan bo'laklardan yig'iladi (mp3 dan emas); bo'laklar qolmagan bo'lsa mp3 dan ochiladi.
+
+    Hajmi 170 MB gacha, shuning uchun xotirada emas, vaqtinchalik faylda. Fayl nomi darhol o'chiriladi: yuklab olish
+    yarmida uzilsa ham diskda hech narsa qolmaydi.
+    """
     meta = library._read(folder / "meta.json") or {}
     if meta.get("duration", 0) > 900:
         raise HTTPException(400, "WAV 15 daqiqagacha bo\u02bblgan audio uchun. MP3 ni yuklab oling.")
-    try:
-        req = TTSRequest(**meta["request"])
-        r = await render(req.text, req.engine, req.voice, speed=meta.get("speed", 1.0), pitch=req.pitch, music=_music(req),
-                         music_volume=req.music_volume, stock=await library.stock(meta["id"]), fresh_ok=False, fmt="wav",
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        path = os.path.join(tmp, "ovoz.wav")
+        try:
+            req = TTSRequest(**meta["request"])
+            await render(req.text, req.engine, req.voice, speed=meta.get("speed", 1.0), pitch=req.pitch, music=_music(req),
+                         music_volume=req.music_volume, stock=await library.stock(meta["id"]), fresh_ok=False, wav=path,
                          max_chars=settings.MAX_TTS_CHARS, **req.options())
-        return _wav_size(r.audio)
-    except (KeyError, ValueError, TTSError, AudioError, HTTPException) as e:
-        log.info("WAV bo'laklardan yig'ilmadi (%s), mp3 dan ochiladi", type(e).__name__)
-        return encode_wav(await decode_to_pcm((folder / "audio.mp3").read_bytes(), 48000), 48000)
-
-
-def _wav_size(data: bytes) -> bytes:
-    """ffmpeg quvurga yozganda WAV sarlavhasida hajm noto'g'ri qoladi: ba'zi montaj dasturlari ochmaydi. To'g'rilaymiz."""
-    at = data.find(b"data", 12)
-    if data[:4] != b"RIFF" or at < 0:
-        return data
-    return (data[:4] + (len(data) - 8).to_bytes(4, "little") + data[8:at + 4]
-            + (len(data) - at - 8).to_bytes(4, "little") + data[at + 8:])
+        except (KeyError, ValueError, TTSError, AudioError, HTTPException) as e:
+            log.info("WAV bo'laklardan yig'ilmadi (%s), mp3 dan ochiladi", type(e).__name__)
+            await mp3_to_wav(str(folder / "audio.mp3"), path)
+        return open(path, "rb")
 
 
 # ---------------------------------------------------------------------- fayl yuklash
@@ -655,7 +711,7 @@ async def _once(req: TTSRequest, request: Request) -> Render:
     start_limiter.check(address)
     plan, _ = await _prepare(req)
     day_limiter.check(address, plan.chars)
-    async with _gate:
+    async with _turn(req.text):
         return await render(req.text, req.engine, plan.voice, speed=req.tempo(), pitch=req.pitch, seconds=req.seconds, music=_music(req),
                             music_volume=req.music_volume, max_chars=settings.MAX_TTS_CHARS, **req.options())
 
@@ -725,7 +781,10 @@ _cleaner: asyncio.Task | None = None
 
 
 async def start() -> None:
-    global _cleaner
+    global _cleaner, RUNNING
+    size = memory_mb()
+    RUNNING = 1 if size and size < SMALL else 2
+    log.info("Xotira: %s, bir vaqtda %d ta ish", f"{size} MB" if size else "cheklanmagan", RUNNING)
     _doors()
     await asyncio.to_thread(library.load)
     (settings.DATA_DIR / "music").mkdir(parents=True, exist_ok=True)

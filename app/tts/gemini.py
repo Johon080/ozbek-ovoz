@@ -23,11 +23,11 @@ import aiohttp
 import numpy as np
 
 from .. import listen
-from ..audio import decode_to_pcm, read_wav, resample, voice_fx
+from ..audio import decode_to_pcm, read_wav, resample, to_float, to_int16, voice_fx
 from ..config import settings
 from ..cutter import cut, weight
 from ..emotions import EMOTIONS, EVENTS, Segment
-from .base import RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, _all, half, http
+from .base import EMPTY, RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, _all, half, http
 
 log = logging.getLogger("ozbek-ovoz.gemini")
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -428,7 +428,7 @@ class GeminiEngine(TTSEngine):
     async def _take(self, ids: list[int], units: list[Unit], check: bool) -> list[Clip]:
         run = [units[i] for i in ids]
         pcm, model = await request_audio(build_body(run, ids))
-        x = pcm.astype(np.float32) / 32768
+        x = to_float(pcm)
         texts = [u.text for u in run]
         moods = {u.emotion for u in run}
         flags = {"quiet_style": moods <= {"pichirlab", "sokin", "charchab", "gamgin", "nafas"} and None not in moods,
@@ -447,7 +447,7 @@ class GeminiEngine(TTSEngine):
             return [c for part in [await self._take(p, units, check) for p in pieces] for c in part]
         ch = CHARACTERS.get(run[0].voice)
         if ch and (ch[4] or ch[5]):
-            y = (await voice_fx(pcm, RATE, ch[4], ch[5])).astype(np.float32) / 32768
+            y = to_float(await voice_fx(pcm, RATE, ch[4], ch[5]))
             x = np.pad(y, (0, max(0, len(x) - len(y))))[:max(len(x), 1)]
         return await _tempo(_clips(x, run, spans, trust, words, report, model), run)
 
@@ -506,11 +506,11 @@ def _clips(x: np.ndarray, run: list[Unit], spans, trust: list[float], words, rep
                 faults += worded or [listen.LOST]
         elif worded:
             faults += worded
-        clip = Clip(x[a:b], end - a / RATE, faults=faults, missing=missing, model=model,
+        clip = Clip(to_int16(x[a:b]), end - a / RATE, faults=faults, missing=missing, model=model,
                     score=10.0 * len([f for f in faults if f in DEFECTS or worded]) + len(missing) + 0.1 * len(report.notes))
         clip.marks = captions(run[first:after], [(start, end)] * (after - first), a / RATE, end, words)
         clips.append(clip)
-        clips += [Clip(np.zeros(0, np.float32), 0.0, joined=True, model=model) for _ in range(after - first - 1)]
+        clips += [Clip(EMPTY, joined=True, model=model) for _ in range(after - first - 1)]
     return clips
 
 
@@ -528,7 +528,7 @@ async def _tempo(clips: list[Clip], run: list[Unit]) -> list[Clip]:
         speed = min(max(ratio / min(max(ratio, low), high), 0.75), 1.4)
         if abs(speed - 1) < 0.04:
             continue
-        pcm = (await resample(clip.pcm, RATE, RATE, speed)).astype(np.float32) / 32768
+        pcm = await resample(clip.pcm, RATE, RATE, speed)
         out[n] = replace(clip, pcm=pcm, speech=min(clip.speech / speed, len(pcm) / RATE),
                          marks=[(t / speed, text) for t, text in clip.marks])
     return out

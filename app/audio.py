@@ -8,6 +8,7 @@ import re
 import tempfile
 import wave
 from dataclasses import dataclass
+from typing import IO
 
 import numpy as np
 
@@ -24,23 +25,73 @@ class AudioError(RuntimeError):
     pass
 
 
-async def _run_ffmpeg(args: list[str], data: bytes | None = None, timeout: float = 120) -> bytes:
-    proc = await asyncio.create_subprocess_exec(
-        FFMPEG, "-hide_banner", "-loglevel", "error", *args,
-        stdin=asyncio.subprocess.PIPE if data is not None else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-    )
+BIG = 4 << 20            # bundan katta audio ffmpeg'ga fayl orqali beriladi
+
+
+def to_float(pcm: np.ndarray) -> np.ndarray:
+    return pcm.astype(np.float32) / 32768
+
+
+def to_int16(x: np.ndarray) -> np.ndarray:
+    return (np.clip(x, -1, 32767 / 32768) * 32768).round().astype(np.int16)
+
+
+def _raw(x: np.ndarray) -> memoryview | bytes:
+    """Massivning o'zi, nusxasiz (bo'sh massivni memoryview qabul qilmaydi)."""
+    return memoryview(np.ascontiguousarray(x)).cast("B") if len(x) else b""
+
+
+def _spool(pieces: list) -> IO[bytes] | None:
+    """Vaqtinchalik fayl. Katta audio quvurga yozilsa, xotirada uning ikkinchi nusxasi paydo bo'ladi, faylda esa yo'q."""
+    file = None
     try:
-        out, err = await asyncio.wait_for(proc.communicate(data), timeout=timeout)
-    except asyncio.TimeoutError:
-        proc.kill()
-        raise AudioError("ffmpeg vaqti tugadi")
-    except asyncio.CancelledError:                     # ish to'xtatildi: jarayon ortda qolib ketmasin
-        proc.kill()
-        raise
+        file = tempfile.TemporaryFile()
+        for piece in pieces:
+            file.write(piece)
+        file.flush()
+        return file
+    except OSError:                                    # diskda joy yo'q: quvur orqali beriladi
+        if file:
+            file.close()
+        return None
+
+
+async def _ffmpeg(args: list[str], data=None, timeout: float = 120, level: str = "error") -> tuple[bytes, str]:
+    """ffmpeg'ni ishga tushirib, natija va hisobotini (stderr) qaytaradi. data - baytlar, bo'laklar ro'yxati yoki fayl."""
+    own = file = None
+    if hasattr(data, "fileno"):
+        file, data = data, None
+    elif data is not None:
+        pieces = data if isinstance(data, list) else [data]
+        if sum(len(p) for p in pieces) > BIG:
+            own = file = await asyncio.to_thread(_spool, pieces)
+        data = None if file else b"".join(pieces)
+    try:
+        if file:
+            file.seek(0)
+        proc = await asyncio.create_subprocess_exec(
+            FFMPEG, "-hide_banner", "-nostats", "-loglevel", level, *args,
+            stdin=file or (asyncio.subprocess.DEVNULL if data is None else asyncio.subprocess.PIPE),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(data), timeout=timeout)
+        except asyncio.TimeoutError:
+            proc.kill()
+            raise AudioError("ffmpeg vaqti tugadi")
+        except asyncio.CancelledError:                 # ish to'xtatildi: jarayon ortda qolib ketmasin
+            proc.kill()
+            raise
+    finally:
+        if own:
+            own.close()
+    report = err.decode(errors="ignore")
     if proc.returncode != 0:
-        raise AudioError("ffmpeg xatosi: " + err.decode(errors="ignore")[-400:])
-    return out
+        raise AudioError("ffmpeg xatosi: " + report[-400:])
+    return out, report
+
+
+async def _run_ffmpeg(args: list[str], data=None, timeout: float = 120) -> bytes:
+    return (await _ffmpeg(args, data, timeout))[0]
 
 
 # Mehmon yuborgan fayl faqat haqiqiy audio/video bo'lishi mumkin: pleylist (HLS, concat) orqali serverdagi boshqa
@@ -128,23 +179,6 @@ MUSIC_TAIL = 1.5         # nutqdan keyin musiqa necha soniyada so'nadi
 OUT_RATE = 48000        # video dasturlari uchun odatiy chastota
 
 
-async def _ffmpeg_report(args: list[str], data: bytes | None = None) -> tuple[bytes, str]:
-    """ffmpeg'ni ishga tushirib, natija va o'lchov hisobotini (stderr) qaytaradi."""
-    proc = await asyncio.create_subprocess_exec(
-        FFMPEG, "-hide_banner", "-nostats", "-loglevel", "info", *args,
-        stdin=asyncio.subprocess.PIPE if data is not None else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-    try:
-        out, err = await asyncio.wait_for(proc.communicate(data), timeout=300)
-    except (asyncio.TimeoutError, asyncio.CancelledError):
-        proc.kill()
-        raise
-    text = err.decode(errors="ignore")
-    if proc.returncode != 0:
-        raise AudioError("ffmpeg xatosi: " + text[-300:])
-    return out, text
-
-
 def _measured(report: str) -> float | None:
     """loudnorm hisobotidan umumiy balandlik (LUFS); jimlik bo'lsa None."""
     m = re.search(r'"input_i"\s*:\s*"(-?[\d.]+|-?inf)"', report)
@@ -152,14 +186,15 @@ def _measured(report: str) -> float | None:
     return value if value > -60 else None
 
 
-async def loudness(path_or_pcm, rate: int = 24000, filters: str = "") -> float | None:
-    """Umumiy balandlik, LUFS. Fayl yo'li yoki float32 mono massiv."""
+async def loudness(source, rate: int = 24000, filters: str = "") -> float | None:
+    """Umumiy balandlik, LUFS. source - audio fayl yo'li, mono massiv yoki o'sha massivning float32 baytlari (ochiq fayl)."""
     chain = ",".join(f for f in (filters, "loudnorm=I=-14:TP=-1:LRA=11:print_format=json") if f)
-    if isinstance(path_or_pcm, str):
-        args, data = ["-t", "600", "-i", path_or_pcm], None
+    if isinstance(source, str):
+        args, data = ["-t", "600", "-i", source], None
     else:
-        args, data = ["-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0"], memoryview(np.ascontiguousarray(path_or_pcm, np.float32)).cast("B")
-    _, report = await _ffmpeg_report([*args, "-vn", "-af", chain, "-f", "null", "-"], data)
+        args = ["-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0"]
+        data = _raw(source.astype(np.float32, copy=False)) if isinstance(source, np.ndarray) else source
+    _, report = await _ffmpeg([*args, "-vn", "-af", chain, "-f", "null", "-"], data, 300, "info")
     return _measured(report)
 
 
@@ -186,25 +221,35 @@ _LIMIT = "aresample=192000,alimiter=limit=0.86:attack=4:release=80:level=disable
 
 
 async def master(voice: np.ndarray, rate: int, *, speed: float = 1.0, pitch: float = 0.0, music: bytes | None = None,
-                 music_volume: float = 0.25, fmt: str = "mp3") -> tuple[bytes, float]:
+                 music_volume: float = 0.25, wav: str | None = None) -> tuple[bytes, float]:
     """Yakuniy fayl: aniq tezlik, video uchun balandlik (-14 LUFS), cho'qqilar cheklangan, ixtiyoriy fon musiqasi.
 
     Musiqa balandligi ovozga nisbatan o'lchanadi (0.25 - orqada, 1.0 - baland) va gapirilayotganda pasayadi.
-    Qaytaradi: (fayl, davomiyligi soniyada).
+    Qaytaradi: (mp3, davomiyligi soniyada). wav - yo'l: mp3 o'rniga o'sha faylga WAV yoziladi (xotirani to'ldirmaydi).
     """
-    chain = _voice_chain(rate, speed, pitch)
-    level = await loudness(voice, rate, chain)
+    length = len(voice) / rate / speed
+    data = _raw(voice.astype(np.float32, copy=False))
+    if len(data) > BIG:                                           # uch marta o'qiladi: faylga bir marta yoziladi
+        data = await asyncio.to_thread(_spool, [data]) or data
+    try:
+        return await _master(data, rate, length, _voice_chain(rate, speed, pitch), music, music_volume, wav)
+    finally:
+        if hasattr(data, "close"):
+            data.close()
+
+
+async def _master(data, rate: int, length: float, chain: str, music: bytes | None, music_volume: float,
+                  wav: str | None) -> tuple[bytes, float]:
+    level = await loudness(data, rate, chain)
     gain = min(30.0, LOUDNESS - level) if level is not None else 0.0
     if level is not None:                                         # cheklagich balandlikni sal tushiradi: qoplaymiz
-        real = await loudness(voice, rate, f"{chain},volume={gain:.2f}dB,{_LIMIT}")
+        real = await loudness(data, rate, f"{chain},volume={gain:.2f}dB,{_LIMIT}")
         gain += min(3.0, max(0.0, LOUDNESS - real)) if real is not None else 0.0
     source = ["-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0"]
-    data = memoryview(np.ascontiguousarray(voice, np.float32)).cast("B")
-    codec = ["-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3"] if fmt == "mp3" else ["-c:a", "pcm_s16le", "-f", "wav"]
-    length = len(voice) / rate / speed
+    sink = ["-c:a", "pcm_s16le", "-f", "wav", "-y", wav] if wav else ["-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3", "pipe:1"]
     if not music:
         out = await _run_ffmpeg([*source, "-af", f"{chain},volume={gain:.2f}dB,{_LIMIT}", "-ar", str(OUT_RATE), "-ac", "1",
-                                 *codec, "pipe:1"], data, timeout=300)
+                                 *sink], data, timeout=300)
         return out, length
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "musiqa")
@@ -222,27 +267,27 @@ async def master(voice: np.ndarray, rate: int, *, speed: float = 1.0, pitch: flo
                  "[v]pan=stereo|c0=c0|c1=c0[wide];"
                  f"[wide][bed]amix=inputs=2:duration=first:normalize=0,{_LIMIT}[out]")
         out = await _run_ffmpeg([*source, "-i", path, "-filter_complex", graph, "-map", "[out]", "-ar", str(OUT_RATE),
-                                 "-ac", "2", *codec, "pipe:1"], data, timeout=300)
+                                 "-ac", "2", *sink], data, timeout=300)
     return out, total
 
 
 async def resample(voice: np.ndarray, rate: int, to: int, speed: float = 1.0) -> np.ndarray:
-    """float32 -> int16 boshqa chastotada (telefon uchun 8 kHz)."""
+    """int16 mono -> int16 boshqa chastotada (telefon uchun 8 kHz) yoki boshqa tezlikda (ohang o'zgarmaydi)."""
     if not len(voice):
         return np.zeros(0, np.int16)
-    out = await _run_ffmpeg(["-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0", "-af", _voice_chain(rate, speed, 0),
-                             "-ar", str(to), "-ac", "1", "-f", "s16le", "pipe:1"], voice.astype(np.float32).tobytes())
+    out = await _run_ffmpeg(["-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0", "-af", _voice_chain(rate, speed, 0),
+                             "-ar", str(to), "-ac", "1", "-f", "s16le", "pipe:1"], _raw(voice))
     return np.frombuffer(out, np.int16).copy()
 
 
-async def encode_flac(pcm: np.ndarray, rate: int) -> bytes:
-    """float32 mono -> FLAC (yo'qotishsiz, saqlash uchun)."""
-    out = np.empty(len(pcm), np.int16)                             # bo'lib-bo'lib: uzun audioda xotira to'lmasin
-    for i in range(0, len(pcm), 1 << 20):
-        out[i:i + (1 << 20)] = (np.clip(pcm[i:i + (1 << 20)], -1, 1) * 32767).round()
-    data = memoryview(out).cast("B")
+async def encode_flac(pieces: list[np.ndarray], rate: int) -> bytes:
+    """int16 mono bo'laklar -> bitta FLAC (yo'qotishsiz, saqlash uchun)."""
     return await _run_ffmpeg(["-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0", "-c:a", "flac",
-                              "-compression_level", "5", "-f", "flac", "pipe:1"], data, timeout=120)
+                              "-compression_level", "5", "-f", "flac", "pipe:1"], [_raw(p) for p in pieces], timeout=120)
+
+
+async def mp3_to_wav(path: str, wav: str) -> None:
+    await _run_ffmpeg(["-i", path, "-ar", str(OUT_RATE), "-c:a", "pcm_s16le", "-f", "wav", "-y", wav], timeout=300)
 
 
 async def clean_music(data: bytes, limit: int = 600) -> tuple[bytes, float]:
