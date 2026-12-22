@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 import base64
+import logging
+import re
 
 import aiohttp
 
 from ..config import settings
 from ..normalize import cyr_to_lat
 from ..tts.base import http
+
+
+log = logging.getLogger("ozbek-ovoz.stt")
 
 
 class STTError(RuntimeError):
@@ -58,30 +63,34 @@ STT_PROMPT = (
 
 class GeminiSTT(STTEngine):
     name = "gemini"
-    label = "Gemini (audio tushunish)"
+    label = "Google (nutqni tanish)"
     needs_key = "GEMINI_API_KEY"
 
     def available(self) -> bool:
         return bool(settings.GEMINI_API_KEY)
 
     async def transcribe(self, wav: bytes) -> str:
-        body = {
-            "contents": [{"role": "user", "parts": [
-                {"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode()}},
-                {"text": STT_PROMPT},
-            ]}],
-            "generationConfig": {"temperature": 0},
-        }
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_STT_MODEL}:generateContent"
+        model = settings.GEMINI_STT_MODEL
+        audio = {"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode()}}
+        if "transcribe" in model:                                  # nutqni tanish uchun maxsus model: tez va aniq
+            body = {"contents": [{"role": "user", "parts": [audio]}],
+                    "generationConfig": {"audioTranscriptionConfig": {"languageCodes": ["uz-UZ"], "wordTimestamp": True}}}
+        else:
+            body = {"contents": [{"role": "user", "parts": [audio, {"text": STT_PROMPT}]}],
+                    "generationConfig": {"temperature": 0}}
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         from ..tts.gemini import gemini_post
         status, payload = await gemini_post(url, body)
         if status >= 400:
-            raise STTError(f"Gemini STT xatosi ({status}): {str(payload)[:200]}")
-        try:
-            parts = payload["candidates"][0]["content"].get("parts", [])
-        except (KeyError, IndexError):
-            return ""
-        return cyr_to_lat(" ".join(p.get("text", "") for p in parts).strip())
+            log.error("Gemini STT xatosi (%s): %s", status, str(payload)[:300])
+            raise STTError("Google hozir band. Birozdan keyin qayta gapiring." if status in (429, 500, 503)
+                           else "Nutqni tanib bo\u02bblmadi. Qayta gapirib ko\u02bbring.")
+        words, text = [], []
+        for cand in (payload.get("candidates") or [])[:1]:
+            for part in (cand.get("content") or {}).get("parts") or []:
+                words += [str(w.get("word") or "") for w in (part.get("audioTranscription") or {}).get("words") or []]
+                text.append(part.get("text", ""))
+        return cyr_to_lat(re.sub(r"\s+", " ", " ".join(words or text)).strip())
 
 
 STT_ENGINES: dict[str, STTEngine] = {"elevenlabs": ElevenLabsSTT(), "gemini": GeminiSTT()}

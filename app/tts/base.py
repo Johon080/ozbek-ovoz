@@ -106,17 +106,18 @@ class TTSEngine:
         return vs[0].id
 
     async def speak(self, units: list[Unit], on_done=None, check: bool = True) -> list[Clip]:
-        """Bo'laklarni ovozga aylantiradi. on_done(raqamlar) - har bir tayyor bo'lakdan keyin chaqiriladi."""
+        """Bo'laklarni ovozga aylantiradi. on_done(raqamlar, ovozlari) - har bir tayyor bo'lakdan keyin chaqiriladi."""
         from .render import captions
         gate = asyncio.Semaphore(3)
 
         async def one(n: int, unit: Unit) -> Clip:
             async with gate:
                 pcm = await self.decode(await self.synth_line(unit.segments, unit.voice, SynthOptions()))
-            if on_done:
-                on_done([n])
             size = len(pcm) / RATE
-            return Clip(pcm, size, captions([unit], [(0.0, size)], 0.0, size, None))
+            clip = Clip(pcm, size, captions([unit], [(0.0, size)], 0.0, size, None))
+            if on_done:
+                on_done([n], [clip])
+            return clip
 
         return await _all([one(n, u) for n, u in enumerate(units)])
 

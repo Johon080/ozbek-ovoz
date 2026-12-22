@@ -330,7 +330,7 @@ class GeminiEngine(TTSEngine):
             async with gate:
                 await self._run(run, units, clips, check)
             if on_done:
-                on_done(run)
+                on_done(run, [clips[i] for i in run])
 
         await _all([one(r) for r in make_runs(units)])
         return clips                                               # type: ignore[return-value]

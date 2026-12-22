@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from ..emotions import EVENTS, Segment, fold, parse_script, speaker_of
 from ..names import gender, role
 from ..normalize import changes, normalize
-from .base import TTSError, Unit, Voice, sentences
+from .base import TTSError, Unit, Voice, chunk_text, sentences
 
 SHORT, LONG = 26, 170        # bo'lak uzunligi: juda qisqa gap keyingisiga qo'shiladi
 # Dialogda birinchi navbatda shu ovozlar beriladi: bir-biridan aniq farq qiladi
@@ -110,7 +110,7 @@ def _split(seg: Segment) -> list[Segment]:
     if len(seg.text) <= LONG // 2:
         return [seg]
     groups: list[str] = []
-    for s in sentences(seg.text):
+    for s in (p for one in sentences(seg.text) for p in chunk_text(one, 2 * LONG)):       # tinish belgisiz uzun matn
         if groups and (len(groups[-1]) < SHORT or len(s) < SHORT // 2) and len(groups[-1]) + len(s) < LONG:
             groups[-1] += " " + s
         else:
@@ -143,13 +143,8 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
               lexicon: dict[str, str] | None = None, salt: str = "") -> Plan:
     """dialog: True/False - foydalanuvchi aytgan, None - matnga qarab aniqlanadi. style - butun matn ohangi."""
     text = (text or "").replace("\r\n", "\n").replace("\r", "\n")
-    names = {fold(n) for n in (speakers or {})}
-    found = find_dialog(text) if dialog is None else []
-    on = bool(found) if dialog is None else dialog
-    # tanlangan ismlar yangi ismni to'sib qo'ymasin: ro'yxatda yo'q so'zlovchi ham ismini o'qitmaydi
-    script = parse_script(text, on)
-    if on and names:
-        script.speakers = [s for s in script.speakers] or []
+    on = bool(find_dialog(text)) if dialog is None else dialog
+    script = parse_script(text, on)          # ovozi tanlanmagan so'zlovchi ham topiladi: ismi o'qilib ketmaydi
     plan = Plan(unknown=script.unknown, voice=default, dialog=on)
     plan.roles = cast(script.speakers, speakers or {}, default, voices) if on else []
     voice_of = {r.name: r.voice for r in plan.roles}

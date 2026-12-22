@@ -31,7 +31,7 @@ DEFAULT_ENGINE = next(iter(ENGINES)) if "edge" not in ENGINES else "edge"
 
 __all__ = ["ENGINES", "ALL_ENGINES", "DEFAULT_ENGINE", "get_engine", "render", "render_script", "speak_pcm", "TTSError",
            "Voice", "AudioChunk", "SynthOptions", "Clip", "Unit", "Plan", "Render", "close_http", "make_srt", "make_plan",
-           "find_dialog", "reading_changes", "Stock"]
+           "find_dialog", "reading_changes", "Stock", "make_stock", "reuse"]
 
 
 def get_engine(name: str) -> TTSEngine:
@@ -66,13 +66,20 @@ class Render:
         return "\n".join(u.source for u in self.plan.units if u.source)
 
     def stock(self) -> Stock:
-        out: Stock = []
-        for u, c in zip(self.plan.units, self.clips):
-            if c.joined and out:
-                out[-1] = (out[-1][0] + (u.key,), out[-1][1] + [c])
-            else:
-                out.append(((u.key,), [c]))
-        return out
+        return make_stock(self.plan.units, self.clips)
+
+
+def make_stock(units: list[Unit], clips: list[Clip | None]) -> Stock:
+    """Tayyor gaplar ro'yxati. Bir-biriga qo'shilib ketgan gaplar bitta yozuvda."""
+    out: Stock = []
+    for u, c in zip(units, clips):
+        if c is None:
+            continue
+        if c.joined and out:
+            out[-1] = (out[-1][0] + (u.key,), out[-1][1] + [c])
+        else:
+            out.append(((u.key,), [c]))
+    return out
 
 
 def reuse(units: list[Unit], stock: Stock, redo: set[str]) -> list[Clip | None]:
@@ -102,8 +109,13 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
                  pitch: float = 0.0, seconds: float | None = None, read_numbers: bool = True,
                  lexicon: dict[str, str] | None = None, music: bytes | None = None, music_volume: float = 0.25,
                  max_chars: int = 20000, stock: Stock | None = None, redo: set[str] | None = None,
-                 on_progress=None, check: bool = True) -> Render:
-    """Matn -> tayyor audio. on_progress(tayyor belgilar, jami belgilar, bosqich)."""
+                 on_progress=None, check: bool = True, keep: Stock | None = None, fresh_ok: bool = True,
+                 fmt: str = "mp3") -> Render:
+    """Matn -> tayyor audio. on_progress(tayyor belgilar, jami belgilar, bosqich).
+
+    stock - oldingi audiodagi gaplar: o'zgarmagani qayta o'qitilmaydi. keep - ro'yxat: ish yarmida to'xtasa ham
+    tayyor gaplar shu yerda qoladi. fresh_ok=False - faqat tayyor gaplardan yig'iladi, Google'ga so'rov ketmaydi.
+    """
     engine = get_engine(engine_name)
     if not engine.available():
         raise TTSError(f"{engine.label} uchun {engine.needs_key} sozlanmagan", "no_key")
@@ -118,9 +130,15 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
     need = [i for i, c in enumerate(clips) if c is None]
     total = sum(len(u.text) for u in units)
     ready = [total - sum(len(units[i].text) for i in need)]
+    if need and not fresh_ok:
+        raise TTSError("Bu audioning bo\u02bblaklari saqlanmagan. Qayta ovozlashtiring.", "gone")
 
-    def done(ids: list[int]) -> None:
+    def done(ids: list[int], got: list[Clip]) -> None:
         ready[0] += sum(len(units[need[i]].text) for i in ids)
+        for i, clip in zip(ids, got):
+            clips[need[i]] = clip
+        if keep is not None:
+            keep[:] = make_stock(units, clips)
         if on_progress:
             on_progress(min(ready[0], total), total, "ovoz")
 
@@ -141,7 +159,8 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
             notes.append({"code": "fit", "text": f"Matn {seconds:g} soniyaga to\u02bbg\u02bbri kelmadi: {real} soniya chiqdi. "
                           + ("Matnni qisqartiring." if wanted > speed else "Matn qo\u02bbshing yoki pauzalarni uzaytiring.")})
     speed = max(0.5, min(2.0, speed))
-    audio, length = await master(track.pcm, RATE, speed=speed, pitch=pitch, music=music, music_volume=music_volume)
+    audio, length = await master(track.pcm, RATE, speed=speed, pitch=pitch, music=music, music_volume=music_volume,
+                                 fmt=fmt)
     notes += _notes(units, clips)
     return Render(audio, length, plan, clips, track, [(a / speed, b / speed) for a, b in track.spans],
                   [(a / speed, b / speed, t) for a, b, t in track.captions], speed, len(need), notes)
