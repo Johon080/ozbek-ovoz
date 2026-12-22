@@ -24,6 +24,11 @@ def client():
 
 
 @pytest.fixture
+def claude_key(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sinov")
+
+
+@pytest.fixture
 def auth(monkeypatch):
     monkeypatch.setattr(settings, "ADMIN_PASSWORD", "maxfiy-parol")
     token = base64.b64encode(b"admin:maxfiy-parol").decode()
@@ -109,7 +114,7 @@ def test_voices_include_registered_custom_voice(client):
 
 
 # ---------------------------------------------------------------- agent chati
-def test_agent_chat_with_fake_brain(client, monkeypatch, beep):
+def test_agent_chat_with_fake_brain(client, monkeypatch, beep, claude_key):
     brains = []
 
     class Brain(FakeBrain):
@@ -131,7 +136,7 @@ def test_agent_chat_with_fake_brain(client, monkeypatch, beep):
     assert r3["reply"] == "" and r3["ended"]
 
 
-def test_widget_chat_rate_limit(client, monkeypatch):
+def test_widget_chat_rate_limit(client, monkeypatch, claude_key):
     monkeypatch.setattr(settings, "WIDGET_ENABLED", True)
 
     class Brain(FakeBrain):
@@ -145,7 +150,7 @@ def test_widget_chat_rate_limit(client, monkeypatch):
     assert codes == [200, 200, 200, 429]
 
 
-def test_widget_limit_ignores_spoofed_forwarded_for(client, monkeypatch):
+def test_widget_limit_ignores_spoofed_forwarded_for(client, monkeypatch, claude_key):
     monkeypatch.setattr(settings, "WIDGET_ENABLED", True)
 
     class Brain(FakeBrain):
@@ -159,7 +164,7 @@ def test_widget_limit_ignores_spoofed_forwarded_for(client, monkeypatch):
     assert codes == [200, 200, 429]
 
 
-def test_widget_global_hourly_cap(client, monkeypatch):
+def test_widget_global_hourly_cap(client, monkeypatch, claude_key):
     monkeypatch.setattr(settings, "WIDGET_ENABLED", True)
 
     class Brain(FakeBrain):
@@ -174,7 +179,36 @@ def test_widget_global_hourly_cap(client, monkeypatch):
 
 
 # ---------------------------------------------------------------- kampaniyalar
-def test_campaign_csv_import_and_export(client):
+PRIVATE = ["/api/campaigns", "/api/campaigns/1", "/api/campaigns/1/export.csv", "/api/calls", "/api/calls/x",
+           "/api/appointments", "/api/promises", "/api/optouts", "/docs", "/openapi.json"]
+
+
+def test_personal_data_is_closed_without_password(client):
+    """Parol o'rnatilmagan ochiq saytda mijozlar ro'yxati, telefonlar va qarzlar hech kimga ko'rinmaydi."""
+    for path in PRIVATE:
+        assert client.get(path).status_code == 403, path
+    csv_file = {"file": ("a.csv", b"telefon\n901234567\n")}
+    assert client.post("/api/campaigns", data={"name": "X", "scenario": "qarz"}, files=csv_file).status_code == 403
+    assert client.post("/api/optouts", json={"phone": "901234567"}).status_code == 403
+    assert client.delete("/api/optouts/901234567").status_code == 403
+
+
+def test_every_private_route_needs_login(client, auth):
+    """Yangi qo'shilgan yo'l himoyasiz qolib ketmasin: ochiq yo'llar ro'yxati aniq yozilgan."""
+    from fastapi.routing import APIRoute
+    from app.main import admin, admin_strict, local_only
+    open_paths = {"/widget", "/widget.js", "/healthz", "/api/renders/{name}", "/api/widget/config", "/api/widget/chat",
+                  "/api/widget/voice"}
+    for route in main.app.routes:                  # /twilio/... yo'llari Twilio imzosi bilan tekshiriladi
+        if isinstance(route, APIRoute) and route.path not in open_paths and not route.path.startswith("/twilio/"):
+            guards = {d.call for d in route.dependant.dependencies}
+            assert guards & {admin, admin_strict, local_only}, route.path
+            if route.path.startswith(("/api/campaigns", "/api/calls", "/api/appointments", "/api/promises", "/api/optouts")):
+                assert admin_strict in guards, route.path
+
+
+def test_campaign_csv_import_and_export(client, auth):
+    client.headers.update(auth)
     csv_text = ("telefon;ism;summa;muddat\n"
                 "+998 90 123 45 67;Aziz;1 200 000;2026-12-20\n"
                 "901234567;Takror;1;x\n"
@@ -189,12 +223,12 @@ def test_campaign_csv_import_and_export(client):
     phones = sorted(c["phone"] for c in camp["calls"])
     assert phones == ["+998901234567", "+998931112233"]
     assert {c["vars"]["summa"] for c in camp["calls"]} == {"1 200 000", "500 000"}
-    assert client.post(f"/api/campaigns/{cid}/start").status_code == 403   # parol yo'q
     export = client.get(f"/api/campaigns/{cid}/export.csv")
     assert export.status_code == 200 and export.text.startswith("﻿telefon,ism,summa,muddat,holat")
 
 
-def test_campaign_xlsx_import(client):
+def test_campaign_xlsx_import(client, auth):
+    client.headers.update(auth)
     import openpyxl
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -209,6 +243,37 @@ def test_campaign_xlsx_import(client):
     assert calls[0]["phone"] == "+998901234567" and calls[0]["vars"]["Voqea"] == "Stomatolog qabuli"
 
 
+def _upload(client, name, data):
+    return client.post("/api/campaigns", data={"name": "X", "scenario": "zapis"}, files={"file": (name, data)})
+
+
+def test_broken_tables_are_explained_and_leave_nothing(client, auth):
+    """Buzilgan fayl 500 xato bermaydi va bo'sh kampaniya qoldirmaydi."""
+    import zipfile
+    client.headers.update(auth)
+    before = len(client.get("/api/campaigns").json()["campaigns"])
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("salom.txt", "bu excel emas")
+    cases = {"buzilgan.xlsx": b"PK\x03\x04 buzilgan", "rasm.xlsx": b"\x89PNG\r\n\x1a\n" + b"\0" * 200, "arxiv.xlsx": buf.getvalue(),
+             "eski.xls": b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 100, "rasm.csv": b"\x89PNG\0\0\0" * 50, "bosh.csv": b"",
+             "telefonsiz.csv": b"ism;summa\nAziz;100\n", "raqamsiz.csv": b"telefon;ism\n12;Aziz\n;Vali\n"}
+    for name, data in cases.items():
+        r = _upload(client, name, data)
+        assert r.status_code == 400 and len(r.json()["detail"]) > 20, (name, r.status_code, r.text[:200])
+    assert "ism, summa" in _upload(client, "a.csv", cases["telefonsiz.csv"]).json()["detail"]
+    assert len(client.get("/api/campaigns").json()["campaigns"]) == before
+
+
+def test_export_does_not_run_formulas(client, auth):
+    """Mijoz ismi "=HYPERLINK(...)" bo'lsa, Excel uni ishga tushirmasligi kerak; telefon raqami esa o'zgarmaydi."""
+    client.headers.update(auth)
+    data = 'telefon;ism;izoh;qoldiq\n901234567;"=HYPERLINK(""http://yomon"";""bos"")";@SUM(A1);-1 500\n'.encode()
+    cid = _upload(client, "a.csv", data).json()["campaign_id"]
+    text = client.get(f"/api/campaigns/{cid}/export.csv").text
+    assert "\"'=HYPERLINK" in text and "'@SUM(A1)" in text and "+998901234567," in text and ",-1 500," in text
+
+
 def test_start_requires_telephony(client, auth):
     r = client.post("/api/campaigns", headers=auth, data={"name": "X", "scenario": "zapis"},
                     files={"file": ("a.csv", b"phone\n901234567\n")})
@@ -217,7 +282,8 @@ def test_start_requires_telephony(client, auth):
     assert r.status_code == 400 and "Telefoniya" in r.json()["detail"]
 
 
-def test_optouts_api(client):
+def test_optouts_api(client, auth):
+    client.headers.update(auth)
     assert client.post("/api/optouts", json={"phone": "90 123 45 67"}).json()["phone"] == "+998901234567"
     assert client.get("/api/optouts").json()["optouts"][0]["phone"] == "+998901234567"
     client.delete("/api/optouts/+998901234567")
