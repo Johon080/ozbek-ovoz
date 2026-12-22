@@ -85,7 +85,7 @@ const Til = (() => {
     "Effektlar balandligi": "Громкость эффектов", "Fon musiqasi": "Фоновая музыка", "Musiqa qoʻshish": "Добавить музыку", "Musiqa yuklanyapti…": "Загружаем музыку…", "Musiqa balandligi": "Громкость музыки", "Musiqani olib tashlash": "Убрать музыку", "Musiqa qoʻshildi": "Музыка добавлена",
     "Ovoz gapirganda musiqa oʻzi pasayadi. Oʻzingizga tegishli yoki ruxsatli musiqani qoʻying.": "Когда звучит голос, музыка сама становится тише. Добавляйте свою музыку или ту, на которую есть разрешение.",
     "Talaffuz lugʻati": "Словарь произношения", "Soʻz qoʻshish": "Добавить слово", "Notoʻgʻri oʻqilgan soʻzni eshitilishi boʻyicha yozing: «Wildberries» oʻrniga «Vayldberis».": "Неверно прочитанное слово напишите так, как оно звучит: вместо «Wildberries» — «Vayldberis».", "Yozilishi": "Пишется", "Oʻqilishi": "Читается",
-    "Gapiring modeli": "Модель Gapiring", "Toʻliq": "Полная", "Yengil": "Лёгкая", "Faylini oʻchirish": "Удалить файл", "Son va sanalarni soʻz bilan oʻqish": "Читать числа и даты словами", "«Ism: gap» qatorlarini dialog deb oʻqish": "Читать строки «Имя: фраза» как диалог", "Hammasini asliga qaytarish": "Вернуть всё как было",
+    "Ovoz modellari": "Модели голоса", "Toʻliq": "Полная", "Yengil": "Лёгкая", "Faylini oʻchirish": "Удалить файл", "Son va sanalarni soʻz bilan oʻqish": "Читать числа и даты словами", "«Ism: gap» qatorlarini dialog deb oʻqish": "Читать строки «Имя: фраза» как диалог", "Hammasini asliga qaytarish": "Вернуть всё как было",
     /* uslublar: guruh, nom, izoh */
     "Telefon operatori": "Оператор телефона", "Jonli yordamchi": "Живой помощник", "Rasmiy yordamchi": "Официальный помощник", "Diktor": "Диктор", "His-tuygʻu": "Чувства",
     "Samimiy": "Тёплый", "Quvnoq": "Весёлый", "Hamdard": "С сочувствием", "Xotirjam": "Спокойный", "Aytib yozdirish": "Под запись", "Ishontiruvchi": "Убедительный", "Chaqqon": "Быстрый", "Jiddiy": "Серьёзный", "Taskin beruvchi": "Успокаивающий", "Oʻylanib": "Задумчиво", "Maqola": "Статья", "Jiddiy maqola": "Серьёзная статья", "Jiddiy yangilik": "Серьёзная новость",
@@ -109,6 +109,10 @@ const Til = (() => {
     "Gapiring modelida yoʻq: shu joy oddiy oʻqiladi, soxta effekt qoʻyilmaydi.": "нет в модели Gapiring: это место прочитается обычно, без поддельного эффекта.", "Gapiringda koʻpincha eshitilmaydi.": "в Gapiring чаще всего не слышно.",
     /* model */
     "Bu bir marta,": "Это один раз,", "Model yuklanmadi.": "Модель не загрузилась.", "Keyin internetsiz, bepul va cheksiz ishlaydi.": "Потом работает без интернета, бесплатно и без лимита.", "Qayta urinish": "Повторить", "Gapiring modeli tayyor. Endi internetsiz ham ishlaydi.": "Модель Gapiring готова. Теперь работает и без интернета.",
+    "Saida ovozi tayyor. Endi internetsiz ham ishlaydi.": "Голос Saida готов. Теперь работает и без интернета.", "Saida ovozi": "Голос Saida", "Silero: alohida ayol ovozi, juda yengil va tez": "Silero: отдельный женский голос, очень лёгкий и быстрый",
+    "aniq va ravon": "чётко и гладко", "uslubi bitta": "один стиль", "hali yuklanmagan": "ещё не загружен", ". Saida:": ". Saida:",
+    "bitta uslubda oʻqiydi: tanlangan uslub va tovushlar bu ovozda ishlamaydi.": "читает в одном стиле: выбранные стили и звуки с этим голосом не работают.",
+    "bitta uslubda oʻqiydi. Uslub kerak boʻlsa, F1 yoki M1 ni tanlang.": "читает в одном стиле. Если нужен стиль, выберите F1 или M1.",
     "Large INT8: odatdagi tanlov, sinovda toʻliq modeldan qolishmadi": "Large INT8: обычный выбор, в тесте не уступила полной модели", "Large FULL: katta model, sekinroq ishlaydi": "Large FULL: большая модель, работает медленнее", "Edge: kuchsiz kompyuterlar uchun, ovozi soddaroq": "Edge: для слабых компьютеров, голос попроще",
     /* xabar va xatolar */
     "Kursorni kuchli aytiladigan soʻzga qoʻying yoki soʻzni belgilang.": "Поставьте курсор на слово, которое нужно выделить, или выделите его.", "Audio ochilmadi. Internetni tekshiring.": "Аудио не открылось. Проверьте интернет.", "Audio ochilmadi. Internetni tekshirib, qayta bosing.": "Аудио не открылось. Проверьте интернет и нажмите ещё раз.",
@@ -155,14 +159,15 @@ const Til = (() => {
     [/^«(.+)» uslubi qoʻyildi\.(?: (.+))?$/, (m, t) => `Стиль «${t(m[1])}» включён.${m[2] ? ` ${t(m[2])}` : ""}`], [/^«(.+)» saqlandi\.$/, (m) => `«${m[1]}» сохранён.`], [/^«(.+)» ochildi\.$/, (m) => `«${m[1]}» открыт.`],
     [/^«(.+)» loyihasi oʻchirilsinmi\? .+$/, (m) => `Удалить проект «${m[1]}»? Аудио из него останутся.`],
     [/^(.+)\. ([\d\s]+) MB, ishlaganda ([\d\s]+) MB xotira\.$/, (m, t) => `${t(m[1])}. ${m[2]} МБ, при работе ${m[3]} МБ памяти.`], [/^Yuklab olish, ([\d\s]+) MB$/, (m) => `Скачать, ${m[1]} МБ`],
-    [/^Gapiring modeli yuklab olinyapti: (\d+)%$/, (m) => `Модель Gapiring загружается: ${m[1]}%`], [/^Bu bir marta, ([\d\s]+) MB\. .+$/, (m) => `Это один раз, ${m[1]} МБ. Потом работает и без интернета, ваш текст не уходит с компьютера.`],
+    [/^Gapiring modeli yuklab olinyapti: (\d+)%$/, (m) => `Модель Gapiring загружается: ${m[1]}%`], [/^Saida ovozi yuklab olinyapti: (\d+)%$/, (m) => `Голос Saida загружается: ${m[1]}%`], [/^Bu bir marta, ([\d\s]+) MB\. .+$/, (m) => `Это один раз, ${m[1]} МБ. Потом работает и без интернета, ваш текст не уходит с компьютера.`],
     [/^Gapiring modelini bir marta yuklab olish kerak: ([\d\s]+) MB\.$/, (m) => `Модель Gapiring нужно один раз скачать: ${m[1]} МБ.`], [/^Bu modelni bir marta yuklab olish kerak: ([\d\s]+) MB\.$/, (m) => `Эту модель нужно один раз скачать: ${m[1]} МБ.`],
+    [/^Saida ovozini bir marta yuklab olish kerak: ([\d\s]+) MB\.$/, (m) => `Голос Saida нужно один раз скачать: ${m[1]} МБ.`], [/^Bu ovozni bir marta yuklab olish kerak: ([\d\s]+) MB\.$/, (m) => `Этот голос нужно один раз скачать: ${m[1]} МБ.`],
     [/^Matn ([\d\s]+) belgi, koʻpi bilan ([\d\s]+) belgi boʻlsin\. .+$/, (m) => `В тексте ${chars(m[1])}, можно не больше ${m[2]}. Озвучьте его по частям.`],
     [/^Ovoz tayyor, (.+)$/, (m, t) => `Аудио готово, ${t(m[1])}`], [/^Server yangilandi\. (\d+) ta gap tayyor: .+$/, (m) => `Сервер обновился. Готово: ${phrases(m[1])}. Нажмите «Озвучить», чтобы продолжить с этого места.`],
     [/^Toʻxtatildi\. Tayyor boʻlgan (\d+) ta gap saqlandi\.$/, (m) => `Остановлено. Сохранено: ${phrases(m[1])}.`], [/^(.+) (\d+) ta gap tayyor, davom ettirsangiz qayta oʻqilmaydi\.$/, (m, t) => `${t(m[1])} Готово: ${phrases(m[2])}, при продолжении они не читаются заново.`],
     [/^Bugungi limit (?:tugadi|tugagan)\. Yangi limit soat (\S+) da ochiladi\.$/, (m) => `Дневной лимит закончился. Новый откроется в ${m[1]}.`], [/^Google limiti tugadi\. (\d+) daqiqadan keyin qayta bosing\.$/, (m) => `Лимит Google закончился. Нажмите ещё раз через ${through(min(m[1]))}.`],
     [/^(?:Taxminan (.+)da tayyor boʻladi|Yana biroz qoldi)\. Sahifani .+$/, (m, t) => `${m[1] ? `Будет готово примерно через ${through(t(m[1]))}.` : "Осталось немного."} Страницу можно закрыть, работа продолжится.`],
-    [/^«(.+)» toifasida haqiqiy ovoz hali yoʻq: .+$/, (m, t) => `Настоящего голоса «${t(m[1])}» пока нет: в модели Gapiring только F1 и M1, их возраст официально не указан.`], [/^«(.+)» toifasiga aniq mos keladigan ovoz yoʻq: .+$/, (m, t) => `Точного голоса «${t(m[1])}» нет: Google не указывает возраст голосов.`],
+    [/^«(.+)» toifasida haqiqiy ovoz hali yoʻq: .+$/, (m, t) => `Настоящего голоса «${t(m[1])}» пока нет: в этой системе только F1, M1 и Saida, их возраст официально не указан.`], [/^«(.+)» toifasiga aniq mos keladigan ovoz yoʻq: .+$/, (m, t) => `Точного голоса «${t(m[1])}» нет: Google не указывает возраст голосов.`],
     [/^Gapiring hali ishlamaydi: (.+)\. Oʻrnatish buyrugʻini qayta ishga tushiring\.$/, (m) => `Gapiring пока не работает (${m[1]}). Запустите команду установки ещё раз.`], [/^Gapiring hali sozlanmagan: (.+)\.$/, (m) => `Gapiring ещё не настроен (${m[1]}).`],
     [/^Model yuklab olinyapti: (\d+)%\. .+$/, (m) => `Модель загружается: ${m[1]}%. Как закончится, можно озвучивать.`], [/^«(.+)» modeli hali yuklab olinmagan \((\d+) MB\)\. .+$/, (m, t) => `Модель «${t(m[1])}» ещё не скачана (${m[2]} МБ). Скачайте её один раз.`],
     [/^Gapiringda «(.+)» uslubi yoʻq\. .+$/, (m, t) => `В Gapiring нет стиля «${t(m[1])}». Выберите другой или перейдите на голос Google.`], [/^Matn juda uzun: ([\d\s,]+) belgi\. Koʻpi bilan ([\d\s,]+) belgi boʻlsin\.$/, (m) => `Текст слишком длинный: ${m[1]} символов. Можно не больше ${m[2]}.`],
@@ -184,7 +189,7 @@ const Til = (() => {
     return null;
   }
   /* Nomlar, raqamlar va belgilar tarjima talab qilmaydi */
-  function note(s) { if (/\p{L}{2,}/u.test(s) && !/^(?:[A-Z][a-z]*(?: [A-Z][a-z0-9]*)*|[A-Z]\d|[A-Z ]+\d*|CC BY.*|an adaptation of|Gapiring .*|Kyutai .*|Gemini TTS|\[.*\]|.*\.(?:md|mp3|docx))$/.test(s)) missing.add(s); }
+  function note(s) { if (/\p{L}{2,}/u.test(s) && !/^(?:[A-Z][a-z]*(?: [A-Z][a-z0-9]*)*|[A-Z]\d|[A-Z ]+\d*|CC BY.*|an adaptation of|, MIT\.|Silero v5|Gapiring .*|Kyutai .*|Gemini TTS|\[.*\]|.*\.(?:md|mp3|docx))$/.test(s)) missing.add(s); }
   function say(uz) {
     if (lang === "uz" || !uz) return uz;
     const s = uz.replace(/\s+/g, " ").trim();

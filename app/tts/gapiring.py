@@ -39,6 +39,7 @@ from ..config import settings
 from ..cutter import activity
 from ..emotions import EMOTIONS, EVENTS, Dialect, Segment, fold
 from ..manners import GROUPS, HEARD, MANNERS, SOUNDS, TONES, WEAK, preset_list
+from . import saida
 from .base import EMPTY, RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, http
 
 log = logging.getLogger("ozbek-ovoz.gapiring")
@@ -75,6 +76,7 @@ FILES: dict[str, dict[str, tuple[int, str]]] = {
         "edge/flow_lm_main_int8.onnx": (76290641, "a5af4e0e4a4126b449179737209a38140ce2fb15d2810d98f90162c439dc0d75"),
         "edge/mimi_decoder_int8.onnx": (22599552, "7008df92f364372980819258bae820427ffb7ec6cf8c5b5f61e7be69e76a2af6"),
         "edge/text_conditioner_int8.onnx": (8274203, "0e2b36275200e0ec547dd45638b08b01faad01aa8f2d0ec52214f51a76d0eda1")},
+    "saida": saida.FILES,
 }
 
 
@@ -87,6 +89,10 @@ class Quality:
     note: str
     speed: float                 # 1 soniyada necha soniyalik ovoz (o'lchangan: 4 yadroli server); birinchi ishgacha taxmin
     memory: int                  # MB, o'lchangan
+    repo: str = REPO
+    revision: str = REVISION
+    place: str = "gapiring"      # MODELS_DIR ichidagi papka
+    voice: str = ""              # model faqat shu ovoz uchun kerak
 
     @property
     def size(self) -> int:
@@ -97,6 +103,9 @@ QUALITIES = {q.key: q for q in (
     Quality("tez", "Tez", "large", "int8", "Large INT8: odatdagi tanlov, sinovda to\u02bbliq modeldan qolishmadi", 1.8, 800),
     Quality("toliq", "To\u02bbliq", "large", "full", "Large FULL: katta model, sekinroq ishlaydi", 0.8, 2250),
     Quality("yengil", "Yengil", "edge", "int8", "Edge: kuchsiz kompyuterlar uchun, ovozi soddaroq", 4.9, 330))}
+SAIDA = Quality("saida", "Saida ovozi", "silero", "", "Silero: alohida ayol ovozi, juda yengil va tez", 22, 200,
+                saida.REPO, saida.REVISION, "silero", "saida")
+MODELS = QUALITIES | {SAIDA.key: SAIDA}
 DEFAULT_QUALITY = "tez"
 # Sur'at belgisi faqat shu uslublarda modelning o'zida bor; qolganida tayyor ovoz ozgina tezlatiladi yoki sekinlatiladi
 _PACED = {"operator": ("neutral", "warm", "cheerful", "calm", "persuasive"), "assistant": ("neutral", "warm", "cheerful", "calm"),
@@ -128,28 +137,28 @@ class Store:
         self.errors: dict[str, str] = {}
         self.tasks: dict[str, asyncio.Task] = {}
 
-    @property
-    def root(self) -> Path:
-        return settings.MODELS_DIR / "gapiring" / REVISION[:12]
+    def root(self, quality: str) -> Path:
+        return settings.MODELS_DIR / MODELS[quality].place / MODELS[quality].revision[:12]
 
-    def _places(self) -> list[Path]:
+    def _places(self, quality: str) -> list[Path]:
         """O'zimizning papka va Hugging Face keshi (model oldin rasmiy paket bilan yuklangan bo'lishi mumkin)."""
         home = Path(os.environ.get("HF_HUB_CACHE") or Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface") / "hub")
-        return [self.root, home / ("models--" + REPO.replace("/", "--")) / "snapshots" / REVISION]
+        q = MODELS[quality]
+        return [self.root(quality), home / ("models--" + q.repo.replace("/", "--")) / "snapshots" / q.revision]
 
     def folder(self, quality: str) -> Path | None:
         """Hamma fayli joyida bo'lgan papka."""
-        for place in self._places():
+        for place in self._places(quality):
             with contextlib.suppress(OSError):
                 if all((place / f).stat().st_size == size for f, (size, _) in FILES[quality].items()):
                     return place
         return None
 
     def status(self, quality: str) -> dict:
-        q = QUALITIES[quality]
+        q = MODELS[quality]
         busy = quality in self.tasks
         state = "loading" if busy else "ready" if self.folder(quality) else "error" if quality in self.errors else "absent"
-        return {"key": q.key, "label": q.label, "note": q.note, "mb": round(q.size / 1e6), "memory": q.memory, "state": state,
+        return {"key": q.key, "label": q.label, "voice": q.voice, "note": q.note, "mb": round(q.size / 1e6), "memory": q.memory, "state": state,
                 "progress": round(self.got.get(quality, 0) / q.size, 3) if busy else float(state == "ready"),
                 "error": self.errors.get(quality, "")}
 
@@ -172,23 +181,25 @@ class Store:
     def remove(self, quality: str) -> None:
         """Fayllarini o'chiradi; boshqa sifat ham ishlatadigan umumiy fayllar qoladi. Hugging Face keshiga tegilmaydi."""
         self.stop(quality)
-        others = {f for k in FILES if k != quality and self.folder(k) == self.root for f in FILES[k]}
+        root = self.root(quality)
+        others = {f for k in FILES if k != quality and self.folder(k) == root for f in FILES[k]}
         for f in FILES[quality]:
             if f not in others:
                 for name in (f, f + ".part"):
-                    (self.root / name).unlink(missing_ok=True)
+                    (root / name).unlink(missing_ok=True)
 
     async def _fetch(self, quality: str) -> None:
         try:
-            left = {f: v for f, v in FILES[quality].items() if not self._whole(f, v[0])}
-            self.got[quality] = QUALITIES[quality].size - sum(size for size, _ in left.values())
-            self.root.mkdir(parents=True, exist_ok=True)
-            need, free = sum(size for size, _ in left.values()), shutil.disk_usage(self.root).free
+            root = self.root(quality)
+            left = {f: v for f, v in FILES[quality].items() if not _whole(root / f, v[0])}
+            self.got[quality] = MODELS[quality].size - sum(size for size, _ in left.values())
+            root.mkdir(parents=True, exist_ok=True)
+            need, free = sum(size for size, _ in left.values()), shutil.disk_usage(root).free
             if free < need + (200 << 20):
                 raise TTSError(f"Diskda joy yetmaydi: model uchun yana {round((need + (200 << 20) - free) / 1e6)} MB bo\u02bbshating.")
             for name, (size, digest) in left.items():
                 await self._file(quality, name, size, digest)
-            log.info("Gapiring modeli yuklandi: %s", quality)
+            log.info("model yuklandi: %s", quality)
         except asyncio.CancelledError:
             raise
         except TTSError as e:
@@ -199,14 +210,9 @@ class Store:
         finally:
             self.got.pop(quality, None)
 
-    def _whole(self, name: str, size: int) -> bool:
-        with contextlib.suppress(OSError):
-            return (self.root / name).stat().st_size == size
-        return False
-
     async def _file(self, quality: str, name: str, size: int, digest: str) -> None:
         """Bitta fayl: bo'lib-bo'lib yoziladi, yig'indisi tekshirilgandan keyingina o'z nomini oladi."""
-        path, part = self.root / name, self.root / (name + ".part")
+        path, part = self.root(quality) / name, self.root(quality) / (name + ".part")
         path.parent.mkdir(parents=True, exist_ok=True)
         base, tries = self.got[quality], 0
         while True:
@@ -231,7 +237,7 @@ class Store:
         self.got[quality] = base + size
 
     async def _pour(self, quality: str, name: str, part: Path, have: int, base: int) -> None:
-        url = f"{settings.MODELS_URL}/{REPO}/resolve/{REVISION}/{name}"
+        url = f"{settings.MODELS_URL}/{MODELS[quality].repo}/resolve/{MODELS[quality].revision}/{name}"
         session = await http()
         async with session.get(url, headers={"Range": f"bytes={have}-"} if have else {},
                                timeout=aiohttp.ClientTimeout(total=None, connect=20, sock_read=60)) as r:
@@ -244,6 +250,12 @@ class Store:
                     f.write(block)
                     have += len(block)
                     self.got[quality] = base + have
+
+
+def _whole(path: Path, size: int) -> bool:
+    with contextlib.suppress(OSError):
+        return path.stat().st_size == size
+    return False
 
 
 def _sha256(path: Path) -> str:
@@ -293,6 +305,7 @@ class Speaker:
         self.key: tuple[str, str] | None = None       # (papka, aniqlik)
         self.tts = None
         self.quality = ""
+        self.saida: saida.Saida | None = None         # yengil: asosiy model bilan birga turaveradi (dialogda almashib o'qiladi)
         self.rate: dict[str, float] = {}              # sifat -> o'lchangan tezlik
 
     def load(self, folder: Path, q: Quality, own: bool = False):
@@ -335,8 +348,13 @@ class Speaker:
             self.rate[self.quality] = 0.8 * self.rate.get(self.quality, now) + 0.2 * now
         return x
 
+    def say_saida(self, folder: Path, text: str, pace: str | None, seed: int) -> np.ndarray:
+        if self.saida is None or self.saida.folder != folder:
+            self.saida = saida.Saida(folder, settings.GAPIRING_THREADS)
+        return self.saida.say(text, pace, seed)
+
     def forget(self) -> None:
-        self.tts, self.key, self.quality = None, None, ""
+        self.tts, self.key, self.quality, self.saida = None, None, "", None
         gc.collect()
 
 
@@ -345,6 +363,8 @@ F1 = Voice("f1", "F1", "ayol", "tiniq, tabiiy, jonli", tone="o\u02bbrta", group=
            tags=["reklama", "video", "podkast"], license="CC BY 4.0")
 M1 = Voice("m1", "M1", "erkak", "bosiq, ishonchli", tone="o\u02bbrta", group="Haqiqiy ovozlar",
            tags=["yangilik", "taqdimot", "hikoya"], license="CC BY 4.0")
+SAIDA_VOICE = Voice("saida", "Saida", "ayol", "aniq va ravon, uslubi bitta", tone="o\u02bbrta", group="Haqiqiy ovozlar",
+                    tags=["kitob", "e\u02bclon", "avtojavob"], license="MIT", plain=True, model="Silero v5")
 
 
 def _effect(base: Voice, key: str, name: str, note: str, tone: str, pitch: float, timbre: float, *tags: str) -> Voice:
@@ -353,7 +373,7 @@ def _effect(base: Voice, key: str, name: str, note: str, tone: str, pitch: float
 
 
 VOICES = [
-    F1, M1,
+    F1, M1, SAIDA_VOICE,
     _effect(F1, "ingichka", "F1 ingichka", "F1 ovoziga ingichkalash effekti", "ingichka", 2.0, 1.2, "video"),
     _effect(F1, "yogon", "F1 yo\u02bbg\u02bbon", "F1 ovoziga yo\u02bbg\u02bbonlash effekti", "yo\u02bbg\u02bbon", -2.5, -1.2, "podkast"),
     _effect(M1, "ingichka", "M1 ingichka", "M1 ovoziga ingichkalash effekti", "ingichka", 2.0, 1.2, "video"),
@@ -386,7 +406,7 @@ class GapiringEngine(TTSEngine):
     description = "Haqiqiy o\u02bbzbekcha ovoz, shu kompyuterda ishlaydi: bepul, limitsiz, internetsiz."
     default_style = "assistant-neutral"
     dialect = Dialect(styles={fold(m.write): k for k, m in MANNERS.items()}, write={k: m.write for k, m in MANNERS.items()},
-                      tones=TONES, sounds=SOUNDS, weak=WEAK, paces=True)
+                      tones=TONES, sounds=SOUNDS, weak=WEAK, usual=default_style, paces=True)
 
     def __init__(self) -> None:
         self.store, self.speaker = Store(), Speaker()
@@ -406,7 +426,7 @@ class GapiringEngine(TTSEngine):
         return not self.trouble()
 
     def models(self) -> list[dict]:
-        return [self.store.status(k) | {"loaded": self.speaker.quality == k} for k in QUALITIES]
+        return [self.store.status(k) | {"loaded": self.speaker.quality == k or k == "saida" and self.speaker.saida is not None} for k in MODELS]
 
     def info(self) -> dict:
         return super().info() | {"trouble": self.trouble(), "models": self.models(), "version": VERSION, "default_model": DEFAULT_QUALITY,
@@ -423,13 +443,18 @@ class GapiringEngine(TTSEngine):
         """Model shu kompyuterdami. Bo'lmasa nima qilish kerakligi aytiladi, boshqa xizmatga o'tilmaydi."""
         if self.trouble():
             raise TTSError(f"Gapiring hali sozlanmagan: {self.trouble()}.", "model")
-        quality = self.quality(name)
+        quality = "saida" if voice == "saida" else self.quality(name)
         if voice in own_voices() or self.store.folder(quality):
             return
         state = self.store.status(quality)
         if state["state"] == "loading":
             raise TTSError(f"Model yuklab olinyapti: {round(100 * state['progress'])}%. Tugashi bilan ovozlashtirish mumkin.", "model")
         raise TTSError(f"\u00ab{state['label']}\u00bb modeli hali yuklab olinmagan ({state['mb']} MB). Uni bir marta yuklab oling.", "model")
+
+    def lacking(self, voices: set[str], model: str | None) -> list[str]:
+        own = own_voices()
+        need = {"saida" if v == "saida" else self.quality(model) for v in voices if v not in own}
+        return [k for k in MODELS if k in need and not self.store.folder(k)]
 
     async def warm(self) -> None:
         """Server yoqilganda: model bor bo'lsa xotiraga olinadi, yo'q bo'lsa fonda yuklab olinadi."""
@@ -446,7 +471,7 @@ class GapiringEngine(TTSEngine):
 
     async def release(self, quality: str) -> None:
         """Shu model xotirada bo'lsa, bo'shatadi (fayli o'chirilishidan oldin)."""
-        if self.speaker.quality == quality:
+        if self.speaker.quality == quality or quality == "saida":
             await asyncio.get_running_loop().run_in_executor(self.speaker.pool, self.speaker.forget)
 
     async def close(self) -> None:
@@ -456,7 +481,8 @@ class GapiringEngine(TTSEngine):
 
     # ------------------------------------------------------------------ ovozlar va uslublar
     async def voices(self) -> list[Voice]:
-        return [*VOICES[:2], *(o.voice for o in own_voices().values()), *VOICES[2:]]
+        ours = [replace(v, here=bool(self.store.folder("saida"))) if v.id == "saida" else v for v in VOICES]
+        return [*(v for v in ours if v.real), *(o.voice for o in own_voices().values()), *(v for v in ours if not v.real)]
 
     async def default_voice(self) -> str:
         return "f1"
@@ -495,6 +521,8 @@ class GapiringEngine(TTSEngine):
 
     def seconds(self, unit: Unit, weight: float) -> float:
         """Bo'lak taxminan necha soniya chiqadi."""
+        if unit.voice == "saida":
+            return 0.127 * weight / saida.PACES.get(unit.pace or "", 1.0) / unit.rate
         m = MANNERS.get(unit.emotion or "")
         pace = 1.0 if not unit.pace else NATIVE[unit.pace] if native_pace(unit.emotion or "", unit.pace) else 1 / STRETCH[unit.pace]
         return (SECONDS * weight + HEAD) * (PACE.get(m.key, 1.0) if m else 1.0) * pace / unit.rate
@@ -541,12 +569,16 @@ class GapiringEngine(TTSEngine):
         """Bitta gap: o'qiydi, o'lchab tekshiradi, nuqsonlisini boshqa urinishda qayta o'qiydi, eng yaxshisini oladi."""
         if stop.is_set():
             raise Stopped
-        voice, best = self._prepare(unit), None
+        folder = None
+        if unit.voice == "saida" and not (folder := self.store.folder("saida")):
+            self.ready(None, "saida")
+        voice, best = "" if folder else self._prepare(unit), None
         style = unit.emotion if unit.emotion in MANNERS else self.default_style
         manner = MANNERS[style].manner
         for n in range(3 if check else 1):
             seed = unit.take + 7919 * n
-            x = self.speaker.say(unit.text, voice, style, unit.pace, seed, stop)
+            x = (self.speaker.say_saida(folder, unit.text, unit.pace, seed) if folder
+                 else self.speaker.say(unit.text, voice, style, unit.pace, seed, stop))
             clip = _clip(x, unit, seed)
             if check:
                 report = listen.check(x, RATE, [unit.text.replace("[", "<").replace("]", ">")], None,
@@ -560,14 +592,15 @@ class GapiringEngine(TTSEngine):
 
     async def finish(self, units: list[Unit], clips: list[Clip], pitch: float = 0.0, timbre: float = 0.0) -> list[Clip]:
         """Sur'atni model o'zi bajara olmaydigan uslublarda tezlik shu yerda beriladi."""
-        ready = [replace(u, rate=u.rate * STRETCH[u.pace]) if u.pace and not native_pace(u.emotion or "", u.pace) else u for u in units]
+        ready = [replace(u, rate=u.rate * STRETCH[u.pace]) if u.pace and u.voice != "saida" and not native_pace(u.emotion or "", u.pace) else u
+                 for u in units]
         return await super().finish(ready, clips, pitch, timbre)
 
     # ------------------------------------------------------------------ telefon: bitta gap
     async def synth_line(self, segments: list[Segment], voice: str, opts: SynthOptions) -> list[AudioChunk]:
         out: list[AudioChunk] = []
         for seg in segments:
-            text = seg.text if seg.kind == "text" else SOUNDS.get(seg.text) or ""
+            text = seg.text if seg.kind == "text" else "" if voice == "saida" else SOUNDS.get(seg.text) or ""
             if not text:
                 continue
             style = TONES.get(seg.emotion, seg.emotion) if seg.emotion else None

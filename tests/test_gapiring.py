@@ -17,7 +17,7 @@ from app.emotions import EMOTIONS, EVENTS, fold, parse_script, tone_names
 from app.listen import letters
 from app.scene import AMBIENCE, EFFECTS
 from app.tts import ALL_ENGINES, get_engine, make_plan, render
-from app.tts import gapiring as g
+from app.tts import gapiring as g, saida
 from app.tone import shape
 from app.tts.base import RATE, TTSError, close_http
 
@@ -70,8 +70,8 @@ def test_presets_point_to_real_styles_and_say_what_is_missing():
 
 def test_effects_are_labelled_as_effects():
     voices = asyncio.run(ENGINE.voices())
-    assert [v.id for v in voices[:2]] == ["f1", "m1"] and all(v.real and v.license for v in voices[:2])
-    for v in voices[2:]:
+    assert [v.id for v in voices[:3]] == ["f1", "m1", "saida"] and all(v.real and v.license for v in voices[:3])
+    for v in voices[3:]:
         assert not v.real and v.base in ("f1", "m1") and ("effekt" in v.note) and (v.pitch or v.timbre)
         assert v.gender in ("ayol", "erkak") and "bola" not in v.name.lower()
     google = asyncio.run(get_engine("gemini").voices())
@@ -142,6 +142,38 @@ def test_long_text_is_cut_into_sentences_the_model_can_hold():
     p = _plan(text)
     assert len(p.units) >= 3 and max(len(u.text) for u in p.units) <= 340                # yana uzunini paketning o'zi bo'ladi
     assert "".join(letters(u.text) for u in p.units) == letters(text)                    # bitta ham so'z tushib qolmaydi
+
+
+# ====================================================================== Saida: yonidagi ikkinchi model
+def test_uzbek_latin_becomes_cyrillic_the_way_it_is_said():
+    said = {"O\u02bbg\u02bbil bolalar cho\u02bblda": "\u045e\u0493\u0438\u043b \u0431\u043e\u043b\u0430\u043b\u0430\u0440 \u0447\u045e\u043b\u0434\u0430",
+            "Is\u02bchoq yo\u02bbl eshik yetti": "\u0438\u0441\u04b3\u043e\u049b \u0439\u045e\u043b \u044d\u0448\u0438\u043a \u0435\u0442\u0442\u0438",
+            "obyekt premyera konstitutsiya ketsa": "\u043e\u0431\u044a\u0435\u043a\u0442 \u043f\u0440\u0435\u043c\u044c\u0435\u0440\u0430 \u043a\u043e\u043d\u0441\u0442\u0438\u0442\u0443\u0446\u0438\u044f \u043a\u0435\u0442\u0441\u0430",
+            "san\u02bcat aeroport": "\u0441\u0430\u043d\u044a\u0430\u0442 \u0430\u044d\u0440\u043e\u043f\u043e\u0440\u0442"}
+    assert {k: saida.cyrillic(k) for k in said} == said
+    assert saida.respell("iPhoneni Clickda, SMS va BMT") == "ayfonni klikda, es-em-es va be-em-te"
+    assert saida.respell("Itlar maxsus proza kliklab") == "Itlar maxsus proza kliklab"             # so'zning ichiga tegilmaydi
+
+
+def test_saida_reads_plainly_and_says_so(local):
+    p = _plan("[ovoz: saida] Salom. [xursand] Zo\u02bbr! [kulgi] Rahmat.")
+    assert p.flat == ["Saida"] and [(u.voice, u.emotion) for u in p.units] == [("saida", None)] * 2 and "[" not in "".join(u.text for u in p.units)
+    assert _plan("[ovoz: saida] Salom.").flat == [] and _plan("[xursand] Zo\u02bbr!").flat == []
+    r = asyncio.run(_render("Salom. [ovoz: saida] [sekin] Marhamat.", pace="tez"))
+    assert [(c["voice"], c["pace"], c["seed"]) for c in local.calls] == [("f1", "tez", 0), ("saida", "sekin", 0)] and r.fresh == 2
+
+
+def test_saida_needs_its_own_model(local, monkeypatch):
+    monkeypatch.setattr(ENGINE.store, "folder", lambda q: None if q == "saida" else "shu yerda")
+    ENGINE.ready("tez", "f1")
+    with pytest.raises(TTSError, match="Saida ovozi.*yuklab olinmagan"):
+        ENGINE.ready("tez", "saida")
+    with pytest.raises(TTSError, match="Saida ovozi.*yuklab olinmagan"):
+        asyncio.run(_render("[ovoz: saida] Salom."))
+    two = "Malika: Salom, qalaysan?\nLola: Yaxshi, rahmat!"
+    assert [r.voice for r in _plan(two).roles] == ["f1", "f1-ingichka"]                       # modeli yo'q ovoz o'zi tanlanmaydi
+    monkeypatch.setattr(ENGINE.store, "folder", lambda q: "shu yerda")
+    assert [r.voice for r in _plan(two).roles] == ["f1", "saida"]
 
 
 # ====================================================================== o'qish
@@ -404,7 +436,7 @@ def test_removing_a_model_keeps_shared_files_and_foreign_cache(hub):
     assert hub.store.folder("toliq") and hub.store.folder("yengil")
     hub.store.remove("yengil")
     assert not hub.store.folder("yengil")
-    place = hub.store._places()[1]
+    place = hub.store._places("yengil")[1]
     (place / "edge").mkdir(parents=True)
     (place / "edge" / "b.bin").write_bytes(b"edge")
     assert hub.store.folder("yengil") == place                                          # rasmiy paket yuklagan nusxa
@@ -474,12 +506,12 @@ def test_voices_answer_describes_this_system(client):
 
 
 def test_every_local_sample_can_be_heard(client):
-    """43 uslub ikkala ovozda, 8 ovoz, kulgi, 8 misol, 6 fon va 9 effekt: tugmasi bor joyda tayyor audio ham bor."""
+    """43 uslub ikkala ovozda, 9 ovoz, kulgi, 8 misol, 6 fon va 9 effekt: tugmasi bor joyda tayyor audio ham bor."""
     v, status = client.get("/api/voices?engine=gapiring").json(), client.get("/api/status").json()
     styles = [url for s in v["styles"] for url in s["previews"].values()]
     voices, sounds = [x["preview"] for x in v["voices"]], [x["preview"] for x in v["sounds"]]
     scene = [x["preview"] for x in [*status["ambience"], *status["emotions"]["effects"]]]
-    assert [len(x) for x in (styles, voices, sounds, v["examples"], scene)] == [92, 8, 1, 8, 15]
+    assert [len(x) for x in (styles, voices, sounds, v["examples"], scene)] == [92, 9, 1, 8, 15]
     for url in [*styles, *voices, *sounds, *v["examples"].values(), *scene, "/static/namuna/gapiring.mp3"]:
         assert url, "namunasi yo'q"
         r = client.get(url)
@@ -513,7 +545,7 @@ def test_models_can_be_managed(client, monkeypatch):
     monkeypatch.setattr(ENGINE.store, "start", lambda q: calls.append(("start", q)))
     monkeypatch.setattr(ENGINE.store, "remove", lambda q: calls.append(("remove", q)))
     m = client.get("/api/models").json()
-    assert [x["key"] for x in m["models"]] == ["tez", "toliq", "yengil"] and m["default"] == "tez" and m["models"][0]["mb"] == 347
+    assert [x["key"] for x in m["models"]] == ["tez", "toliq", "yengil", "saida"] and m["default"] == "tez" and m["models"][0]["mb"] == 347
     assert client.post("/api/models/yengil").status_code == 202 and client.post("/api/models/boshqa").status_code == 404
     assert client.delete("/api/models/toliq").status_code == 200
     assert calls == [("start", "yengil"), ("remove", "toliq")]
@@ -563,7 +595,7 @@ def test_own_computer_queues_new_jobs(client, local, monkeypatch):
 
 def test_short_rest_paths(client):
     h = client.get("/api/v1/health").json()
-    assert h["ok"] and h["engines"]["gapiring"]["local"] and set(h["engines"]["gapiring"]["models"]) == {"tez", "toliq", "yengil"}
+    assert h["ok"] and h["engines"]["gapiring"]["local"] and set(h["engines"]["gapiring"]["models"]) == {"tez", "toliq", "yengil", "saida"}
     assert client.get("/api/v1/voices?engine=gapiring").json()["default"] == "f1"
     assert client.get("/api/v1/presets?engine=gapiring").json()["presets"][0]["key"] == "reklama"
     r = client.post("/api/v1/synthesis", json={"text": "Salom dunyo.", "engine": "gapiring", "voice": "m1"})

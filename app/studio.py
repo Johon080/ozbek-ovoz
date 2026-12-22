@@ -469,13 +469,14 @@ async def api_check(req: JobRequest, request: Request):
         plan, _ = await _prepare(req)
     except TTSError as e:
         return {"problem": str(e), "code": e.code, "units": 0, "seconds": 0, "roles": [], "unknown": [], "changes": [],
-                "dialog": False, "fresh": 0, "chars": len(req.text), "limit": limit, "cannot": [], "weak": []}
+                "dialog": False, "fresh": 0, "chars": len(req.text), "limit": limit, "cannot": [], "weak": [], "flat": [], "needs": []}
     options, engine = req.options(), get_engine(req.engine)
     changes = await asyncio.to_thread(reading_changes, req.text, options["read_numbers"], options["lexicon"], engine.dialect)
     out = {"problem": "", "chars": len(req.text), "units": len(plan.units),
            "seconds": round(spoken_seconds(plan, engine) / req.tempo(), 1),
-           "dialog": plan.dialog, "roles": [vars(r) for r in plan.roles], "unknown": plan.unknown, "cannot": plan.cannot, "weak": plan.weak,
-           "changes": changes[:200], "fresh": len(plan.units), "limit": limit}
+           "dialog": plan.dialog, "roles": [vars(r) for r in plan.roles], "unknown": plan.unknown, "cannot": plan.cannot, "weak": plan.weak, "flat": plan.flat,
+           "changes": changes[:200], "fresh": len(plan.units), "limit": limit,
+           "needs": engine.lacking({u.voice for u in plan.units}, req.model)}
     if req.base:
         have = {k for keys in library.keys(req.base) for k in keys}
         out["fresh"] = sum(1 for u in plan.units if u.key not in have)
@@ -511,8 +512,8 @@ async def api_start(req: JobRequest, request: Request, owner: str = Depends(visi
     engine, scene = get_engine(req.engine), req.scene()
     stock, redo = await _pieces(req, plan)
     need = [i for i, c in enumerate(reuse(plan.units, stock, redo)) if c is None]
-    if need:
-        engine.ready(req.model, plan.voice)
+    for voice in {plan.units[i].voice for i in need}:
+        engine.ready(req.model, voice)
     limited = limit_state() if req.engine == "gemini" else None
     if need and limited:
         raise TTSError(f"Bugungi limit tugadi. Yangi limit soat {clock(limited['until'])} da ochiladi.",

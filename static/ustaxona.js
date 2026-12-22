@@ -272,17 +272,20 @@ async function dropProject(id) {
 
 /* ====================================================================== model fayllari (faqat shu kompyuterdagi tizim uchun) */
 const models = () => (STATUS && local() && system().models) || [];
-const modelNow = () => models().find((m) => m.key === (S.set.model || system().default_model));
+const modelChosen = () => models().find((m) => m.key === (S.set.model || system().default_model));
+/* Alohida modelda turadigan ovoz (Saida) tanlangan-u, fayli hali yoʻq boʻlsa, avval oʻsha kerak */
+const modelNow = () => models().find((m) => m.voice && m.state !== "ready" && (m.voice === S.set.voice || ((S.check && S.check.needs) || []).includes(m.key))) || modelChosen();
 function drawModels() {
   const list = models(), box = $("#models");
   $("#models-set").hidden = !list.length;
   const at = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.model || document.activeElement.value : "";
   box.innerHTML = list.map((m) => {
-    const on = m === modelNow(), pct = Math.round(m.progress * 100);
+    const on = m === modelChosen(), pct = Math.round(m.progress * 100);
     const act = m.state === "ready" ? (m.key === system().default_model ? "" : `<button type="button" class="link" data-model-drop="${m.key}">Faylini oʻchirish</button>`)
       : m.state === "loading" ? `<button type="button" class="link" data-model-drop="${m.key}">Toʻxtatish</button>`
       : `<button type="button" class="link" data-model="${m.key}">Yuklab olish, ${fmtNum(m.mb)} MB</button>`;
-    return `<div class="model ${on ? "on" : ""}"><label><input type="radio" name="model" value="${m.key}" ${on ? "checked" : ""}><span><b>${esc(m.label)}</b><small>${esc(m.note)}. ${fmtNum(m.mb)} MB, ishlaganda ${fmtNum(m.memory)} MB xotira.</small></span></label>
+    const about = `<span><b>${esc(m.label)}</b><small>${esc(m.note)}. ${fmtNum(m.mb)} MB, ishlaganda ${fmtNum(m.memory)} MB xotira.</small></span>`;
+    return `<div class="model ${on ? "on" : ""}">${m.voice ? about : `<label><input type="radio" name="model" value="${m.key}" ${on ? "checked" : ""}>${about}</label>`}
       ${m.state === "loading" ? `<progress max="100" value="${pct}">${pct}%</progress>` : ""}${m.state === "error" ? `<p class="warn">${esc(m.error)}</p>` : ""}${act}</div>`;
   }).join("");
   if (at) { const again = $$("button, input", box).find((b) => b.dataset.model === at || b.value === at); if (again) again.focus({ preventScroll: true }); }
@@ -294,8 +297,8 @@ function drawModelCard() {
   box.hidden = !m || m.state === "ready";
   if (!box.hidden) {
     const pct = Math.round(m.progress * 100);
-    const said = m.state === "loading" ? `<p><b>Gapiring modeli yuklab olinyapti: ${pct}%</b> Bu bir marta, ${fmtNum(m.mb)} MB. Keyin internetsiz ham ishlaydi, matningiz kompyuterdan chiqmaydi.</p>`
-      : m.state === "error" ? `<p><b>Model yuklanmadi.</b> ${esc(m.error)}</p>` : `<p><b>Gapiring modelini bir marta yuklab olish kerak: ${fmtNum(m.mb)} MB.</b> Keyin internetsiz, bepul va cheksiz ishlaydi.</p>`;
+    const said = m.state === "loading" ? `<p><b>${m.voice ? "Saida ovozi" : "Gapiring modeli"} yuklab olinyapti: ${pct}%</b> Bu bir marta, ${fmtNum(m.mb)} MB. Keyin internetsiz ham ishlaydi, matningiz kompyuterdan chiqmaydi.</p>`
+      : m.state === "error" ? `<p><b>Model yuklanmadi.</b> ${esc(m.error)}</p>` : `<p><b>${m.voice ? "Saida ovozini" : "Gapiring modelini"} bir marta yuklab olish kerak: ${fmtNum(m.mb)} MB.</b> Keyin internetsiz, bepul va cheksiz ishlaydi.</p>`;
     const html = `${said}${m.state === "loading" ? `<progress max="100" value="${pct}">${pct}%</progress>` : `<button type="button" class="btn" data-model="${m.key}">${m.state === "error" ? "Qayta urinish" : "Yuklab olish"}</button>`}`;
     if (box.innerHTML !== html) box.innerHTML = html;
   }
@@ -306,10 +309,13 @@ function watchModels() {
   clearTimeout(modelTimer);
   modelTimer = setTimeout(async () => {
     try {
-      const got = await api("/api/models"), mine = STATUS.engines.find((e) => e.local), was = modelNow() && modelNow().state;
+      const got = await api("/api/models"), mine = STATUS.engines.find((e) => e.local), was = models().filter((m) => m.state === "loading").map((m) => m.key);
       mine.models = got.models;
+      const ready = models().filter((m) => m.state === "ready" && was.includes(m.key));
+      for (const m of ready) for (const v of S.voices) if (v.id === m.voice) v.here = true;
+      if (ready.length) { if (S.check) S.check.needs = []; drawVoices(); check(); }
       drawModels();
-      if (was === "loading" && modelNow() && modelNow().state === "ready") toast("Gapiring modeli tayyor. Endi internetsiz ham ishlaydi.", "info", 6000);
+      if (ready.length) toast(ready[0].voice ? "Saida ovozi tayyor. Endi internetsiz ham ishlaydi." : "Gapiring modeli tayyor. Endi internetsiz ham ishlaydi.", "info", 6000);
     } catch (e) { watchModels(); }
   }, 1000);
 }
@@ -319,6 +325,8 @@ async function modelDo(name, method) {
     if (method === "POST") fault("");
     const mine = STATUS.engines.find((e) => e.local);
     mine.models = (await api("/api/models")).models;
+    for (const v of S.voices) { const m = models().find((x) => x.voice === v.id); if (m) v.here = m.state === "ready"; }
+    drawVoices();
     drawModels();
   } catch (e) { toast(e.message, "error", 7000); }
 }
@@ -326,7 +334,7 @@ async function modelDo(name, method) {
 /* Model muallifi: litsenziya talab qiladi, ovozlar roʻyxati tagida va sahifa oxirida turadi */
 function drawCredit() {
   const sys = STATUS && S.set.engine ? system() : null, html = sys && sys.local
-    ? `Ovoz modeli: <a href="https://huggingface.co/islomov/gapi-uz-gapiring-v2" target="_blank" rel="noopener">Gapiring by Gapi</a>, an adaptation of <a href="https://huggingface.co/kyutai/pocket-tts" target="_blank" rel="noopener">Kyutai Pocket TTS</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.`
+    ? `Ovoz modeli: <a href="https://huggingface.co/islomov/gapi-uz-gapiring-v2" target="_blank" rel="noopener">Gapiring by Gapi</a>, an adaptation of <a href="https://huggingface.co/kyutai/pocket-tts" target="_blank" rel="noopener">Kyutai Pocket TTS</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Saida: <a href="https://github.com/snakers4/silero-models" target="_blank" rel="noopener">Silero</a>, MIT.`
     : sys ? `Ovozlar: Google Gemini TTS. <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener">Foydalanish shartlari</a>.` : "";
   $$("[data-credit]").forEach((p) => { if (p.innerHTML !== html) p.innerHTML = html; });
 }

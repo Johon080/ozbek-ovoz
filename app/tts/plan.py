@@ -33,6 +33,7 @@ class Plan:
     unknown: list[dict] = field(default_factory=list)        # tushunilmagan teglar
     weak: list[str] = field(default_factory=list)            # belgisi bor, lekin ko'pincha eshitilmaydigan tovushlar
     cannot: list[str] = field(default_factory=list)          # tushunarli, lekin bu dvigatel uddalay olmaydigan teglar
+    flat: list[str] = field(default_factory=list)            # bitta uslubda o'qiydigan ovozlar: ularga uslub yoki tovush so'ralgan
     lead: int = 0                                            # matn boshidagi pauza, ms
     intro: list[tuple[int, str]] = field(default_factory=list)          # birinchi gapdan oldingi effektlar: (necha ms da, nomi)
     dialog: bool = False
@@ -90,8 +91,8 @@ def cast(names: list[str], given: dict[str, str], default: str, voices: list[Voi
                 mine = known[default].gender if default in known else ""
                 sex = {"ayol": "erkak", "erkak": "ayol"}.get(before, mine)
             order = ([default] if default in known and known[default].gender == sex else []) + CAST.get(sex, [])
-            own = [v.id for v in voices if v.gender == sex and v.real and not v.id.startswith("@")]
-            order += own + [v.id for v in voices if v.real]
+            own = [v.id for v in voices if v.gender == sex and v.real and v.here and not v.id.startswith("@")]
+            order += own + [v.id for v in voices if v.gender == sex and v.base] + [v.id for v in voices if v.real and v.here]
             pick = next((v for v in order if v in known and v not in used), own[0] if own else default)
         used.add(pick)
         out.append(Role(name, pick))
@@ -236,10 +237,24 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
     _attach_sounds(plan.units)
     if not any(_has_voice(u) for u in plan.units):
         raise TTSError("Matn yozing: o\u02bbqiladigan so\u02bbz topilmadi.", "text")
+    plan.flat = _flatten(plan.units, {v.id: v.name for v in voices if v.plain}, dialect.usual if dialect else None)
     for u in plan.units:                                     # effekt va tezlik oxirida beriladi: ular o'zgarsa qayta o'qitilmaydi
         own = [salt, origin.get(u.voice, u.voice), u.emotion or "", u.text] + ([u.pace or "", u.model] if u.pace or u.model else [])
         u.key = hashlib.sha1("\x1f".join(own).encode()).hexdigest()[:16]
     return plan
+
+
+def _flatten(units: list[Unit], plain: dict[str, str], usual: str | None) -> list[str]:
+    """Uslubi bitta ovozning bo'laklaridan ohang va tovush belgilarini oladi; so'ralgan bo'lsa, shu ovozlar nomini qaytaradi."""
+    out = []
+    for u in units:
+        if u.voice in plain:
+            text = re.sub(r"\s*\[[a-z]+\]\s*", " ", u.text).strip()
+            if u.emotion not in (None, usual) or text != u.text:
+                out.append(plain[u.voice])
+            u.text, u.emotion = text, None
+            u.segments = [replace(s, emotion=None) for s in u.segments if s.kind == "text"]
+    return list(dict.fromkeys(out))
 
 
 def _impossible(segments: list[Segment], dialect: Dialect) -> list[str]:

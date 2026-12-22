@@ -327,7 +327,7 @@ function drawTray() {
   if (S.tray === "tones") {
     const names = [...new Set(S.tones.map((t) => t.group || "Ohanglar"))], groups = S.presets.length ? [PRESETS, ...names] : names;
     if (!groups.includes(S.group)) S.group = local() ? groups[0] : names[0];
-    const on = (t) => S.wholeText && S.set.tone === t.key;
+    const on = (t) => S.wholeText && S.set.tone === t.key, flat = [voiceOf(S.role ? roleVoice(S.role) : S.set.voice)].find((v) => v && v.plain);
     const cells = S.group === PRESETS
       ? S.presets.map((p) => (p.available ? cell(p.label, p.key, "", S.wholeText && presetOn(p), "preset", p.note)
         : `<div class="cell off"><button type="button" class="pick" data-lack="${esc(p.key)}">${esc(p.label)}<small>bu tizimda yoʻq</small></button></div>`))
@@ -335,6 +335,7 @@ function drawTray() {
         ...S.tones.filter((t) => (t.group || "Ohanglar") === S.group).map((t) => cell(t.label, t.write, toneSample(t), on(t), "tone", t.note))];
     box.innerHTML = `<div class="tray-top"><div class="choice"><label><input type="radio" name="where" value="here" ${S.wholeText ? "" : "checked"}><span>Shu gapga</span></label><label><input type="radio" name="where" value="all" ${S.wholeText ? "checked" : ""}><span>Butun matnga</span></label></div>
       <p>${S.wholeText ? "Ohang belgilanmagan hamma gap shu ohangda oʻqiladi." : "Kursor turgan qator yoki belgilangan soʻzlar shu ohangda oʻqiladi."}</p></div>
+      ${flat ? `<p class="tray-note"><b translate="no">${esc(flat.name)}</b> bitta uslubda oʻqiydi. Uslub kerak boʻlsa, F1 yoki M1 ni tanlang.</p>` : ""}
       ${groups.length > 1 ? `<div class="groups" role="group" aria-label="Uslub guruhlari">${groups.map((g) => `<button type="button" data-group="${esc(g)}" aria-pressed="${g === S.group}">${esc(g)}</button>`).join("")}</div>` : ""}
       <div class="cells ${local() || S.group === PRESETS ? "noted" : ""}">${cells.join("")}</div>`;
   } else if (S.tray === "sounds") {
@@ -485,6 +486,7 @@ function drawCheck() {
   const typed = (name) => tags.find((x) => plain(x) === plain(name)) || name;      // belgi foydalanuvchi yozgandek koʻrinadi
   if (c) {
     (c.cannot || []).slice(0, 4).forEach((name) => parts.push(`<div class="tip"><p><b translate="no">[${esc(typed(name))}]</b> Gapiring modelida yoʻq: shu joy oddiy oʻqiladi, soxta effekt qoʻyilmaydi.</p><button type="button" class="btn secondary small" data-lose="${esc(name)}">Oʻchirish</button></div>`));
+    (c.flat || []).forEach((name) => parts.push(`<div class="tip"><p><b translate="no">${esc(name)}</b> bitta uslubda oʻqiydi: tanlangan uslub va tovushlar bu ovozda ishlamaydi.</p></div>`));
     (c.weak || []).slice(0, 2).forEach((name) => parts.push(`<div class="tip"><p><b translate="no">[${esc(typed(name))}]</b> Gapiringda koʻpincha eshitilmaydi.</p><button type="button" class="btn secondary small" data-lose="${esc(name)}">Oʻchirish</button></div>`));
     c.unknown.slice(0, 5).forEach((u, i) => parts.push(`<div class="tip"><p>${u.suggest ? `<b translate="no">${esc(u.tag)}</b> tushunarsiz. <b translate="no">[${esc(u.suggest)}]</b> boʻlsa kerak.` : `<b translate="no">${esc(u.tag)}</b> tushunarsiz, oʻqilmaydi.`}</p>${u.suggest ? `<button type="button" class="btn secondary small" data-fix="${i}">Tuzatish</button>` : `<button type="button" class="btn secondary small" data-drop="${i}">Oʻchirish</button>`}</div>`));
     if (c.changes.length) {
@@ -549,13 +551,13 @@ function drawVoices() {
   const list = matching();
   $("#for-role").hidden = !S.role;
   $("#for-role").innerHTML = S.role ? `<b translate="no">${esc(S.role)}</b> uchun ovoz tanlang` : "";
-  const meta = `${sys.model_name || ""}, ${sys.local ? "shu kompyuterda" : "internet orqali"}`;
+  const meta = (v) => [v.model || sys.model_name, sys.local ? "shu kompyuterda" : "internet orqali", v.here === false ? "hali yuklanmagan" : "", v.license];
   let group = "";
   $("#voices").innerHTML = list.length ? list.map((v) => {
     const head = v.group && v.group !== group ? `<li class="voice-group">${esc(group = v.group)}</li>` : "";
     return `${head}<li class="voice ${v.id === now ? "on" : ""}">
       <button type="button" class="icon hear" ${v.preview ? `data-hear="${esc(v.preview)}" data-name="${esc(v.name)}" aria-label="${esc(v.name)}: tinglash"` : `disabled aria-label="${esc(v.name)}: namunasi yoʻq"`}>${icon("play")}</button>
-      <button type="button" class="take-it" data-voice="${esc(v.id)}" aria-pressed="${v.id === now}"><b>${esc(v.name)}${badge(v)}</b><span>${esc(describe(v))}</span><small>${esc([meta, v.license].filter(Boolean).join(", "))}</small></button>
+      <button type="button" class="take-it" data-voice="${esc(v.id)}" aria-pressed="${v.id === now}"><b>${esc(v.name)}${badge(v)}</b><span>${esc(describe(v))}</span><small>${esc(meta(v).filter(Boolean).join(", "))}</small></button>
       <button type="button" class="icon star" data-star="${esc(v.id)}" aria-pressed="${S.stars.has(v.id)}" aria-label="${esc(v.name)}: sevimli">${icon("star")}</button></li>`;
   }).join("") : noVoice();
   drawCredit();
@@ -567,7 +569,7 @@ function noVoice() {
   const age = AGES.find((a) => a[0] === S.age);
   let text = "Bunday ovoz topilmadi.", more = "";
   if (age && local()) {
-    text = `«${age[1]}» toifasida haqiqiy ovoz hali yoʻq: Gapiring modelida faqat F1 va M1 bor, ularning yoshi rasman aytilmagan.`;
+    text = `«${age[1]}» toifasida haqiqiy ovoz hali yoʻq: bu tizimda faqat F1, M1 va Saida bor, ularning yoshi rasman aytilmagan.`;
     if (S.age === "bobo" || S.age === "buvi" || S.age === "katta") more += `<button type="button" class="btn secondary small" data-manner="emotional-elderly">«Keksalarcha» uslubi</button>`;
     if (STATUS.engines.some((e) => !e.local && e.available)) more += `<button type="button" class="btn secondary small" data-go-system>Google personajlari</button>`;
     more += `<p>Haqiqiy ovoz qoʻshish uchun shu odamning yozma roziligi va bir soatcha toza yozuvi kerak: yoʻriqnomasi loyihaning <b>OVOZ_QOSHISH.md</b> faylida.</p>`;
@@ -597,6 +599,9 @@ function pickVoice(id) {
   });
   if ($("#sheet").open) closeSheet();
   else if (S.role) { S.role = ""; drawVoices(); }
+  const lack = models().find((m) => m.voice === id && ["absent", "error"].includes(m.state));
+  if (lack) toast(`Bu ovozni bir marta yuklab olish kerak: ${fmtNum(lack.mb)} MB.`, "info", 7000, { label: "Yuklab olish", run: () => modelDo(lack.key, "POST") });
+  drawModelCard();
   if (role && document.activeElement === document.body) focusRole(role);
 }
 function mark(id) {

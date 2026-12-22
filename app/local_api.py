@@ -16,7 +16,7 @@ from .config import settings
 from .guard import RateLimiter, admin
 from .library import ID, library, new_id, public_id
 from .tts import DEFAULT_ENGINE, ENGINES, TTSError
-from .tts.gapiring import DEFAULT_QUALITY, QUALITIES, GapiringEngine
+from .tts.gapiring import DEFAULT_QUALITY, MODELS, GapiringEngine
 
 router = APIRouter(dependencies=[Depends(admin)])
 
@@ -30,7 +30,7 @@ def _local() -> GapiringEngine:
 
 
 def _known(name: str) -> str:
-    if name not in QUALITIES:
+    if name not in MODELS:
         raise HTTPException(404, "Bunday model yo\u02bbq.")
     return name
 

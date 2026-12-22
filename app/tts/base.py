@@ -50,11 +50,14 @@ class Voice:
     timbre: float = 0.0
     license: str = ""           # ovoz egasi va litsenziyasi
     age: str = ""               # faqat ma'lum bo'lsa: ogil | qiz | osmir | yosh | katta | bobo | buvi
+    plain: bool = False         # bitta uslubda o'qiydi: ohang va tovush belgilari bu ovozda ishlamaydi
+    here: bool = True           # False - modeli hali yuklab olinmagan: dialogda o'zi tanlanmaydi
+    model: str = ""             # model nomi, tizimning asosiy modelidan boshqa bo'lsa
 
     def as_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "gender": self.gender, "note": self.note, "cloned": self.cloned,
                 "tone": self.tone, "group": self.group, "tags": self.tags, "real": self.real, "base": self.base,
-                "license": self.license, "age": self.age}
+                "license": self.license, "age": self.age, "plain": self.plain, "here": self.here, "model": self.model}
 
 
 @dataclass
@@ -140,6 +143,10 @@ class TTSEngine:
         """Hozir ovozlashtirsa bo'ladimi. Bo'lmasa TTSError: nima qilish kerakligi yoziladi."""
         if not self.available():
             raise TTSError("Ovozlashtirish hali sozlanmagan: sayt egasi kalit qo\u02bbshishi kerak.", "no_key")
+
+    def lacking(self, voices: set[str], model: str | None) -> list[str]:
+        """Shu ovozlar uchun yuklab olinishi kerak bo'lgan model fayllari."""
+        return []
 
     async def voices(self) -> list[Voice]:
         return []

@@ -182,6 +182,7 @@ class Dialect:
     tones: dict[str, str | None] = field(default_factory=dict)      # umumiy ohang -> shu dvigatel uslubi; None - uddalay olmaydi
     sounds: dict[str, str | None] = field(default_factory=dict)     # umumiy tovush -> matndagi belgisi; None - chiqara olmaydi
     weak: tuple[str, ...] = ()                                      # belgisi bor, lekin ko'pincha eshitilmaydigan tovushlar
+    usual: str | None = None                                        # uslub tanlanmaganda shu kalit qo'yiladi
     paces: bool = False                                             # [tez], [sekin] alohida ohang emas, tanlangan ohangning sur'ati
 
 

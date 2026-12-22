@@ -5,6 +5,7 @@ import asyncio
 import os
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -223,6 +224,8 @@ def local(monkeypatch, tmp_path):
     monkeypatch.setattr(engine.store, "folder", lambda quality: tmp_path)
     monkeypatch.setattr(engine.speaker, "load", load)
     monkeypatch.setattr(engine.speaker, "say", model.say)
+    monkeypatch.setattr(engine.speaker, "say_saida",
+                        lambda folder, text, pace, seed: model.say(text, "saida", engine.default_style, pace, seed, threading.Event()))
     monkeypatch.setattr(engine.speaker, "quality", "")
     return model
 

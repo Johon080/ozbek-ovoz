@@ -297,6 +297,7 @@ label.set-name { margin-bottom: 8px; }
 .model .link { padding: 0; margin-left: 30px; color: var(--cobalt); }
 .model progress { margin: 8px 0 0; }
 .model .warn { color: var(--anor); font-size: 14px; margin: 6px 0 0 30px; }
+.model > span ~ .link, .model > span ~ .warn { margin-left: 0; }
 .music { display: flex; align-items: center; justify-content: space-between; background: var(--porcelain); border-radius: 10px; padding-left: 12px; font-size: 15px; }
 .music span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #music-level { margin-top: 12px; }
