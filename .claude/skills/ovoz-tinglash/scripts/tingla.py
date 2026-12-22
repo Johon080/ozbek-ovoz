@@ -33,6 +33,7 @@ import numpy as np  # noqa: E402
 from app import listen  # noqa: E402
 from app.audio import decode_to_pcm, encode_wav  # noqa: E402
 from app.config import settings  # noqa: E402
+from app.normalize import normalize  # noqa: E402
 from app.tts import close_http, get_engine, render  # noqa: E402
 from app.tts.gemini import gemini_post  # noqa: E402
 
@@ -145,7 +146,7 @@ def show(name: str, rep: listen.Report) -> bool:
 
 async def cmd_file(a) -> bool:
     x = await load(a.audio)
-    rep, words = await listen.inspect(x, RATE, [a.matn] if a.matn else [])
+    rep, words = await listen.inspect(x, RATE, [normalize(a.matn)] if a.matn else [])
     ok = show(Path(a.audio).name, rep)
     print("Eshitilgani:", " ".join(w.text for w in words) or "(soʻz eshitilmadi)")
     return ok
@@ -214,7 +215,7 @@ async def cmd_selftest(a) -> bool:
              "Uning uchta oʻgʻli boʻlib, hammasi juda mehnatkash ekan."]
     if a.audio:
         x = await load(a.audio)
-        texts = [a.matn]
+        texts = [normalize(a.matn)]
     else:
         settings.GEMINI_TTS_MODEL, settings.GEMINI_TTS_FALLBACK = "gemini-3.8-flash-lite-tts", ""
         x = (await render("\n".join(texts), "gemini", "Kore")).track.pcm

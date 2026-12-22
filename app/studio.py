@@ -15,6 +15,7 @@ import secrets
 import time
 import uuid
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree
@@ -245,11 +246,18 @@ def peaks(r: Render, n: int = 640) -> list[int]:
     return [int(v) for v in np.round(100 * (rms / max(rms.max(), 1e-6)) ** 0.75)]
 
 
+def variant(text: str, old: str) -> bool:
+    """Shu matnning yangi varianti (so'zlarining yarmidan ko'pi o'sha) yoki butunlay boshqa matnmi."""
+    a, b = (Counter(re.findall(r"\w+", strip_tags(t).lower())) for t in (text, old))
+    return 2 * sum((a & b).values()) >= 0.5 * (sum(a.values()) + sum(b.values()))
+
+
 def make_meta(rid: str, owner: str, req: TTSRequest, r: Render, voices: list, base: dict | None) -> dict:
     names = {v.id: v.name for v in voices}
     used = list(dict.fromkeys(u.voice for u in r.plan.units))
     who = names.get(used[0], used[0]) if len(used) == 1 else f"{len(used)} ovoz"
-    version = (base or {}).get("version", 0) + 1
+    prev = base if base and variant(req.text, base["request"]["text"]) else None    # tarixda bitta guruhda turadi
+    version = (prev or {}).get("version", 0) + 1
     title = headline(r.plan)
     name = f"{slug(title)}_{slug(who)}" + (f"_v{version}" if version > 1 else "")
     warn = {n["key"]: n["text"] for n in r.notes if n.get("key")}
@@ -259,7 +267,7 @@ def make_meta(rid: str, owner: str, req: TTSRequest, r: Render, voices: list, ba
              for u, (a, b), c in zip(r.plan.units, r.spans, r.clips)]
     return {"id": rid, "owner": owner, "created": time.time(), "title": title, "name": name, "voice": who,
             "duration": round(r.duration, 2), "speed": round(r.speed, 3), "version": version,
-            "root": (base or {}).get("root") or rid, "base": (base or {}).get("id"),
+            "root": (prev or {}).get("root") or rid, "base": (base or {}).get("id"),
             "fresh": r.fresh, "kept": len(r.plan.units) - r.fresh, "lines": lines,
             "captions": [[round(a, 3), round(b, 3), t] for a, b, t in r.captions], "peaks": peaks(r),
             "notes": [n for n in r.notes], "dialog": r.plan.dialog,

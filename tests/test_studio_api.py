@@ -149,6 +149,15 @@ def test_edit_redo_and_older_versions(client, google):
     assert f["fresh"] == 0 and f["duration"] < e["duration"]
 
 
+def test_new_text_is_not_a_variant_of_the_old_one(client):
+    a = make(client, "Bugun havo juda issiq bo'ldi. Hamma ko'lga cho'milgani ketdi.")
+    b = make(client, "Bugun havo juda issiq bo'ldi. Hamma tog'ga dam olgani ketdi.", base=a["id"])
+    c = make(client, "[reklama] Yangi do'konimizga marhamat! Chegirmalar kutmoqda.", base=b["id"])
+    assert (a["version"], b["version"], c["version"]) == (1, 2, 1)
+    assert a["root"] == b["root"] == a["id"] and c["root"] == c["id"]
+    assert b["name"].endswith("_v2") and not c["name"].endswith("_v2")
+
+
 def test_finished_lines_survive_a_failure(client, google, monkeypatch):
     text = "Bobo: Ertak aytib beraymi bolam?\nMalika: Ha bobojon, juda ham xohlayman.\nBola: Men ham eshitaman!"
     real = google.request

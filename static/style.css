@@ -72,10 +72,10 @@ p { margin: 0; }
 /* ------------------------------------------------------------------ yuqori panel */
 .topbar {
   display: flex; align-items: center; gap: 24px;
-  padding: 12px 24px; background: var(--paper); border-bottom: 1px solid var(--line);
+  padding: 6px 24px; background: var(--paper); border-bottom: 1px solid var(--line);
   position: sticky; top: 0; z-index: 10;
 }
-.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
+.brand { display: flex; align-items: center; min-height: 44px; gap: 10px; text-decoration: none; color: var(--ink); }
 .brand span { font-family: var(--font-display); font-weight: 700; font-size: 18px; letter-spacing: -0.02em; font-kerning: none; }
 .brand-mark { width: 26px; height: 26px; flex: none; }
 .nav { display: flex; gap: 4px; }
