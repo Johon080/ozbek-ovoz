@@ -298,6 +298,18 @@ label.set-name { margin-bottom: 8px; }
 .model progress { margin: 8px 0 0; }
 .model .warn { color: var(--anor); font-size: 14px; margin: 6px 0 0 30px; }
 .model > span ~ .link, .model > span ~ .warn { margin-left: 0; }
+.fold { padding: 0; }
+.fold summary { display: flex; align-items: center; justify-content: space-between; min-height: 52px; font-weight: 600; font-size: 16px; cursor: pointer; list-style: none; border-radius: 8px; }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::after { content: ""; width: 9px; height: 9px; margin: 0 6px 4px 0; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.fold[open] summary::after { transform: rotate(225deg); margin-bottom: -4px; }
+.fold-in { padding-bottom: 14px; font-size: 15px; line-height: 1.5; }
+.fold-in > * + * { margin-top: 10px; }
+.fold-in ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+.fold-in textarea { display: block; width: 100%; font-size: 16px; resize: vertical; }
+.fold-in img { display: block; width: 208px; height: 208px; margin: 12px auto 0; border-radius: 12px; }
+.fold-in .address { overflow-wrap: anywhere; text-align: center; font-weight: 600; }
+.fold-do { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .music { display: flex; align-items: center; justify-content: space-between; background: var(--porcelain); border-radius: 10px; padding-left: 12px; font-size: 15px; }
 .music span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #music-level { margin-top: 12px; }

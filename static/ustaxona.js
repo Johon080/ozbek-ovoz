@@ -281,7 +281,7 @@ function drawModels() {
   const at = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.model || document.activeElement.value : "";
   box.innerHTML = list.map((m) => {
     const on = m === modelChosen(), pct = Math.round(m.progress * 100);
-    const act = m.state === "ready" ? (m.key === system().default_model ? "" : `<button type="button" class="link" data-model-drop="${m.key}">Faylini oʻchirish</button>`)
+    const act = !STATUS.personal ? "" : m.state === "ready" ? (m.key === system().default_model ? "" : `<button type="button" class="link" data-model-drop="${m.key}">Faylini oʻchirish</button>`)
       : m.state === "loading" ? `<button type="button" class="link" data-model-drop="${m.key}">Toʻxtatish</button>`
       : `<button type="button" class="link" data-model="${m.key}">Yuklab olish, ${fmtNum(m.mb)} MB</button>`;
     const about = `<span><b>${esc(m.label)}</b><small>${esc(m.note)}. ${fmtNum(m.mb)} MB, ishlaganda ${fmtNum(m.memory)} MB xotira.</small></span>`;
@@ -299,7 +299,7 @@ function drawModelCard() {
     const pct = Math.round(m.progress * 100);
     const said = m.state === "loading" ? `<p><b>${m.voice ? "Saida ovozi" : "Gapiring modeli"} yuklab olinyapti: ${pct}%</b> Bu bir marta, ${fmtNum(m.mb)} MB. Keyin internetsiz ham ishlaydi, matningiz kompyuterdan chiqmaydi.</p>`
       : m.state === "error" ? `<p><b>Model yuklanmadi.</b> ${esc(m.error)}</p>` : `<p><b>${m.voice ? "Saida ovozini" : "Gapiring modelini"} bir marta yuklab olish kerak: ${fmtNum(m.mb)} MB.</b> Keyin internetsiz, bepul va cheksiz ishlaydi.</p>`;
-    const html = `${said}${m.state === "loading" ? `<progress max="100" value="${pct}">${pct}%</progress>` : `<button type="button" class="btn" data-model="${m.key}">${m.state === "error" ? "Qayta urinish" : "Yuklab olish"}</button>`}`;
+    const html = `${said}${m.state === "loading" ? `<progress max="100" value="${pct}">${pct}%</progress>` : STATUS.personal ? `<button type="button" class="btn" data-model="${m.key}">${m.state === "error" ? "Qayta urinish" : "Yuklab olish"}</button>` : ""}`;
     if (box.innerHTML !== html) box.innerHTML = html;
   }
   if (models().some((x) => x.state === "loading")) watchModels();
@@ -331,6 +331,77 @@ async function modelDo(name, method) {
   } catch (e) { toast(e.message, "error", 7000); }
 }
 
+/* ====================================================================== shu kompyuter: telefon, kalitlar, toʻxtatish */
+/* Faqat dastur oʻrnatilgan kompyuterning oʻzida (localhost) koʻrinadi: server ham telefondan kelgan bunday soʻrovni bajarmaydi */
+const atHome = () => Boolean(STATUS && STATUS.personal) && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+function drawHome() { $("#home-set").hidden = !atHome(); }
+
+function drawPhone(st) {
+  const box = $("#phone-box"), button = (what, label) => `<button type="button" class="btn${what === "off" || what === "copy" ? " secondary" : ""}" data-phone="${what}">${label}</button>`;
+  const why = "Telefoningizda shu saytning oʻzi ochiladi, ovozni esa shu kompyuter tayyorlaydi.";
+  if (!st) { box.innerHTML = "<p>Tekshirilyapti…</p>"; return; }
+  box.innerHTML = {
+    xato: () => `<p>${esc(st.text)}</p><div class="fold-do">${button("look", "Qayta tekshirish")}</div>`,
+    ornatish: () => `<p>${why} Ikkalasini bepul Tailscale dasturi bogʻlaydi: internetga port ochilmaydi, faqat sizning qurilmalaringiz kiradi.</p>
+      <ol><li>Kompyuterga va telefonga <a href="https://tailscale.com/download" target="_blank" rel="noopener">Tailscale</a> oʻrnating.</li><li>Ikkalasida bitta akkaunt bilan kiring.</li><li>Shu yerga qaytib, tugmani bosing.</li></ol>
+      <div class="fold-do">${button("look", "Oʻrnatdim, tekshirish")}</div><p class="hint">Tailscale shaxsiy foydalanish uchun bepul.</p>`,
+    kirish: () => `<p>Tailscale bu kompyuterda ishlamayapti. Dasturni oching va akkauntingizga kiring: telefonda ham shu akkaunt boʻlsin.</p><div class="fold-do">${button("look", "Qayta tekshirish")}</div>`,
+    tayyor: () => `<p>${why} Tailscale tayyor: faqat sizning akkauntingizdagi qurilmalar kira oladi.</p><div class="fold-do">${button("on", "Yoqish")}</div>`,
+    ruxsat: () => `<p>Tailscale bir marta ruxsat soʻrayapti. Sahifani ochib, «Enable» tugmasini bosing, keyin shu yerda «Yoqish»ni yana bosing.</p>
+      <div class="fold-do"><a class="btn secondary" href="${esc(st.url)}" target="_blank" rel="noopener">Ruxsat sahifasi</a>${button("on", "Yoqish")}</div>`,
+    yoqilgan: () => `<p>Telefon kamerasini kodga qarating yoki manzilni yozing. Telefonda Tailscale yoqilgan boʻlsin, kompyuter esa uxlab qolmasin.</p>
+      ${st.qr ? `<img src="${esc(st.qr)}" width="208" height="208" alt="Telefon uchun QR kod">` : ""}<p class="address" translate="no">${esc(st.url)}</p>
+      <div class="fold-do">${button("copy", "Manzilni nusxalash")}${button("off", "Oʻchirish")}</div><p class="hint">Telefonda sahifani «Bosh ekranga qoʻshish» orqali ilova qilib qoʻysa boʻladi.</p>`,
+  }[st.step]();
+  box.dataset.url = st.url || "";
+}
+async function phoneDo(what) {
+  if (what === "copy") {
+    const url = $("#phone-box").dataset.url;
+    try { await navigator.clipboard.writeText(url); toast("Manzil nusxalandi."); } catch (e) { window.prompt(Til.say("Manzilni nusxalang:"), url); }
+    return;
+  }
+  if (what === "look") drawPhone(null);
+  else for (const b of $$("#phone-box button")) b.disabled = true;
+  try { drawPhone(await (what === "look" ? api("/api/phone") : api("/api/phone", { json: { on: what === "on" } }))); }
+  catch (e) { drawPhone({ step: "xato", text: e.message }); }
+  const next = $("#phone-box .btn");
+  if (next) next.focus({ preventScroll: true });
+}
+
+function drawKeys(st) {
+  $("#keys-now").textContent = st.count ? `Qoʻyilgan kalitlar: ${st.count} ta (${st.ends.map((x) => `…${x}`).join(", ")}). Yangisi yozilsa, eskilari oʻrnini oladi.`
+    : "Kalit qoʻyilmagan. U faqat Google ovozlari uchun kerak: Gapiring va Saida kalitsiz ishlaydi.";
+  $("#keys-drop").hidden = !st.count;
+}
+async function saveKeys(keys) {
+  try {
+    const st = await api("/api/keys", { json: { keys } });
+    $("#keys").value = "";
+    drawKeys(st);
+    await loadStatus();
+    drawSystems();
+    toast(st.count ? "Kalit saqlandi. Google ovozlari ochiq." : "Kalitlar oʻchirildi.");
+  } catch (e) { toast(e.message, "error", 7000); }
+}
+async function stopApp() {
+  if (!window.confirm(Til.say("Dastur toʻxtatilsinmi? Tayyorlanayotgan ovoz ham toʻxtaydi."))) return;
+  try { await api("/api/stop", { method: "POST" }); } catch (e) { toast(e.message, "error", 7000); return; }
+  S.ready = false;
+  if ($("#sheet").open) $("#sheet").close();
+  $("#offline p").textContent = "Dastur toʻxtatildi. Qayta ochish uchun ish stolidagi «Oʻzbek Ovoz» belgisini bosing.";
+  $("#offline").hidden = false;
+  $("#offline").scrollIntoView({ block: "center" });
+}
+function setupHome() {
+  $("#phone-set").addEventListener("toggle", (e) => { if (e.target.open) phoneDo("look"); });
+  $("#phone-box").addEventListener("click", (e) => { const b = e.target.closest("[data-phone]"); if (b) phoneDo(b.dataset.phone); });
+  $("#keys-set").addEventListener("toggle", async (e) => { if (e.target.open) try { drawKeys(await api("/api/keys")); } catch (err) { toast(err.message, "error"); } });
+  $("#keys-save").addEventListener("click", () => { const keys = $("#keys").value.trim(); if (keys) saveKeys(keys); else $("#keys").focus(); });
+  $("#keys-drop").addEventListener("click", () => { if (window.confirm(Til.say("Hamma Google kalitlari oʻchirilsinmi?"))) saveKeys(""); });
+  $("#stop-app").addEventListener("click", stopApp);
+}
+
 /* Model muallifi: litsenziya talab qiladi, ovozlar roʻyxati tagida va sahifa oxirida turadi */
 function drawCredit() {
   const sys = STATUS && S.set.engine ? system() : null, html = sys && sys.local
@@ -341,6 +412,7 @@ function drawCredit() {
 
 /* ====================================================================== */
 function setupWorkshop() {
+  setupHome();
   const rows = $("#rows");
   rows.addEventListener("input", (e) => { if (e.target.dataset.k === "body") { fitRow(e.target); rowChanged(e.target.closest("li"), "body", e.target.value); } });
   rows.addEventListener("change", (e) => { if (e.target.tagName === "SELECT") rowChanged(e.target.closest("li"), e.target.dataset.k, e.target.value); });

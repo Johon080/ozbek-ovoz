@@ -39,6 +39,9 @@ class Settings:
     def __init__(self) -> None:
         _load_dotenv(BASE_DIR / ".env")
         e = os.environ.get
+        # Shaxsiy kompyuterdagi nusxa (ornat.sh / ornat.ps1): bitta egasi bor, disk ham, navbat ham o'ziniki.
+        # Tarix hamma qurilmalarda bitta (telefon va kompyuter), begona sayt nomidan kirilmaydi (app/own.py)
+        own = self.PERSONAL = _bool(e("PERSONAL"), False)
 
         # --- Umumiy ---
         self.API_KEY = e("API_KEY", "")                    # tashqi agentlar/saytlar uchun X-API-Key
@@ -49,11 +52,9 @@ class Settings:
         self.MAX_TTS_CHARS = _int(e("MAX_TTS_CHARS"), 20000)
         self.LOCAL_MAX_CHARS = _int(e("LOCAL_MAX_CHARS"), 100000)  # shu kompyuterdagi modelda bitta audio (taxminan 2-3 soat)
         self.MAX_DAY_CHARS = _int(e("MAX_DAY_CHARS"), 60000)       # bitta mehmonga bir kunda (hamma limitni yeb qo'ymasin)
-        self.WAV_MINUTES = _int(e("WAV_MINUTES"), 15)              # shundan uzun audio WAV qilib berilmaydi (disk to'lmasin)
-        # Shaxsiy kompyuterdagi nusxa: tarix hamma qurilmalarda bitta (telefon va kompyuter), begona sayt nomidan kirilmaydi
-        self.PERSONAL = _bool(e("PERSONAL"), False)
-        self.RENDER_KEEP_DAYS = _int(e("RENDER_KEEP_DAYS"), 14)    # tayyor audio necha kun saqlanadi
-        self.RENDER_STORE_MB = _int(e("RENDER_STORE_MB"), 260)     # hammasi uchun disk joyi
+        self.WAV_MINUTES = _int(e("WAV_MINUTES"), 180 if own else 15)          # shundan uzun audio WAV qilib berilmaydi (disk to'lmasin)
+        self.RENDER_KEEP_DAYS = _int(e("RENDER_KEEP_DAYS"), 3650 if own else 14)   # tayyor audio necha kun saqlanadi
+        self.RENDER_STORE_MB = _int(e("RENDER_STORE_MB"), 5000 if own else 260)    # hammasi uchun disk joyi (to'lsa, eskisi o'chadi)
 
         # --- Kompaniya / agent ---
         self.COMPANY_NAME = e("COMPANY_NAME", "Kompaniya")
@@ -86,7 +87,7 @@ class Settings:
         self.GAPIRING_AUTO_DOWNLOAD = _bool(e("GAPIRING_AUTO_DOWNLOAD"), True)     # birinchi ishga tushishda tez model o'zi yuklanadi
 
         # --- Qo'ng'iroq uchun standart ovoz/eshitish ---
-        self.ENABLED_ENGINES = e("ENABLED_ENGINES", "")   # masalan: gemini
+        self.ENABLED_ENGINES = e("ENABLED_ENGINES", "") or ("gapiring,gemini" if own else "")   # masalan: gemini
         self.CALL_TTS_ENGINE = e("CALL_TTS_ENGINE", "edge")
         self.CALL_TTS_VOICE = e("CALL_TTS_VOICE", "madina")
         self.CALL_STT_ENGINE = e("CALL_STT_ENGINE", "auto")   # auto | elevenlabs | gemini

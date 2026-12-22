@@ -208,7 +208,7 @@ def test_every_private_route_needs_login(client, auth):
     from fastapi.routing import APIRoute
     from app.main import admin, admin_strict, local_only
     open_paths = {"/widget", "/widget.js", "/healthz", "/api/renders/{name}", "/api/audio/{pub}/{name}", "/api/widget/config",
-                  "/api/widget/chat", "/api/widget/voice", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/favicon.ico"}
+                  "/api/widget/chat", "/api/widget/voice", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/favicon.ico", "/sw.js"}
     routes = [r for one in main.app.routes for r in getattr(getattr(one, "original_router", None), "routes", [one])]
     assert {"/api/jobs", "/api/history", "/api/campaigns"} <= {getattr(r, "path", "") for r in routes}
     for route in routes:                           # /twilio/... yo'llari Twilio imzosi bilan tekshiriladi

@@ -283,6 +283,19 @@
             <span class="set-name">Ovoz modellari</span>
             <div class="models" id="models" role="radiogroup" aria-label="Ovoz modellari"></div>
           </div>
+          <div id="home-set" hidden>
+            <details class="set fold" id="phone-set"><summary>Telefondan ulanish</summary><div class="fold-in" id="phone-box"></div></details>
+            <details class="set fold" id="keys-set"><summary>Google kalitlari</summary>
+              <div class="fold-in">
+                <p id="keys-now"></p>
+                <label class="sr-only" for="keys">Google AI Studio kalitlari</label>
+                <textarea id="keys" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Kalitni shu yerga qoʻying" translate="no"></textarea>
+                <div class="fold-do"><button type="button" class="btn" id="keys-save">Saqlash</button><button type="button" class="link" id="keys-drop" hidden>Kalitlarni oʻchirish</button></div>
+                <p class="hint">Bepul kalit: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. U faqat shu kompyuterdagi faylda turadi. Google ovozi tanlanganda matn Google serveriga yuboriladi.</p>
+              </div>
+            </details>
+            <button type="button" class="link" id="stop-app"><svg class="i"><use href="#i-stop"/></svg><span>Dasturni toʻxtatish</span></button>
+          </div>
           <label class="switch"><input type="checkbox" id="numbers" checked><span>Son va sanalarni soʻz bilan oʻqish</span></label>
           <label class="switch"><input type="checkbox" id="dialog" checked><span>«Ism: gap» qatorlarini dialog deb oʻqish</span></label>
           <button type="button" class="link" id="reset" hidden><svg class="i"><use href="#i-redo"/></svg><span>Hammasini asliga qaytarish</span></button>

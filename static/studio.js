@@ -1318,7 +1318,7 @@ function drawMine() {
   const items = S.mine.items;
   drawShelf();
   $("#mine-note").textContent = S.shelf === "loyiha" ? "Loyihada matn, ovozlar va hamma sozlamalar saqlanadi."
-    : `Har bir audio ${S.mine.keep_days} kun saqlanadi va ${STATUS.personal ? "shu kompyuterda turadi" : "faqat shu brauzerda koʻrinadi"}.`;
+    : STATUS.personal ? "Hamma audio shu kompyuterda saqlanadi. Joy tugasa, eng eskisi oʻzi oʻchadi." : `Har bir audio ${S.mine.keep_days} kun saqlanadi va faqat shu brauzerda koʻrinadi.`;
   const groups = new Map();
   for (const it of items) groups.set(it.root, [...(groups.get(it.root) || []), it]);
   const row = (it, older) => `<li class="${older ? "older" : ""}"><div class="take ${S.result && S.result.id === it.id ? "now" : ""}" data-id="${it.id}">
@@ -1433,7 +1433,7 @@ async function switchSystem(name) {
 }
 const tellLimit = () => { if (S.limit && !S.job && !local()) fault(`Bugungi limit tugagan. Yangi limit soat ${hour(S.limit.until)} da ochiladi.`, true); };
 function drawEverything() {
-  drawSystems(); drawStarts(); drawTools(); if (S.tray) drawTray(); drawVoices(); drawWho(); drawSettings(); drawLexicon(); drawCheck(); onText(); drawRows(true);
+  drawSystems(); drawStarts(); drawTools(); if (S.tray) drawTray(); drawVoices(); drawWho(); drawSettings(); drawLexicon(); drawHome(); drawCheck(); onText(); drawRows(true);
 }
 function setupSystems() {
   const box = $("#systems");
@@ -1456,7 +1456,7 @@ async function connect() {
     await useSystem((usable.find((e) => e.name === S.set.engine) || usable.find((e) => e.name === STATUS.default_engine) || usable[0]).name);
     store("shaxsiy", STATUS.personal ? "1" : "");
   } catch (e) {
-    const home = e.code === "offline" && store("shaxsiy");
+    const home = (e.code === "offline" || [502, 503, 504].includes(e.status)) && store("shaxsiy");
     $("#offline p").textContent = home ? "Server oʻchiq: kompyuterda «Oʻzbek Ovoz» dasturini oching, keyin qayta ulaning. Matningiz shu yerda saqlangan." : e.message;
     $("#offline").hidden = false;
     return;
@@ -1489,5 +1489,6 @@ function startPage() {
   const ownDraft = () => { try { return sessionStorage.getItem("ovoz.draft"); } catch (e) { return null; } };
   $("#text").value = $("#text").value || (ownDraft() ?? store("draft") ?? "");
   $("#starts").hidden = Boolean(text());
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});      // ilova qilib oʻrnatish uchun
   connect();
 }

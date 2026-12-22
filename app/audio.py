@@ -5,6 +5,7 @@ import asyncio
 import io
 import os
 import re
+import subprocess
 import tempfile
 import wave
 from dataclasses import dataclass, field
@@ -17,6 +18,7 @@ from .config import settings
 from .scene import AMBIENCE, ambience_file, effects_track
 
 FFMPEG = os.environ.get("FFMPEG_BIN", "ffmpeg")
+QUIET = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}       # Windows'da qora oyna chiqmasin
 
 # ElevenLabs/Edge kabi dvigatellar uchun "taqlid" effektlari (faqat haqiqiy emotsiyasi yo'q dvigatelda)
 FX_FILTERS = {
@@ -76,7 +78,7 @@ async def _ffmpeg(args: list[str], data=None, timeout: float = 120, level: str =
         proc = await asyncio.create_subprocess_exec(
             FFMPEG, "-hide_banner", "-nostats", "-loglevel", level, *args,
             stdin=file or (asyncio.subprocess.DEVNULL if data is None else asyncio.subprocess.PIPE),
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **QUIET)
         try:
             out, err = await asyncio.wait_for(proc.communicate(data), timeout=timeout)
         except asyncio.TimeoutError:

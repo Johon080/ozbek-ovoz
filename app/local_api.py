@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from . import studio
 from .config import settings
-from .guard import RateLimiter, admin
+from .guard import RateLimiter, admin, admin_strict
 from .library import ID, library, new_id, public_id
 from .tts import DEFAULT_ENGINE, ENGINES, TTSError
 from .tts.gapiring import DEFAULT_QUALITY, MODELS, GapiringEngine
@@ -29,6 +29,12 @@ def _local() -> GapiringEngine:
     return engine
 
 
+async def keeper(request: Request) -> None:
+    """Model fayllarini kompyuter egasi boshqaradi; umumiy saytda mehmon emas, faqat paroli bor admin."""
+    if not settings.PERSONAL:
+        await admin_strict(request)
+
+
 def _known(name: str) -> str:
     if name not in MODELS:
         raise HTTPException(404, "Bunday model yo\u02bbq.")
@@ -42,7 +48,7 @@ async def api_models():
     return {"available": engine.available(), "trouble": engine.trouble(), "default": DEFAULT_QUALITY, "models": engine.models()}
 
 
-@router.post("/api/models/{name}", status_code=202)
+@router.post("/api/models/{name}", status_code=202, dependencies=[Depends(keeper)])
 async def api_model_get(name: str):
     """Modelni fonda yuklab olishni boshlaydi. Uzilib qolgan bo'lsa, kelgan joyidan davom etadi."""
     engine, name = _local(), _known(name)
@@ -52,7 +58,7 @@ async def api_model_get(name: str):
     return engine.store.status(name)
 
 
-@router.delete("/api/models/{name}")
+@router.delete("/api/models/{name}", dependencies=[Depends(keeper)])
 async def api_model_remove(name: str):
     """Yuklanayotgan bo'lsa to'xtatadi (kelgani saqlanadi), tayyor bo'lsa faylini o'chiradi."""
     engine, name = _local(), _known(name)

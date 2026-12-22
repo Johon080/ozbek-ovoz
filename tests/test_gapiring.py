@@ -542,6 +542,8 @@ def test_lines_say_their_style(client):
 
 def test_models_can_be_managed(client, monkeypatch):
     calls = []
+    monkeypatch.setattr(settings, "PERSONAL", True)                                     # umumiy saytda mehmonga yopiq: test_own.py
+    client.base_url = "http://localhost"
     monkeypatch.setattr(ENGINE.store, "start", lambda q: calls.append(("start", q)))
     monkeypatch.setattr(ENGINE.store, "remove", lambda q: calls.append(("remove", q)))
     m = client.get("/api/models").json()
@@ -567,6 +569,7 @@ def test_projects_are_saved_and_private(client):
 
 def test_personal_computer_shows_one_library_everywhere(client, monkeypatch):
     monkeypatch.setattr(settings, "PERSONAL", True)
+    client.base_url = "http://localhost"
     client.post("/api/projects", json={"name": "Umumiy", "data": {}})
     res = make(client)
     client.cookies.clear()                                                              # telefon: boshqa brauzer
@@ -585,6 +588,7 @@ def test_own_computer_queues_new_jobs(client, local, monkeypatch):
     while any(j.active for j in studio.jobs.values()):
         time.sleep(0.05)
     monkeypatch.setattr(settings, "PERSONAL", True)
+    client.base_url = "http://localhost"
     made = start()
     assert {r.status_code for r in made} == {202} and any(r.json()["ahead"] for r in made)
     end, ids = time.time() + 30, [r.json()["id"] for r in made]

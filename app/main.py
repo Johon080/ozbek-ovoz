@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import hashlib
 import importlib
 import io
 import itertools
@@ -27,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import local_api, studio
+from . import local_api, own, studio
 from .agent.brain import AgentBrain
 from .agent.scenarios import SCENARIOS, build_system_prompt, scenario_list
 from .agent.session import GREETING_EVENT, CallSession
@@ -106,7 +107,7 @@ async def lifespan(app: FastAPI):
         log.info("AudioSocket server: %s:%s", settings.AUDIOSOCKET_HOST, settings.AUDIOSOCKET_PORT)
     if agent_ready():                                      # birinchi suhbatdosh kutib qolmasin
         await asyncio.to_thread(importlib.import_module, "anthropic")
-    if not auth_configured():
+    if not auth_configured() and not settings.PERSONAL:
         log.warning("ADMIN_PASSWORD o'rnatilmagan: panel parolsiz ochiq, qo'ng'iroq va klonlash o'chiq. "
                     "Internetga chiqarishdan oldin .env da ADMIN_PASSWORD o'rnating.")
     try:
@@ -200,7 +201,14 @@ def api_docs():
 
 @app.get("/healthz", include_in_schema=False)
 def healthz():
-    return {"ok": True, "version": VERSION}
+    home = {"home": hashlib.sha256(str(BASE_DIR).encode()).hexdigest()[:12]} if settings.PERSONAL else {}     # yurgiz.py uchun
+    return {"ok": True, "version": VERSION, **home}
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    """Sahifani ilova qilib o'rnatganda (PWA) server o'chiq bo'lsa ham ochilib, aniq xabar berishi uchun."""
+    return FileResponse(STATIC / "sw.js", media_type="application/javascript", headers={"Cache-Control": "no-cache"})
 
 
 def agent_ready() -> bool:
@@ -254,6 +262,7 @@ async def api_status():
 studio.custom_voices = lambda engine: db().voices(engine)
 app.include_router(studio.router)
 app.include_router(local_api.router)
+app.include_router(own.router)
 
 
 @app.post("/api/voices/clone", dependencies=[Depends(admin_strict)])

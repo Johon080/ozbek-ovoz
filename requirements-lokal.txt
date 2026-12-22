@@ -1,0 +1,7 @@
+# Oʻz kompyuterida ishlatish uchun qoʻshimcha: lokal ovoz (Gapiring, Saida), ffmpeg va telefon uchun QR kod.
+# Railway va Docker bularni oʻrnatmaydi. onnxruntime 1.23.2: Intel va M-seriyali Mac, Windows va Linux uchun bitta versiya.
+gapiring==0.2.1
+tokenizers==0.22.1
+onnxruntime==1.23.2
+imageio-ffmpeg==0.8.2
+segno==1.6.6

@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
+from . import own
 from .config import BASE_DIR, settings
 from .guard import admin, admin_strict
 
@@ -75,7 +76,10 @@ class Front:
         self.app = app
 
     async def __call__(self, scope, receive, send):
+        why = own.refuse(scope) if settings.PERSONAL and scope["type"] in ("http", "websocket") else None
         if scope["type"] != "http":
+            if why:
+                return await send({"type": "websocket.close", "code": 1008})
             return await self.app(scope, receive, send)
         path, head = scope["path"], scope["method"] == "HEAD"
         if head:                                       # havola ko'rinishini tekshiruvchilar HEAD yuboradi
@@ -107,6 +111,8 @@ class Front:
                 message = {"type": "http.response.body", "body": b"", "more_body": message.get("more_body", False)}
             await send(message)
 
+        if why:
+            return await _answer(Request(scope), 403, why)(scope, receive, out)
         limit = _limit_for(path)
         length = dict(scope["headers"]).get(b"content-length", b"")
         if length.isdigit() and int(length) > limit:
