@@ -7,11 +7,12 @@ import numpy as np
 import pytest
 
 from app import cutter, listen
-from app.audio import AudioError, decode_to_pcm, encode_wav, loudness, master, probe_audio
+from app.audio import AudioError, clean_music, decode_to_pcm, encode_flac, encode_wav, loudness, master
 from app.names import gender, role
 from app.tts import gemini, make_plan, reading_changes, render
 from app.tts.base import RATE, TTSError, Voice, chunk_text, sentences
 from app.tts.render import caption_pieces
+from conftest import FakeStudio
 
 run = asyncio.run
 VOICES = run(gemini.GeminiEngine().voices())
@@ -19,54 +20,6 @@ VOICES = run(gemini.GeminiEngine().voices())
 
 def plan(text, voice="Kore", **k):
     return make_plan(text, VOICES, voice, **k)
-
-
-# ====================================================================== soxta Google
-class Studio:
-    """Har gapni uzunligiga mos ohang bilan "o'qiydi"; hear() shu gaplarning so'zlari va vaqtini qaytaradi."""
-
-    def __init__(self):
-        self.bodies, self.models = [], []
-        self.drop: dict[int, str] = {}        # so'rov raqami -> shu so'rovda aytilmay qoladigan so'z
-        self.heard: dict[int, list] = {}
-        self.gap = 0.35
-
-    async def request(self, body, wait=90, fast=False):
-        n = len(self.bodies)
-        self.bodies.append(body)
-        lines = [s for p in body["contents"][0]["parts"] for line in p["text"].split("\n") for s in sentences(line)]
-        rng = np.random.default_rng(n)
-        track, words, at = [np.zeros(int(RATE * 0.1))], [], 0.1
-        for line in lines:
-            spoken = cutter.bare(line).split()
-            if self.drop.get(n):
-                spoken = [w for w in spoken if self.drop[n] not in w]
-            for w in spoken:
-                dur = 0.05 + 0.055 * len(w)
-                t = np.arange(int(RATE * dur)) / RATE
-                pitch = 2 * np.pi * (150 + 90 * rng.random()) * t
-                tone = (np.sin(pitch) + 0.5 * np.sin(2 * pitch + 1)) * np.hanning(len(t)) ** 0.5 * (0.2 + 0.1 * rng.random())
-                track.append(tone + rng.normal(0, 2e-4, len(t)))
-                words.append(listen.Word(w, at))
-                at += len(t) / RATE
-            pause = int(RATE * self.gap)
-            track.append(rng.normal(0, 2e-4, pause))
-            at += pause / RATE
-        pcm = (np.concatenate(track) * 32767).astype(np.int16)
-        self.heard[len(pcm)] = words
-        return pcm, "model"
-
-    async def hear(self, x, rate, model="", timeout=45):
-        return self.heard.get(len(x))
-
-
-@pytest.fixture
-def studio(monkeypatch):
-    s = Studio()
-    monkeypatch.setattr(gemini, "request_audio", s.request)
-    monkeypatch.setattr(listen, "hear", s.hear)
-    monkeypatch.setattr(gemini.settings, "GEMINI_API_KEY", "k1")
-    return s
 
 
 # ====================================================================== matn -> reja
@@ -291,7 +244,7 @@ def test_compare_ignores_spelling_but_not_lost_words():
 
 def test_cutter_on_silences():
     texts = ["Birinchi gap ancha uzun yozilgan bo\u02bblsin.", "Ikkinchisi.", "Uchinchi gap ham o\u02bbrtacha uzunlikda."]
-    s = Studio()
+    s = FakeStudio()
     pcm, _ = run(s.request({"contents": [{"parts": [{"text": "\n".join(texts)}]}]}))
     x = pcm / 32768
     spans, trust = cutter.cut(x, RATE, texts)
@@ -319,9 +272,13 @@ def test_master_loudness_speed_music():
         assert len(await decode_to_pcm(mixed, 8000)) / 8000 == pytest.approx(length, abs=0.15)
         low, _ = await master(x, RATE, pitch=-3)
         assert len(await decode_to_pcm(low, 8000)) / 8000 == pytest.approx(len(x) / RATE, abs=0.15)
-        assert await probe_audio(song) == pytest.approx(3, abs=0.05)
-        with pytest.raises(AudioError, match="audio emas"):
-            await probe_audio(b"%PDF-1.7 bu musiqa emas" * 50)
+        ready, seconds = await clean_music(song)
+        assert ready[:2] in (b"ID", b"\xff\xfb") and seconds == pytest.approx(3, abs=0.1)
+        for junk in (b"%PDF-1.7 bu musiqa emas" * 50, b"#EXTM3U\n#EXTINF:1,\nfile:///etc/passwd\n", b""):
+            with pytest.raises(AudioError, match="musiqa emas"):
+                await clean_music(junk)
+        flac = await encode_flac(x, RATE)
+        assert np.abs((await decode_to_pcm(flac, RATE)) / 32767 - x).max() < 1e-3
     run(go())
 
 

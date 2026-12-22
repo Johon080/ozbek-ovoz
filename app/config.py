@@ -47,6 +47,9 @@ class Settings:
         self.DATA_DIR = Path(e("DATA_DIR", str(BASE_DIR / "data")))
         self.TIMEZONE = e("TIMEZONE", "Asia/Tashkent")
         self.MAX_TTS_CHARS = _int(e("MAX_TTS_CHARS"), 20000)
+        self.MAX_DAY_CHARS = _int(e("MAX_DAY_CHARS"), 60000)       # bitta mehmonga bir kunda (hamma limitni yeb qo'ymasin)
+        self.RENDER_KEEP_DAYS = _int(e("RENDER_KEEP_DAYS"), 14)    # tayyor audio necha kun saqlanadi
+        self.RENDER_STORE_MB = _int(e("RENDER_STORE_MB"), 260)     # hammasi uchun disk joyi
 
         # --- Kompaniya / agent ---
         self.COMPANY_NAME = e("COMPANY_NAME", "Kompaniya")

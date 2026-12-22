@@ -176,7 +176,7 @@ async def gemini_post(url: str, body: dict, wait: float = 60) -> tuple[int, obje
             return status, payload
 
 
-def _clock(ts: float) -> str:
+def clock(ts: float) -> str:
     return datetime.fromtimestamp(ts, ZoneInfo(settings.TIMEZONE)).strftime("%H:%M")
 
 
@@ -188,7 +188,7 @@ def _explain(status: int, payload: object, model: str) -> TTSError:
     if status == 429:
         until = limited_until(model) or time.time() + 30
         if until - time.time() > 600:
-            return TTSError(f"Bugungi limit tugadi. Yangi limit soat {_clock(until)} da ochiladi.", "limit_day", until)
+            return TTSError(f"Bugungi limit tugadi. Yangi limit soat {clock(until)} da ochiladi.", "limit_day", until)
         return TTSError("Google hozir band. Yarim daqiqadan keyin qayta bosing.", "limit_minute", until)
     if status in (401, 403):
         return TTSError("Google kalitlari ishlamayapti. Sayt egasi kalitni yangilashi kerak.", "no_key")

@@ -1,6 +1,7 @@
 """Testlar tashqi xizmatlarsiz ishlaydi: Claude, ovoz va telefon xizmatlari soxta (fake) obyektlar bilan almashtiriladi."""
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 import tempfile
@@ -21,7 +22,10 @@ os.environ["DIALER_ENABLED"] = "false"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from app import cutter, listen  # noqa: E402
 from app.db import DB  # noqa: E402
+from app.tts import gemini  # noqa: E402
+from app.tts.base import RATE, sentences  # noqa: E402
 
 
 @pytest.fixture
@@ -121,3 +125,67 @@ class FakeSTT:
 
     async def transcribe(self, wav: bytes) -> str:
         return self.texts.pop(0) if self.texts else ""
+
+
+# ---------------------------------------------------------------- soxta Google ovozi
+class FakeStudio:
+    """Har gapni uzunligiga mos ohang bilan "o'qiydi"; hear() shu gaplarning so'zlari va vaqtini qaytaradi."""
+
+    def __init__(self):
+        self.bodies, self.models = [], []
+        self.drop: dict[int, str] = {}        # so'rov raqami -> shu so'rovda aytilmay qoladigan so'z
+        self.heard: dict[int, list] = {}
+        self.gap = 0.35
+        self.slow = 0.0                       # javobgacha kutish, soniya
+        self.fail: Exception | None = None
+
+    async def request(self, body, wait=90, fast=False):
+        n = len(self.bodies)
+        self.bodies.append(body)
+        if self.fail:
+            raise self.fail
+        if self.slow:
+            await asyncio.sleep(self.slow)
+        lines = [s for p in body["contents"][0]["parts"] for line in p["text"].split("\n") for s in sentences(line)]
+        rng = np.random.default_rng(n)
+        track, words, at = [np.zeros(int(RATE * 0.1))], [], 0.1
+        for line in lines:
+            spoken = cutter.bare(line).split()
+            if self.drop.get(n):
+                spoken = [w for w in spoken if self.drop[n] not in w]
+            for w in spoken:
+                dur = 0.05 + 0.055 * len(w)
+                t = np.arange(int(RATE * dur)) / RATE
+                pitch = 2 * np.pi * (150 + 90 * rng.random()) * t
+                tone = (np.sin(pitch) + 0.5 * np.sin(2 * pitch + 1)) * np.hanning(len(t)) ** 0.5 * (0.2 + 0.1 * rng.random())
+                track.append(tone + rng.normal(0, 2e-4, len(t)))
+                words.append(listen.Word(w, at))
+                at += len(t) / RATE
+            pause = int(RATE * self.gap)
+            track.append(rng.normal(0, 2e-4, pause))
+            at += pause / RATE
+        pcm = (np.concatenate(track) * 32767).astype(np.int16)
+        self.heard[len(pcm)] = words
+        return pcm, "model"
+
+    async def hear(self, x, rate, model="", timeout=45):
+        return self.heard.get(len(x))
+
+
+@pytest.fixture
+def studio(monkeypatch):
+    s = FakeStudio()
+    monkeypatch.setattr(gemini, "request_audio", s.request)
+    monkeypatch.setattr(listen, "hear", s.hear)
+    monkeypatch.setattr(gemini.settings, "GEMINI_API_KEY", "k1")
+    return s
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits():
+    """So'rovlar chegarasi testdan testga o'tib ketmasin."""
+    from app import studio as st
+    from app.tts import gemini as g
+    for limiter in (st.start_limiter, st.upload_limiter, st.check_limiter, st.day_limiter):
+        limiter.hits.clear()
+    g._rest.clear()

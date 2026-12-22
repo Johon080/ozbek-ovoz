@@ -1,0 +1,300 @@
+"""Studiya API: oldindan tekshirish, fondagi ish, tarix, fayllar, chegaralar (soxta Google bilan)."""
+import asyncio
+import io
+import time
+import zipfile
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+import app.main as main
+from app import listen, studio
+from app.audio import encode_wav, read_wav
+from app.config import settings
+from app.library import library, public_id
+from app.tts import gemini
+from app.tts.base import TTSError
+from conftest import FakeStudio, tone
+
+TEXT = ("Assalomu alaykum, aziz mijozlar!\nBugun do'konda katta chegirma boshlandi. Hamma poyabzallar narxi 99 000 so'mdan boshlanadi.\n"
+        "Sizni kutamiz!")
+
+
+@pytest.fixture
+def google(monkeypatch):
+    s = FakeStudio()
+    monkeypatch.setattr(gemini, "request_audio", s.request)
+    monkeypatch.setattr(listen, "hear", s.hear)
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "k1")
+    return s
+
+
+@pytest.fixture
+def client(google, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    with TestClient(main.app) as c:
+        yield c
+
+
+def start(client, text=TEXT, **k):
+    return client.post("/api/jobs", json={"text": text, "engine": "gemini", "voice": "Kore", **k})
+
+
+def wait(client, rid, seconds=20):
+    end = time.time() + seconds
+    while time.time() < end:
+        j = client.get(f"/api/jobs/{rid}").json()
+        if j["state"] in ("done", "error", "stopped"):
+            return j
+        time.sleep(0.05)
+    raise AssertionError(j)
+
+
+def make(client, text=TEXT, **k):
+    r = start(client, text, **k)
+    assert r.status_code == 202, r.text
+    j = wait(client, r.json()["id"])
+    assert j["state"] == "done", j
+    return j["result"]
+
+
+# ====================================================================== yozish paytidagi tekshiruv
+def test_check_explains_the_text(client):
+    r = client.post("/api/check", json={"text": "Ali: [pichrlab] Salom! Narxi 50%\nMalika: Voy, rostdanmi?", "engine": "gemini"}).json()
+    assert r["dialog"] and [x["name"] for x in r["roles"]] == ["Ali", "Malika"] and r["roles"][0]["guessed"]
+    assert r["unknown"] == [{"tag": "[pichrlab]", "line": 0, "suggest": "pichirlab"}]
+    assert {"from": "50%", "to": "ellik foiz"} in r["changes"]
+    assert 2 < r["seconds"] < 8 and r["problem"] == ""
+    empty = client.post("/api/check", json={"text": " \n ", "engine": "gemini"})
+    assert empty.status_code == 200 and empty.json()["code"] == "text" and empty.json()["problem"]
+
+
+# ====================================================================== asosiy yo'l
+def test_job_from_start_to_files(client, google):
+    google.slow = 0.3
+    first = start(client).json()
+    assert first["state"] in ("queued", "reading") and first["eta"] > 3
+    assert start(client).json()["id"] == first["id"]                 # ikki marta bosilsa ham bitta ish
+    res = wait(client, first["id"])["result"]
+    assert len(google.bodies) == 1
+    assert res["name"] == "assalomu-alaykum-aziz_kore" and res["voice"] == "Kore" and res["version"] == 1
+    assert [x["text"] for x in res["lines"]] == ["Assalomu alaykum, aziz mijozlar!", "Bugun do'konda katta chegirma boshlandi.",
+                                                "Hamma poyabzallar narxi 99 000 so'mdan boshlanadi.", "Sizni kutamiz!"]
+    mp3 = client.get(res["audio"])
+    assert mp3.status_code == 200 and mp3.headers["content-type"] == "audio/mpeg"
+    assert mp3.headers["content-disposition"].startswith("inline")
+    part = client.get(res["audio"], headers={"Range": "bytes=0-99"})                 # iPhone shunday so'raydi
+    assert part.status_code == 206 and len(part.content) == 100
+    saved = client.get(res["audio"] + "?yuklash=1").headers["content-disposition"]
+    assert saved.startswith("attachment") and "assalomu-alaykum-aziz_kore.mp3" in saved
+    assert client.get(res["srt"]).text.startswith("1\n00:00:0") and "99 000" in client.get(res["srt"]).text
+    wav = client.get(res["wav"])
+    pcm = read_wav(wav.content, 48000)
+    assert wav.status_code == 200 and len(pcm) / 48000 == pytest.approx(res["duration"], abs=0.05)
+    assert int.from_bytes(wav.content[4:8], "little") == len(wav.content) - 8        # montaj dasturlari uchun to'g'ri hajm
+    assert len(google.bodies) == 1                                                    # WAV uchun yangi so'rov ketmaydi
+
+
+def test_history_belongs_to_the_browser(client):
+    res = make(client)
+    mine = client.get("/api/history").json()["items"]
+    assert [x["id"] for x in mine] == [res["id"]] and mine[0]["expires"] > time.time() + 86400
+    assert client.get(f"/api/history/{res['id']}").json()["request"]["text"] == TEXT
+    cookie = client.cookies.get(studio.COOKIE)
+    client.cookies.clear()
+    assert client.get("/api/history").json()["items"] == []
+    pub = public_id(res["id"])                                       # ulashilgan havoladan matn va o'chirish huquqi olinmaydi
+    assert pub in res["audio"] and res["id"] not in res["audio"]
+    for path in (f"/api/history/{pub}", f"/api/jobs/{pub}"):
+        assert client.get(path).status_code == 404
+    assert client.delete(f"/api/history/{pub}").status_code == 404
+    assert client.get(res["audio"]).status_code == 200
+    client.cookies.set(studio.COOKIE, cookie)
+    assert client.delete(f"/api/history/{res['id']}").json() == {"ok": True}
+    assert client.get("/api/history").json()["items"] == [] and client.get(res["audio"]).status_code == 404
+
+
+def test_history_survives_restart(client, google):
+    res = make(client)
+    library.items.clear()
+    studio.jobs.clear()
+    library.load()
+    assert [x["id"] for x in client.get("/api/history").json()["items"]] == [res["id"]]
+    again = client.get(f"/api/jobs/{res['id']}").json()
+    assert again["state"] == "done" and again["result"]["lines"] == res["lines"]
+    second = make(client, TEXT.replace("Sizni kutamiz!", "Tezroq keling!"), base=res["id"])
+    assert second["fresh"] == 1 and second["kept"] == 3 and second["version"] == 2 and second["name"].endswith("_v2")
+
+
+def test_edit_redo_and_older_versions(client, google):
+    a = make(client)
+    check = client.post("/api/check", json={"text": TEXT + " Shoshiling!", "engine": "gemini", "voice": "Kore", "base": a["id"]}).json()
+    assert check["fresh"] == 1
+    b = make(client, TEXT.replace("Sizni kutamiz!", "Bizga keling!"), base=a["id"])
+    assert (b["fresh"], b["kept"]) == (1, 3)
+    c = make(client, TEXT, base=b["id"])                              # eski matnga qaytildi: birinchi variantdan olinadi
+    assert (c["fresh"], c["kept"], c["version"]) == (0, 4, 3)
+    n = len(google.bodies)
+    d = make(client, TEXT, base=c["id"], redo=[c["lines"][1]["key"]])
+    assert d["fresh"] == 1 and len(google.bodies) == n + 1
+    assert google.bodies[-1]["contents"][0]["parts"][0]["text"].startswith("Bugun do\u02bbkonda")
+    e = make(client, TEXT, base=d["id"], redo=["*"])
+    assert e["fresh"] == 4
+    f = make(client, TEXT, base=e["id"], speed=1.2)
+    assert f["fresh"] == 0 and f["duration"] < e["duration"]
+
+
+def test_finished_lines_survive_a_failure(client, google, monkeypatch):
+    text = "Bobo: Ertak aytib beraymi bolam?\nMalika: Ha bobojon, juda ham xohlayman.\nBola: Men ham eshitaman!"
+    real = google.request
+
+    async def second_fails(body, wait=90, fast=False):
+        if len(google.bodies) >= 2:
+            await asyncio.sleep(0.2)
+            raise TTSError("Bugungi limit tugadi. Yangi limit soat 13:00 da ochiladi.", "limit_day", time.time() + 5000)
+        return await real(body, wait, fast)
+    monkeypatch.setattr(gemini, "request_audio", second_fails)
+    j = wait(client, start(client, text).json()["id"])
+    assert j["state"] == "error" and j["error"]["code"] == "limit_day" and j["error"]["until"] and j["saved"] == 2
+    assert client.get("/api/history").json()["items"] == []
+    monkeypatch.setattr(gemini, "request_audio", real)
+    res = make(client, text, base=j["id"])
+    assert (res["fresh"], res["kept"], res["version"]) == (1, 2, 1)
+
+
+def test_stop(client, google):
+    google.slow = 30
+    rid = start(client).json()["id"]
+    time.sleep(0.2)
+    assert client.get("/api/history").json()["active"][0]["id"] == rid
+    began = time.time()
+    assert client.delete(f"/api/jobs/{rid}").json()["state"] == "stopped" and time.time() - began < 3
+    google.slow = 0
+    assert make(client)["duration"] > 2
+
+
+def test_errors_are_clear(client, google, monkeypatch):
+    r = start(client, "  ")
+    assert r.status_code == 400 and r.json()["code"] == "text"
+    r = start(client, "so\u02bbz " * 6000)
+    assert r.status_code == 400 and "20 000" in r.json()["detail"]
+    assert start(client, style="yoqbunday").status_code == 400
+    google.fail = RuntimeError("maxfiy tafsilot /data")
+    j = wait(client, start(client).json()["id"])
+    assert j["state"] == "error" and "maxfiy" not in str(j) and "Xato kodi" in j["error"]["text"]
+    assert client.get("/api/jobs/" + "0" * 32).status_code == 404
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
+    r = start(client)
+    assert r.status_code == 503 and "GEMINI" not in r.json()["detail"]
+
+
+def test_day_limit_is_told_before_starting(client, google, monkeypatch):
+    until = time.time() + 7200
+    monkeypatch.setattr(studio, "limited_until", lambda model: until)
+    r = start(client)
+    assert r.status_code == 429 and r.json()["code"] == "limit_day" and r.json()["until"] == until
+    assert client.get("/api/history").json()["limit"] == {"until": until}
+    assert not google.bodies
+
+
+# ====================================================================== chegaralar
+def test_queue_and_visitor_limits(client, google, monkeypatch):
+    google.slow = 30
+    ids = [start(client, f"Bu {n}-matn.").json()["id"] for n in range(2)]
+    r = start(client, "Uchinchi matn.")
+    assert r.status_code == 429 and "to\u02bbxtating" in r.json()["detail"]
+    for n in range(8):
+        client.cookies.clear()
+        assert start(client, f"Boshqa mehmon {n}.").status_code == 202
+    client.cookies.clear()
+    r = start(client, "Yana bitta.")
+    assert r.status_code == 503 and "navbat" in r.json()["detail"]
+    assert client.get(f"/api/jobs/{ids[1]}").json()["state"] == "reading"
+    waiting = [client.get(f"/api/jobs/{k}").json() for k in studio.jobs]
+    assert sorted(j.get("ahead", 0) for j in waiting) == [0, 0, 2, 3, 4, 5, 6, 7, 8, 9]
+
+
+def test_one_visitor_cannot_use_everything(client, monkeypatch):
+    monkeypatch.setattr(studio.day_limiter, "limit", 150)
+    res = make(client)
+    assert start(client, TEXT + " Yana bir gap.").status_code == 429
+    assert make(client, TEXT, base=res["id"], speed=1.1)["fresh"] == 0      # tayyor gaplar chegaraga kirmaydi
+    monkeypatch.setattr(studio.start_limiter, "limit", 2)
+    r = start(client, "Qisqa.")
+    assert r.status_code == 429 and "tez-tez" in r.json()["detail"]
+
+
+def test_store_is_cleaned(client, monkeypatch):
+    a, b, c = make(client), make(client, "Ikkinchi audio matni."), make(client, "Uchinchi audio matni.")
+    folder = library.path(a["id"])
+    assert (folder / "clips.flac").is_file()
+    sizes = {x["id"]: library._size(x["id"]) for x in (a, b, c)}
+    monkeypatch.setattr(settings, "RENDER_STORE_MB", (sum(sizes.values()) - 1000) / 1024 / 1024)
+    library.sweep()                                                   # avval eng eskisining bo'laklari ketadi, audiosi qoladi
+    assert not (folder / "clips.flac").exists() and client.get(a["audio"]).status_code == 200
+    assert read_wav(client.get(a["wav"]).content, 48000) is not None  # WAV mp3 dan ochiladi
+    assert make(client, TEXT, base=a["id"])["fresh"] == 4
+    library.items[b["id"]]["created"] -= 15 * 86400
+    library.sweep()
+    assert client.get(b["audio"]).status_code == 404 and client.get(c["audio"]).status_code == 200
+
+
+# ====================================================================== musiqa va hujjat
+def test_music(client, google):
+    song = encode_wav(tone(3, rate=24000, freq=220), 24000)
+    up = client.post("/api/music", files={"file": ("fon.wav", song)}).json()
+    assert up["name"] == "fon.wav" and up["seconds"] == pytest.approx(3, abs=0.2)
+    plain, mixed = make(client), make(client, music_id=up["music_id"], music_name="fon.wav")
+    assert mixed["duration"] == pytest.approx(plain["duration"] + 1.5, abs=0.4)
+    assert mixed["request"]["music_name"] == "fon.wav"
+    wav = client.get(mixed["wav"]).content
+    assert int.from_bytes(wav[22:24], "little") == 2                  # musiqali audio - stereo
+    bad = client.post("/api/music", files={"file": ("a.mp3", b"%PDF-1.7 musiqa emas" * 99)})
+    assert bad.status_code == 400 and "musiqa emas" in bad.json()["detail"] and "ffmpeg" not in bad.text
+    assert client.post("/api/music", files={"file": ("a.mp3", b"")}).status_code == 400
+    n = len(google.bodies)
+    r = start(client, music_id="0" * 32)
+    assert r.status_code == 400 and "qayta tanlang" in r.json()["detail"] and len(google.bodies) == n
+
+
+def docx(xml: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("word/document.xml", xml)
+    return buf.getvalue()
+
+
+def test_document(client):
+    def send(name, data):
+        return client.post("/api/document", files={"file": (name, data)})
+    ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    doc = docx(f"<w:document {ns}><w:body><w:p><w:r><w:t>Salom, </w:t></w:r><w:r><w:t>dunyo!</w:t></w:r></w:p>"
+               "<w:p><w:r><w:t>Ikkinchi qator</w:t></w:r></w:p></w:body></w:document>")
+    assert send("matn.docx", doc).json() == {"text": "Salom, dunyo!\nIkkinchi qator", "cut": False}
+    assert send("matn.txt", "Салом, дунё!".encode("cp1251")).json()["text"] == "Салом, дунё!"
+    assert send("m.txt", "O\u02bbzbek".encode("utf-16")).json()["text"] == "O\u02bbzbek"
+    srt = "1\n00:00:00,000 --> 00:00:02,000\nBirinchi gap\n\n2\n00:00:02,000 --> 00:00:04,000\nIkkinchi gap\n"
+    assert send("s.srt", srt.encode()).json()["text"] == "Birinchi gap\nIkkinchi gap"
+    for name, data in (("a.pdf", b"%PDF-1.4 ..."), ("a.docx", b"PK\x03\x04buzuq"), ("a.txt", bytes(range(256)) * 9), ("b.txt", b"  "),
+                       ("bomba.docx", docx("<a>" + "x" * (21 * 1024 * 1024) + "</a>")),
+                       ("dtd.docx", docx('<!DOCTYPE a [<!ENTITY x "xxxx">]><a>&x;</a>'))):
+        r = send(name, data)
+        assert r.status_code == 400 and r.json()["detail"], name
+
+
+def test_voices_have_descriptions(client):
+    data = client.get("/api/voices?engine=gemini").json()
+    assert data["default"] == "Kore" and len(data["voices"]) == 40
+    assert all({"id", "name", "note", "tone", "group", "tags", "preview"} <= set(v) for v in data["voices"])
+
+
+def test_silence_from_google_does_not_break(client, google, monkeypatch):
+    async def silent(body, wait=90, fast=False):
+        google.bodies.append(body)
+        return np.zeros(24000, np.int16), "m"
+    monkeypatch.setattr(gemini, "request_audio", silent)
+    j = wait(client, start(client, "Salom dunyo.").json()["id"])
+    assert j["state"] in ("done", "error")
+    if j["state"] == "done":
+        assert j["result"]["notes"] and j["result"]["lines"][0]["warn"]

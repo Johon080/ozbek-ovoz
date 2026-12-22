@@ -127,7 +127,7 @@ class Compress(GZipMiddleware):
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
         if scope["type"] == "http" and not path.endswith((".mp3", ".wav", ".woff2", ".png")) \
-                and not path.startswith(("/api/renders", "/api/jobs/", "/twilio", "/asterisk")):
+                and not path.startswith(("/api/renders", "/twilio", "/asterisk")):
             return await super().__call__(scope, receive, send)
         await self.app(scope, receive, send)
 

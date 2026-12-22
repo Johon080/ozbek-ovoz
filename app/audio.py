@@ -43,12 +43,19 @@ async def _run_ffmpeg(args: list[str], data: bytes | None = None, timeout: float
     return out
 
 
+# Mehmon yuborgan fayl faqat haqiqiy audio/video bo'lishi mumkin: pleylist (HLS, concat) orqali serverdagi boshqa
+# fayllarni yoki tashqi manzillarni o'qitib bo'lmaydi.
+_SAFE = ["-format_whitelist", "mp3,wav,mov,mp4,m4a,3gp,3g2,mj2,ogg,flac,aac,matroska,webm,aiff,asf,amr,caf,w64"]
+
+
 async def decode_to_pcm(data: bytes, rate: int, fmt: str | None = None, filters: str | None = None) -> np.ndarray:
     """Istalgan audio (mp3/wav/ogg/webm yoki xom PCM) -> int16 mono numpy massiv."""
     args: list[str] = []
     if fmt and fmt.startswith("pcm_s16le_"):
         src_rate = int(fmt.rsplit("_", 1)[1])
         args += ["-f", "s16le", "-ar", str(src_rate), "-ac", "1"]
+    else:
+        args += _SAFE
     args += ["-i", "pipe:0"]
     if filters:
         args += ["-af", filters]
@@ -227,18 +234,30 @@ async def resample(voice: np.ndarray, rate: int, to: int, speed: float = 1.0) ->
     return np.frombuffer(out, np.int16).copy()
 
 
-async def probe_audio(data: bytes) -> float:
-    """Fayl haqiqatan audiomi: davomiyligini (soniya) qaytaradi, bo'lmasa AudioError."""
-    with tempfile.NamedTemporaryFile() as f:
-        f.write(data)
-        f.flush()
+async def encode_flac(pcm: np.ndarray, rate: int) -> bytes:
+    """float32 mono -> FLAC (yo'qotishsiz, saqlash uchun)."""
+    data = (np.clip(pcm, -1, 1) * 32767).round().astype(np.int16).tobytes()
+    return await _run_ffmpeg(["-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0", "-c:a", "flac",
+                              "-compression_level", "5", "-f", "flac", "pipe:1"], data, timeout=120)
+
+
+async def clean_music(data: bytes, limit: int = 600) -> tuple[bytes, float]:
+    """Yuklangan fayl haqiqatan musiqami: tekshirib, bir xil ko'rinishga (mp3, 48 kHz) keltiradi. (fayl, soniya)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path, out = os.path.join(tmp, "fayl"), os.path.join(tmp, "musiqa.mp3")
+        with open(path, "wb") as f:
+            f.write(data)
         try:
-            out = await _run_ffmpeg(["-t", "900", "-i", f.name, "-vn", "-f", "s16le", "-ac", "1", "-ar", "8000", "pipe:1"])
-        except AudioError:
-            raise AudioError("Bu fayl audio emas yoki buzilgan. MP3, WAV yoki M4A tanlang.")
-    if len(out) < 8000:
-        raise AudioError("Audio juda qisqa. Kamida yarim soniyalik fayl tanlang.")
-    return len(out) / 16000
+            await _run_ffmpeg([*_SAFE, "-t", str(limit), "-i", path, "-map", "0:a:0", "-vn", "-map_metadata", "-1", "-ar", str(OUT_RATE),
+                               "-ac", "2", "-c:a", "libmp3lame", "-b:a", "160k", "-f", "mp3", "-y", out], timeout=120)
+            with open(out, "rb") as f:
+                ready = f.read()
+        except (AudioError, OSError):
+            raise AudioError("Bu fayl musiqa emas yoki buzilgan. MP3, WAV yoki M4A tanlang.")
+    seconds = len(ready) * 8 / 160000
+    if seconds < 0.5:
+        raise AudioError("Musiqa juda qisqa. Kamida yarim soniyalik fayl tanlang.")
+    return ready, seconds
 
 
 # ---------------------------------------------------------------- G.711 mu-law

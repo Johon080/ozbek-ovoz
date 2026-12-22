@@ -7,11 +7,8 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import csv
-import hmac
 import io
-import ipaddress
 import itertools
 import json
 import logging
@@ -29,6 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import studio
 from .agent.brain import AgentBrain
 from .agent.scenarios import SCENARIOS, build_system_prompt, scenario_list
 from .agent.session import GREETING_EVENT, CallSession
@@ -36,12 +34,13 @@ from .agent.tools import ToolContext, tool_schemas
 from .audio import AudioError, decode_to_pcm, encode_wav
 from .config import BASE_DIR, settings
 from .db import DB, normalize_phone, now_iso
-from .emotions import EMOTIONS, catalog, strip_tags
+from .emotions import catalog, strip_tags
+from .guard import RateLimiter, admin, admin_strict, auth_configured, local_only, same
 from .stt import STTError, get_stt, stt_available
 from .telephony import asterisk, twilio
 from .telephony.scheduler import RETRY_OUTCOMES, Dialer, place_call, schedule_retry, telephony_configured
 from .web import client_ip, install, page, read_limited
-from .tts import ALL_ENGINES, DEFAULT_ENGINE, ENGINES, TTSError, close_http, get_engine, render_script
+from .tts import ALL_ENGINES, ENGINES, TTSError, close_http, render_script
 
 log = logging.getLogger("ozbek-ovoz")
 STATIC = BASE_DIR / "static"
@@ -94,8 +93,8 @@ def db() -> DB:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    for sub in ("", "renders", "music"):
-        (settings.DATA_DIR / sub).mkdir(parents=True, exist_ok=True)
+    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    await studio.start()
     state.db = DB(settings.DATA_DIR / "ozbek_ovoz.db")
     state.dialer = Dialer(state.db)
     if settings.DIALER_ENABLED:
@@ -110,6 +109,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        await studio.stop()
         await state.dialer.stop()
         if state.audiosocket is not None:
             state.audiosocket.close()
@@ -123,7 +123,8 @@ install(app)
 
 @app.exception_handler(TTSError)
 async def _tts_error(_: Request, exc: TTSError):
-    return JSONResponse({"detail": str(exc)}, status_code=400)
+    status = {"limit_day": 429, "limit_minute": 429, "busy": 503, "network": 503, "no_key": 503}.get(exc.code, 400)
+    return JSONResponse({"detail": str(exc), "code": exc.code, "until": exc.until}, status_code=status)
 
 
 @app.exception_handler(STTError)
@@ -137,81 +138,6 @@ async def _audio_error(_: Request, exc: AudioError):
 
 
 # ====================================================================== himoya
-def auth_configured() -> bool:
-    return bool(settings.ADMIN_PASSWORD or settings.API_KEY)
-
-
-def _same(a: str, b: str) -> bool:
-    return hmac.compare_digest(a.encode(), b.encode())
-
-
-def _credentials_ok(request: Request) -> bool:
-    auth = request.headers.get("authorization", "")
-    if settings.API_KEY:
-        key = request.headers.get("x-api-key", "")
-        if not key and auth.lower().startswith("bearer "):
-            key = auth[7:].strip()
-        if key and _same(key, settings.API_KEY):
-            return True
-    if settings.ADMIN_PASSWORD and auth.lower().startswith("basic "):
-        try:
-            _, _, pwd = base64.b64decode(auth[6:]).decode("utf-8").partition(":")
-        except (ValueError, UnicodeDecodeError):
-            return False
-        return _same(pwd, settings.ADMIN_PASSWORD)
-    return False
-
-
-async def admin(request: Request) -> None:
-    """Panel va API: parol o'rnatilgan bo'lsa, login (admin / ADMIN_PASSWORD) yoki X-API-Key kerak."""
-    if not auth_configured() or _credentials_ok(request):
-        return
-    headers = {"WWW-Authenticate": 'Basic realm="Ozbek Ovoz", charset="UTF-8"'} if settings.ADMIN_PASSWORD else None
-    raise HTTPException(401, "Login kerak (foydalanuvchi: admin, parol: ADMIN_PASSWORD) yoki X-API-Key", headers)
-
-
-async def admin_strict(request: Request) -> None:
-    """Qo'ng'iroqlar, kampaniyalar (ism, telefon, qarz) va ovoz klonlash: parol o'rnatilmagan bo'lsa butunlay yopiq."""
-    if not auth_configured():
-        raise HTTPException(403, "Bu boʻlim hozircha yopiq. Ovoz studiyasi ishlayapti.")
-    await admin(request)
-
-
-async def local_only(request: Request) -> None:
-    """Asterisk dialplan so'rovlari: faqat ichki tarmoqdan (va API_KEY bo'lsa ?key= bilan)."""
-    if settings.TELEPHONY != "asterisk":
-        raise HTTPException(403, "forbidden")
-    host = request.client.host if request.client else ""
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        raise HTTPException(403, "forbidden")
-    if not (ip.is_loopback or ip.is_private):
-        raise HTTPException(403, "forbidden")
-    if settings.API_KEY and not _same(request.query_params.get("key", ""), settings.API_KEY):
-        raise HTTPException(403, "forbidden")
-
-
-class RateLimiter:
-    def __init__(self, limit: int, window: float = 60,
-                 message: str = "Juda ko'p so'rov. Bir daqiqadan keyin urinib ko'ring."):
-        self.limit = limit
-        self.window = window
-        self.message = message
-        self.hits: dict[str, list[float]] = {}
-
-    def check(self, key: str) -> None:
-        now = time.monotonic()
-        recent = [t for t in self.hits.get(key, []) if now - t < self.window]
-        if len(recent) >= self.limit:
-            raise HTTPException(429, self.message)
-        recent.append(now)
-        self.hits[key] = recent
-        if len(self.hits) > 5000:
-            for k in [k for k, v in self.hits.items() if not v or now - v[-1] > self.window]:
-                self.hits.pop(k, None)
-
-
 widget_limiter = RateLimiter(20)
 # Umumiy chegara: IP manzilni almashtirib yuborilgan so'rovlar ham Claude xarajatini cheksiz oshira olmaydi.
 widget_global_limiter = RateLimiter(settings.WIDGET_MAX_PER_HOUR, window=3600,
@@ -308,137 +234,9 @@ async def api_status():
     }
 
 
-# ====================================================================== ovoz studiyasi
-RENDERS = lambda: settings.DATA_DIR / "renders"  # noqa: E731
-MUSIC = lambda: settings.DATA_DIR / "music"  # noqa: E731
-V1_STYLES = {"tabiiy": None, "oddiy": None, "diktor": "jiddiy", "reklama": "reklama", "hikoya": "hikoya", "tez": "tez"}
-
-
-class TTSRequest(BaseModel):
-    text: str = Field(..., description="O'zbekcha matn (lotin yoki kirill), emotsiya teglari bilan")
-    engine: str = Field(DEFAULT_ENGINE, description="edge | gemini | elevenlabs | aisha")
-    voice: str | None = Field(None, description="Ovoz id (bo'sh bo'lsa dvigatelning standart ovozi)")
-    style: str | None = Field(None, description="Butun matn uchun emotsiya: xursand, reklama, pichirlab ...")
-    speed: float = Field(1.0, ge=0.5, le=2.0)
-    pitch: float = Field(0.0, ge=-6, le=6, description="Ovoz toni, yarim tonlarda: manfiy - yo'g'on, musbat - ingichka")
-    dialog: bool = Field(False, description="'Ism: gap' qatorlari turli ovozlarda o'qiladi")
-    speakers: dict[str, str] = Field(default_factory=dict, description="{ism: voice_id}")
-    read_numbers: bool = True
-    music_id: str | None = None
-    music_volume: float = Field(0.25, ge=0.0, le=1.0)
-    rate: str | None = Field(None, description="1-versiya bilan moslik: '+10%'")
-    include_base64: bool = True
-
-
-def _cleanup_renders(max_age_hours: float = 24) -> None:
-    cutoff = time.time() - max_age_hours * 3600
-    for f in RENDERS().glob("*"):
-        try:
-            if f.stat().st_mtime < cutoff:
-                f.unlink()
-        except OSError:
-            pass
-
-
-def _save_render(audio: bytes, srt: str | None = None) -> dict:
-    _cleanup_renders()
-    rid = uuid.uuid4().hex
-    (RENDERS() / f"{rid}.mp3").write_bytes(audio)
-    out = {"id": rid, "audio_url": f"/api/renders/{rid}.mp3"}
-    if srt is not None:
-        (RENDERS() / f"{rid}.srt").write_text(srt, encoding="utf-8")
-        out["srt_url"] = f"/api/renders/{rid}.srt"
-    return out
-
-
-async def _render(req: TTSRequest):
-    text = req.text
-    style = V1_STYLES.get(req.style, req.style) if req.style else None
-    if style and style in EMOTIONS and not req.dialog:
-        text = "\n".join(f"[{style}] {line}" if line.strip() else line for line in text.splitlines())
-    speed = req.speed
-    if req.rate:
-        m = re.match(r"^\s*([+-]?\d{1,3})\s*%\s*$", req.rate)
-        if m:
-            speed = max(0.5, min(2.0, 1 + int(m[1]) / 100))
-    music = None
-    if req.music_id:
-        if not re.fullmatch(r"[0-9a-f]{32}", req.music_id):
-            raise HTTPException(400, "music_id noto'g'ri")
-        path = MUSIC() / f"{req.music_id}.bin"
-        if not path.is_file():
-            raise HTTPException(400, "Musiqa topilmadi, qaytadan yuklang")
-        music = path.read_bytes()
-    return await render_script(text, req.engine, req.voice or None, dialog=req.dialog, speaker_voices=req.speakers,
-                               speed=speed, read_numbers=req.read_numbers, music=music,
-                               music_volume=req.music_volume, max_chars=settings.MAX_TTS_CHARS, pitch=req.pitch)
-
-
-@app.get("/api/voices", dependencies=[Depends(admin)])
-async def api_voices(engine: str = DEFAULT_ENGINE):
-    eng = get_engine(engine)
-    voices = [v.as_dict() for v in await eng.voices()]
-    known = {v["id"] for v in voices}
-    for row in db().voices(engine):
-        if row["voice_id"] not in known:
-            voices.insert(0, {"id": row["voice_id"], "name": row["name"], "gender": "", "note": "sizning ovozingiz",
-                              "cloned": True})
-    default = None
-    if voices:
-        try:
-            default = await eng.default_voice()
-        except TTSError:
-            default = voices[0]["id"]
-    return {"engine": eng.info(), "voices": voices, "default": default}
-
-
-@app.post("/api/tts", dependencies=[Depends(admin)], response_class=Response)
-async def api_tts(req: TTSRequest):
-    """MP3 qaytaradi (to'g'ridan-to'g'ri fayl)."""
-    result = await _render(req)
-    return Response(result.audio, media_type="audio/mpeg",
-                    headers={"Content-Disposition": 'attachment; filename="ovoz.mp3"'})
-
-
-@app.post("/api/tts/full", dependencies=[Depends(admin)])
-async def api_tts_full(req: TTSRequest):
-    """Video uchun: MP3 + SRT subtitr + o'qilgan matn (+ ixtiyoriy base64)."""
-    result = await _render(req)
-    out = {**_save_render(result.audio, result.srt), "srt": result.srt, "text": result.text,
-           "duration": round(result.duration, 2)}
-    if req.include_base64:
-        out["audio_base64"] = base64.b64encode(result.audio).decode()
-    return out
-
-
-@app.get("/api/renders/{name}", include_in_schema=False)
-def api_render_file(name: str):
-    # nomlar 128-bit tasodifiy, shuning uchun havolaning o'zi kalit vazifasini bajaradi (vidjet uchun ham)
-    if not re.fullmatch(r"[0-9a-f]{32}\.(mp3|srt)", name):
-        raise HTTPException(404)
-    path = RENDERS() / name
-    if not path.is_file():
-        raise HTTPException(404, "Fayl muddati o'tgan (24 soat)")
-    media = "audio/mpeg" if name.endswith(".mp3") else "application/x-subrip"
-    return FileResponse(path, media_type=media, filename=f"ovoz{path.suffix}")
-
-
-@app.post("/api/normalize", dependencies=[Depends(admin)])
-def api_normalize(req: TTSRequest):
-    from .normalize import normalize
-    return {"text": normalize(strip_tags(req.text), req.read_numbers)}
-
-
-@app.post("/api/music", dependencies=[Depends(admin)])
-async def api_music(file: UploadFile = File(...)):
-    data = await file.read()
-    if not data:
-        raise HTTPException(400, "Fayl bo'sh")
-    if len(data) > 30 * 1024 * 1024:
-        raise HTTPException(400, "Musiqa fayli 30 MB dan oshmasin")
-    mid = uuid.uuid4().hex
-    (MUSIC() / f"{mid}.bin").write_bytes(data)
-    return {"music_id": mid, "name": file.filename}
+# ====================================================================== ovoz studiyasi (app/studio.py) va klonlash
+studio.custom_voices = lambda engine: db().voices(engine)
+app.include_router(studio.router)
 
 
 @app.post("/api/voices/clone", dependencies=[Depends(admin_strict)])
@@ -466,7 +264,7 @@ async def api_clone(name: str = Form(...), consent_by: str = Form(""), consent: 
     return {"engine": "elevenlabs", "voice_id": voice_id, "name": name}
 
 
-@app.post("/api/voices/custom", dependencies=[Depends(admin)])
+@app.post("/api/voices/custom", dependencies=[Depends(admin_strict)])
 async def api_custom_voice(engine: str = Form(...), voice_id: str = Form(...), name: str = Form(...),
                            consent_by: str = Form(""), consent: bool = Form(False)):
     """O'z akkauntingizdagi ovozni (Aisha/VoiceLab yoki ElevenLabs voice_id) ro'yxatga qo'shish."""
@@ -481,7 +279,7 @@ async def api_custom_voice(engine: str = Form(...), voice_id: str = Form(...), n
     return {"ok": True}
 
 
-@app.get("/api/clones", dependencies=[Depends(admin)])
+@app.get("/api/clones", dependencies=[Depends(admin_strict)])
 def api_clones():
     return {"voices": db().voices()}
 
@@ -539,8 +337,8 @@ async def _chat_turn(sid: str, chat: WebChat, message: str, speak: bool, engine:
         try:
             result = await render_script(raw, engine or settings.CALL_TTS_ENGINE,
                                          voice or (settings.CALL_TTS_VOICE if not engine or engine == settings.CALL_TTS_ENGINE else None),
-                                         rate=24000)
-            out["audio_url"] = _save_render(result.audio)["audio_url"]
+                                         check=False)
+            out["audio_url"] = studio.save_reply(result.audio)["audio_url"]
         except (TTSError, AudioError) as e:
             out["tts_error"] = str(e)
     return out
@@ -1071,7 +869,7 @@ async def twilio_stream(ws: WebSocket):
                 start = msg.get("start") or {}
                 params = start.get("customParameters") or {}
                 call = db().call(params.get("call_id", "")) if params.get("call_id") else None
-                if call is None or not _same(call["token"], params.get("token", "")):
+                if call is None or not same(call["token"], params.get("token", "")):
                     log.warning("Twilio stream rejected: bad call_id/token")
                     await ws.close(code=1008)
                     return

@@ -102,7 +102,9 @@ def test_music_upload_and_mix(client, beep):
     assert client.post("/api/tts/full", json={"text": "x", "engine": "beep", "music_id": "../x"}).status_code == 400
 
 
-def test_voices_include_registered_custom_voice(client):
+def test_voices_include_registered_custom_voice(client, auth):
+    assert client.post("/api/voices/custom", data={"engine": "aisha", "voice_id": "x", "name": "x"}).status_code == 401
+    client.headers.update(auth)
     r = client.post("/api/voices/custom", data={"engine": "aisha", "voice_id": "abc-123", "name": "Mening ovozim",
                                                "consent_by": "Men o'zim", "consent": "true"})
     assert r.status_code == 200
@@ -197,9 +199,11 @@ def test_every_private_route_needs_login(client, auth):
     """Yangi qo'shilgan yo'l himoyasiz qolib ketmasin: ochiq yo'llar ro'yxati aniq yozilgan."""
     from fastapi.routing import APIRoute
     from app.main import admin, admin_strict, local_only
-    open_paths = {"/widget", "/widget.js", "/healthz", "/api/renders/{name}", "/api/widget/config", "/api/widget/chat",
-                  "/api/widget/voice"}
-    for route in main.app.routes:                  # /twilio/... yo'llari Twilio imzosi bilan tekshiriladi
+    open_paths = {"/widget", "/widget.js", "/healthz", "/api/renders/{name}", "/api/audio/{pub}/{name}", "/api/widget/config",
+                  "/api/widget/chat", "/api/widget/voice"}
+    routes = [r for one in main.app.routes for r in getattr(getattr(one, "original_router", None), "routes", [one])]
+    assert {"/api/jobs", "/api/history", "/api/campaigns"} <= {getattr(r, "path", "") for r in routes}
+    for route in routes:                           # /twilio/... yo'llari Twilio imzosi bilan tekshiriladi
         if isinstance(route, APIRoute) and route.path not in open_paths and not route.path.startswith("/twilio/"):
             guards = {d.call for d in route.dependant.dependencies}
             assert guards & {admin, admin_strict, local_only}, route.path

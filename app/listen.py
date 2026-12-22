@@ -292,11 +292,11 @@ async def inspect(x: np.ndarray, rate: int, texts: list[str], *, quiet_style: bo
     so'zda xato chiqsa ikkinchi model ham eshitadi: ikkalasi ham topmagan so'z yo'q deb hisoblanadi.
     """
     words = await hear(x, rate, MODELS[0], timeout)
-    first = check(x, rate, texts, words, quiet_style=quiet_style, loud_style=loud_style)
+    first = await asyncio.to_thread(check, x, rate, texts, words, quiet_style=quiet_style, loud_style=loud_style)
     if words is None or not WORD_FAULTS & set(first.faults):
         return first, words
     again = await hear(x, rate, MODELS[1], timeout)
     if again is None:
         return first, words
-    second = check(x, rate, texts, again, quiet_style=quiet_style, loud_style=loud_style)
+    second = await asyncio.to_thread(check, x, rate, texts, again, quiet_style=quiet_style, loud_style=loud_style)
     return (second, again) if second.score < first.score else (first, words)

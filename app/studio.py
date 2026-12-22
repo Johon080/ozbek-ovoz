@@ -1,0 +1,655 @@
+"""Ovoz studiyasi: ovozlar, matnni oldindan tekshirish, fonda ovozlashtirish, tarix va fayllar.
+
+Ovozlashtirish fonda bajariladi (POST /api/jobs, keyin GET /api/jobs/{id}): telefon ekrani o'chsa yoki internet
+uzilsa ham ish davom etadi va natija tarixda qoladi. O'zgarmagan gaplar qayta o'qitilmaydi.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import io
+import logging
+import re
+import secrets
+import time
+import uuid
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from xml.etree import ElementTree
+
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from .audio import AudioError, clean_music, decode_to_pcm, encode_wav
+from .config import settings
+from .cutter import weight
+from .emotions import EMOTIONS, strip_tags
+from .guard import RateLimiter, admin
+from .library import ID, library, new_id, public_id
+from .normalize import cyr_to_lat, normalize
+from .tts import (DEFAULT_ENGINE, Plan, Render, Stock, TTSError, get_engine, make_plan, reading_changes, render,
+                  reuse)
+from .tts.gemini import PACE, clock, limited_until
+from .web import STATIC, asset, client_ip, read_limited
+
+log = logging.getLogger("ozbek-ovoz.studio")
+router = APIRouter()
+custom_voices = lambda engine: []  # noqa: E731   main.py bazadagi (rozilik bilan qo'shilgan) ovozlarni ulaydi
+V1_STYLES = {"tabiiy": None, "oddiy": None, "diktor": "jiddiy"}
+MUSIC_DAYS, MUSIC_MB = 7, 90
+
+
+# ====================================================================== so'rovlar
+class TTSRequest(BaseModel):
+    text: str = Field(..., max_length=200_000, description="O'zbekcha matn (lotin yoki kirill), ohang teglari bilan")
+    engine: str = Field(DEFAULT_ENGINE, max_length=20)
+    voice: str | None = Field(None, max_length=100, description="Ovoz id (bo'sh bo'lsa standart ovoz)")
+    style: str | None = Field(None, max_length=30, description="Butun matn ohangi: xursand, reklama, pichirlab ...")
+    speed: float = Field(1.0, ge=0.5, le=2.0)
+    pitch: float = Field(0.0, ge=-6, le=6, description="Ovoz toni, yarim tonlarda: manfiy - yo'g'on, musbat - ingichka")
+    seconds: float | None = Field(None, ge=2, le=900, description="Shu soniyaga sig'dirish (speed o'rniga)")
+    dialog: bool | None = Field(None, description="'Ism: gap' qatorlari turli ovozda; bo'sh bo'lsa o'zi aniqlaydi")
+    speakers: dict[str, str] = Field(default_factory=dict, max_length=60, description="{ism: ovoz id}")
+    read_numbers: bool = True
+    lexicon: dict[str, str] = Field(default_factory=dict, max_length=300, description="{yozilishi: o'qilishi}")
+    music_id: str | None = Field(None, max_length=40)
+    music_name: str = Field("", max_length=120)
+    music_volume: float = Field(0.25, ge=0.0, le=1.0)
+    rate: str | None = Field(None, max_length=10, description="1-versiya bilan moslik: '+10%'")
+    include_base64: bool = True
+
+    def options(self) -> dict:
+        """make_plan uchun."""
+        style = V1_STYLES.get(self.style, self.style) if self.style else None
+        if style and style not in EMOTIONS:
+            raise HTTPException(400, f"\u00ab{style}\u00bb degan ohang yo\u02bbq.")
+        return {"dialog": self.dialog, "speakers": self.speakers, "style": style, "read_numbers": self.read_numbers,
+                "lexicon": {k: v for k, v in self.lexicon.items() if k.strip() and v.strip() and len(k) + len(v) < 200}}
+
+    def tempo(self) -> float:
+        m = re.match(r"^\s*([+-]?\d{1,3})\s*%\s*$", self.rate or "")
+        return max(0.5, min(2.0, 1 + int(m[1]) / 100)) if m else self.speed
+
+
+class JobRequest(TTSRequest):
+    base: str | None = Field(None, max_length=40, description="Oldingi audio id si: o'zgarmagan gaplar undan olinadi")
+    redo: list[str] = Field(default_factory=list, max_length=2000, description="Qayta o'qiladigan gaplar; ['*'] - hammasi")
+
+
+# ====================================================================== mehmon va chegaralar
+COOKIE = "ovoz_id"
+
+
+def visitor(request: Request, response: Response) -> str:
+    """Tarix egasi: brauzerdagi tasodifiy belgi. Login ham, shaxsiy ma'lumot ham kerak emas."""
+    raw = request.cookies.get(COOKIE, "")
+    if not re.fullmatch(r"[\w-]{24,64}", raw):
+        raw = secrets.token_urlsafe(24)
+    response.set_cookie(COOKIE, raw, max_age=390 * 86400, httponly=True, samesite="lax",
+                        secure=request.url.scheme == "https")
+    return hashlib.sha256(raw.encode()).hexdigest()[:24]
+
+
+start_limiter = RateLimiter(20, 300, "Juda tez-tez bosildi. Bir necha daqiqadan keyin davom eting.")
+upload_limiter = RateLimiter(12, 600, "Fayllar juda ko\u02bbp yuklandi. O\u02bbn daqiqadan keyin davom eting.")
+check_limiter = RateLimiter(150, 60)
+day_limiter = RateLimiter(settings.MAX_DAY_CHARS, 86400,
+                          f"Bugun {settings.MAX_DAY_CHARS:,} belgi ovozlashtirdingiz: bir kunlik chegara shu. "
+                          "Ertaga davom eting.".replace(",", " "))
+
+
+# ====================================================================== ish (fonda)
+RUNNING, WAITING, EACH = 2, 8, 2                 # bir vaqtda ishlaydi, navbatda turadi, bitta mehmonga
+
+
+@dataclass
+class Job:
+    id: str
+    owner: str
+    req: JobRequest
+    title: str
+    voice: str
+    created: float
+    eta: float = 10.0                            # taxminiy davomiyligi, soniya
+    state: str = "queued"                        # queued | reading | mixing | done | error | stopped
+    done: int = 0
+    total: int = 1
+    began: float = 0.0
+    finished: float = 0.0
+    error: dict | None = None
+    keep: Stock = field(default_factory=list)    # shu paytgacha tayyor gaplar
+    task: asyncio.Task | None = None
+
+    @property
+    def active(self) -> bool:
+        return self.state in ("queued", "reading", "mixing")
+
+    def step(self, done: int, total: int, stage: str) -> None:
+        self.done, self.total = done, max(1, total)
+        self.state = "mixing" if stage == "yigish" else "reading"
+
+
+jobs: dict[str, Job] = {}
+_gate: asyncio.Semaphore | None = None
+
+
+def job_view(job: Job) -> dict:
+    now = time.time()
+    out = {"id": job.id, "state": job.state, "title": job.title, "created": job.created,
+           "progress": round(job.done / job.total, 3) if job.state != "queued" else 0.0,
+           "elapsed": round(now - (job.began or now), 1), "eta": round(job.eta, 1)}
+    if job.state == "queued":
+        out["ahead"] = sum(1 for j in jobs.values() if j.active and j.created < job.created)
+    if job.error:
+        out["error"] = job.error
+        out["saved"] = sum(len(k) for k, _ in job.keep)
+    if job.state == "done":
+        meta = library.meta(job.id)
+        out["result"] = result_view(meta) if meta else None
+    return out
+
+
+def estimate(plan: Plan, need: list[int]) -> float:
+    """Kutish vaqti: Google bir so'rovga 7-37 soniya sarflaydi (uzunligiga qarab), bir vaqtda uchta so'rov ketadi."""
+    chars = sum(len(plan.units[i].text) for i in need)
+    voices = len({plan.units[i].voice for i in need}) or 1
+    runs = max(chars / 1500, 1, voices if voices > 2 else 1)
+    lane = -(-runs // 3)
+    return (lane * (10 + 0.016 * chars / runs) if need else 0) + 3 + 0.0015 * plan.chars
+
+
+def spoken_seconds(plan: Plan) -> float:
+    """Audio taxminan necha soniya chiqadi (30 ta ovozda o'lchangan o'rtacha sur'at)."""
+    total = 0.0
+    for u in plan.units:
+        total += 0.118 * weight(u.text) * PACE.get(u.emotion or "", 1.0) + (0.3 if u.pause is None else u.pause / 1000)
+    return total + plan.lead / 1000
+
+
+def slug(text: str) -> str:
+    """Fayl nomi: "Yangi yil aksiyasi boshlandi!" -> "yangi-yil-aksiyasi"."""
+    text = re.sub("[\u02bb\u02bc'\u2019\u2018`]", "", cyr_to_lat(strip_tags(text)).lower())
+    text = text.replace("\u00f6", "o").replace("\u011f", "g").replace("\u015f", "sh").replace("\u00e7", "ch")
+    words = re.findall(r"[a-z0-9]+", text)
+    out = ""
+    for w in words[:6]:
+        if len(out) + len(w) > 28:
+            break
+        out += ("-" if out else "") + w
+    return out or "ovoz"
+
+
+def headline(plan: Plan) -> str:
+    return re.sub(r"\s+", " ", next((u.source for u in plan.units if u.source), "Ovoz"))[:80]
+
+
+async def _prepare(req: TTSRequest) -> tuple[Plan, list]:
+    if len(req.text) > settings.MAX_TTS_CHARS:
+        raise TTSError(f"Matn juda uzun: {len(req.text):,} belgi. Ko\u02bbpi bilan {settings.MAX_TTS_CHARS:,} belgi bo\u02bblsin."
+                       .replace(",", " "), "text")
+    engine = get_engine(req.engine)
+    if not engine.available():
+        raise TTSError("Ovozlashtirish hali sozlanmagan: sayt egasi kalit qo\u02bbshishi kerak.", "no_key")
+    voices = await engine.voices()
+    default = await engine.default_voice()
+    known = {v.id for v in voices}
+    voice = req.voice if req.voice and (req.voice in known or req.engine != "gemini") else default
+    plan = await asyncio.to_thread(lambda: make_plan(req.text, voices, voice, salt=req.engine, **req.options()))
+    return plan, voices
+
+
+async def _pieces(req: JobRequest, plan: Plan) -> tuple[Stock, set[str]]:
+    """Oldingi audiodan olinadigan gaplar. Unda yo'q gap undan ham oldingi variantlardan qidiriladi."""
+    redo = {u.key for u in plan.units} if "*" in req.redo else set(req.redo)
+    if not req.base:
+        return [], redo
+    want = {u.key for u in plan.units} - redo
+    stock: Stock = []
+    rid, seen = req.base, 0
+    while rid and want and seen < 6:
+        meta, seen = library.meta(rid), seen + 1
+        if not meta:
+            break
+        if any(want & set(keys) for keys in library.keys(rid)):
+            stock += await library.stock(rid)
+            want -= {k for keys, _ in stock for k in keys}
+        rid = meta.get("base")
+    return stock, redo
+
+
+def _music(req: TTSRequest) -> bytes | None:
+    if not req.music_id:
+        return None
+    if not ID.fullmatch(req.music_id):
+        raise HTTPException(400, "Musiqa topilmadi. Faylni qayta tanlang.")
+    path = settings.DATA_DIR / "music" / f"{req.music_id}.mp3"
+    try:
+        data = path.read_bytes()
+        path.touch()                             # ishlatilayotgan musiqa o'chib ketmasin
+        return data
+    except OSError:
+        raise HTTPException(400, "Fon musiqasi serverda qolmagan. Faylni qayta tanlang.")
+
+
+def make_meta(rid: str, owner: str, req: TTSRequest, r: Render, voices: list, base: dict | None) -> dict:
+    names = {v.id: v.name for v in voices}
+    used = list(dict.fromkeys(u.voice for u in r.plan.units))
+    who = names.get(used[0], used[0]) if len(used) == 1 else f"{len(used)} ovoz"
+    version = (base or {}).get("version", 0) + 1
+    title = headline(r.plan)
+    name = f"{slug(title)}_{slug(who)}" + (f"_v{version}" if version > 1 else "")
+    warn = {n["key"]: n["text"] for n in r.notes if n.get("key")}
+    lines = [{"key": u.key, "text": u.source, "start": round(a, 3), "end": round(b, 3), "voice": u.voice,
+              "voice_name": names.get(u.voice, u.voice), "speaker": u.speaker, "emotion": u.emotion, "line": u.line,
+              "joined": c.joined, "warn": warn.get(u.key, "")}
+             for u, (a, b), c in zip(r.plan.units, r.spans, r.clips)]
+    return {"id": rid, "owner": owner, "created": time.time(), "title": title, "name": name, "voice": who,
+            "duration": round(r.duration, 2), "speed": round(r.speed, 3), "version": version,
+            "root": (base or {}).get("root") or rid, "base": (base or {}).get("id"),
+            "fresh": r.fresh, "kept": len(r.plan.units) - r.fresh, "lines": lines,
+            "captions": [[round(a, 3), round(b, 3), t] for a, b, t in r.captions],
+            "notes": [n for n in r.notes], "dialog": r.plan.dialog,
+            "roles": [{"name": x.name, "voice": x.voice, "voice_name": names.get(x.voice, x.voice)} for x in r.plan.roles],
+            "request": req.model_dump(exclude={"rate", "include_base64", "base", "redo"})}
+
+
+def result_view(meta: dict) -> dict:
+    pub = public_id(meta["id"])
+    base = f"/api/audio/{pub}/{meta['name']}"
+    out = {k: v for k, v in meta.items() if k not in ("owner",)}
+    return out | {"audio": f"{base}.mp3", "srt": f"{base}.srt", "wav": f"{base}.wav",
+                  "expires": library.expires(meta["created"])}
+
+
+async def _work(job: Job, stock: Stock, redo: set[str], music: bytes | None, voices: list) -> None:
+    """Ishning o'zi. Holat eng oxirida yoziladi: mehmon "xato"ni ko'rganda tayyor gaplar allaqachon saqlangan bo'ladi."""
+    req, state = job.req, "error"
+    try:
+        async with _gate:                                                      # type: ignore[union-attr]
+            job.began, job.state = time.time(), "reading"
+            r = await render(req.text, req.engine, job.voice, speed=req.tempo(), pitch=req.pitch, seconds=req.seconds,
+                             music=music, music_volume=req.music_volume, max_chars=settings.MAX_TTS_CHARS, stock=stock,
+                             redo=redo, on_progress=job.step, keep=job.keep, **req.options())
+            job.state = "mixing"
+            base = library.meta(req.base) if req.base else None
+            meta = make_meta(job.id, job.owner, req, r, voices, None if base and base.get("partial") else base)
+            await library.save(meta, r.stock(), r.audio, r.srt)
+            state, job.done, job.keep = "done", job.total, []
+    except asyncio.CancelledError:
+        state = "stopped"
+    except TTSError as e:
+        job.error = {"text": str(e), "code": e.code, "until": e.until}
+    except AudioError as e:
+        log.error("audio yig'ilmadi: %s", e)
+        job.error = {"text": "Audioni yig\u02bbib bo\u02bblmadi. Qayta bosing.", "code": "audio", "until": None}
+    except Exception:
+        mark = uuid.uuid4().hex[:6]
+        log.exception("ovozlashtirishda kutilmagan xato %s", mark)
+        job.error = {"text": f"Kutilmagan xato yuz berdi. Qayta bosing. Xato kodi: {mark}", "code": "server", "until": None}
+    if job.keep:                                                               # tayyor gaplar keyingi urinishga qoladi
+        try:
+            await library.save({"id": job.id, "owner": job.owner, "created": time.time(), "partial": True,
+                                "base": req.base}, list(job.keep))
+        except (AudioError, OSError) as e:
+            log.warning("tayyor gaplar saqlanmadi: %s", type(e).__name__)
+    job.finished, job.state = time.time(), state
+
+
+def _forget() -> None:
+    old = time.time() - 1800
+    for k in [k for k, j in jobs.items() if not j.active and j.finished < old]:
+        jobs.pop(k, None)
+
+
+# ====================================================================== yo'llar
+def preview_url(voice_id: str) -> str | None:
+    """Oldindan yozib qo'yilgan namuna: ovozni tinglash uchun Google limiti sarflanmaydi."""
+    name = f"/static/namuna/{voice_id.lstrip('@').lower()}.mp3"
+    return asset(name) if (STATIC / name.removeprefix("/static/")).is_file() else None
+
+
+@router.get("/api/voices", dependencies=[Depends(admin)])
+async def api_voices(engine: str = DEFAULT_ENGINE):
+    eng = get_engine(engine)
+    voices = [v.as_dict() | {"preview": preview_url(v.id)} for v in await eng.voices()]
+    known = {v["id"] for v in voices}
+    for row in custom_voices(engine):
+        if row["voice_id"] not in known:
+            voices.insert(0, {"id": row["voice_id"], "name": row["name"], "gender": "", "note": "sizning ovozingiz",
+                              "cloned": True, "tone": "", "group": "Sizning ovozlaringiz", "tags": [], "preview": None})
+    default = None
+    if voices:
+        try:
+            default = await eng.default_voice()
+        except TTSError:
+            default = voices[0]["id"]
+    return {"engine": eng.info(), "voices": voices, "default": default}
+
+
+def limit_state() -> dict | None:
+    """Google'ning bugungi limiti butunlay tugagan bo'lsa - qachon ochiladi."""
+    models = [m for m in (settings.GEMINI_TTS_MODEL, settings.GEMINI_TTS_FALLBACK) if m]
+    waits = [limited_until(m) for m in models]
+    if waits and all(w > time.time() + 300 for w in waits):
+        return {"until": min(waits)}
+    return None
+
+
+@router.post("/api/check", dependencies=[Depends(admin)])
+async def api_check(req: JobRequest, request: Request):
+    """Matn yozilayotganda: so'zlovchilar va ularga tanlangan ovoz, xato teglar, sonlar qanday o'qilishi, davomiyligi."""
+    check_limiter.check(client_ip(request))
+    try:
+        plan, _ = await _prepare(req)
+    except TTSError as e:
+        return {"problem": str(e), "code": e.code, "units": 0, "seconds": 0, "roles": [], "unknown": [], "changes": [],
+                "dialog": False, "fresh": 0, "chars": len(req.text), "limit": limit_state()}
+    options = req.options()
+    changes = await asyncio.to_thread(reading_changes, req.text, options["read_numbers"], options["lexicon"])
+    out = {"problem": "", "chars": len(req.text), "units": len(plan.units), "seconds": round(spoken_seconds(plan) / req.tempo(), 1),
+           "dialog": plan.dialog, "roles": [vars(r) for r in plan.roles], "unknown": plan.unknown,
+           "changes": changes[:200], "fresh": len(plan.units), "limit": limit_state()}
+    if req.base:
+        have = {k for keys in library.keys(req.base) for k in keys}
+        out["fresh"] = sum(1 for u in plan.units if u.key not in have)
+    return out
+
+
+@router.post("/api/jobs", dependencies=[Depends(admin)], status_code=202)
+async def api_start(req: JobRequest, request: Request, owner: str = Depends(visitor)):
+    """Ovozlashtirishni boshlaydi va darhol ish id sini qaytaradi."""
+    global _gate
+    _gate = _gate or asyncio.Semaphore(RUNNING)
+    _forget()
+    mine = [j for j in jobs.values() if j.owner == owner and j.active]
+    for j in mine:
+        if j.req == req:                                                       # tugma ikki marta bosilgan
+            return job_view(j)
+    if len(mine) >= EACH:
+        raise HTTPException(429, "Oldingi audio hali tayyorlanyapti. Tugashini kuting yoki to\u02bbxtating.")
+    if sum(1 for j in jobs.values() if j.active) >= RUNNING + WAITING:
+        raise HTTPException(503, "Hozir navbat to\u02bbla. Bir daqiqadan keyin qayta bosing.")
+    address = client_ip(request)
+    start_limiter.check(address)
+    plan, voices = await _prepare(req)
+    music = _music(req)
+    stock, redo = await _pieces(req, plan)
+    need = [i for i, c in enumerate(reuse(plan.units, stock, redo)) if c is None]
+    limited = limit_state() if req.engine == "gemini" else None
+    if need and limited:
+        raise TTSError(f"Bugungi limit tugadi. Yangi limit soat {clock(limited['until'])} da ochiladi.",
+                       "limit_day", limited["until"])
+    day_limiter.check(address, sum(len(plan.units[i].text) for i in need))
+    job = Job(new_id(), owner, req, headline(plan), plan.voice, time.time(), estimate(plan, need), total=max(1, plan.chars))
+    jobs[job.id] = job
+    job.task = asyncio.create_task(_work(job, stock, redo, music, voices))
+    return job_view(job)
+
+
+@router.get("/api/jobs/{rid}", dependencies=[Depends(admin)])
+async def api_job(rid: str):
+    job = jobs.get(rid)
+    if job:
+        return job_view(job)
+    meta = library.meta(rid)                                                   # server qayta ishga tushgan bo'lsa ham
+    if meta and not meta.get("partial"):
+        return {"id": rid, "state": "done", "progress": 1.0, "title": meta["title"], "created": meta["created"],
+                "result": result_view(meta)}
+    raise HTTPException(404, "Bu ish topilmadi: server yangilangan bo\u02bblishi mumkin. Matningiz saqlangan, qayta bosing.")
+
+
+@router.delete("/api/jobs/{rid}", dependencies=[Depends(admin)])
+async def api_stop(rid: str):
+    """To'xtatish. Tayyor bo'lgan gaplar saqlanadi: davom ettirilsa, qayta o'qilmaydi."""
+    job = jobs.get(rid)
+    if not job:
+        raise HTTPException(404, "Bu ish topilmadi.")
+    if job.active and job.task:
+        job.task.cancel()
+        await asyncio.wait([job.task], timeout=5)
+    return job_view(job)
+
+
+@router.get("/api/history", dependencies=[Depends(admin)])
+async def api_history(owner: str = Depends(visitor)):
+    active = [job_view(j) for j in jobs.values() if j.owner == owner and j.active]
+    rows = []
+    for v in library.mine(owner):
+        base = f"/api/audio/{public_id(v['id'])}/{v['name']}"
+        rows.append({k: v[k] for k in ("id", "title", "created", "duration", "voice", "version", "root", "name")}
+                    | {"audio": f"{base}.mp3", "srt": f"{base}.srt", "expires": library.expires(v["created"])})
+    return {"items": rows, "active": active, "keep_days": settings.RENDER_KEEP_DAYS, "limit": limit_state()}
+
+
+@router.get("/api/history/{rid}", dependencies=[Depends(admin)])
+async def api_history_item(rid: str):
+    meta = library.meta(rid)
+    if not meta or meta.get("partial"):
+        raise HTTPException(404, "Bu audio saqlash muddati tugab, o\u02bbchirilgan.")
+    return result_view(meta)
+
+
+@router.delete("/api/history/{rid}", dependencies=[Depends(admin)])
+async def api_history_delete(rid: str):
+    if not library.meta(rid):
+        raise HTTPException(404, "Bu audio allaqachon o\u02bbchirilgan.")
+    library.delete(rid)
+    jobs.pop(rid, None)
+    return {"ok": True}
+
+
+@router.get("/api/audio/{pub}/{name}", include_in_schema=False)
+async def api_audio(pub: str, name: str, request: Request, yuklash: int = 0):
+    """Tayyor fayl. Havoladagi id ni taxmin qilib bo'lmaydi, shuning uchun havolani olgan odam tinglay oladi."""
+    m = re.fullmatch(r"([a-z0-9_-]{1,90})\.(mp3|srt|wav)", name)
+    folder = library.root / pub
+    if not m or not ID.fullmatch(pub) or not (folder / "audio.mp3").is_file():
+        raise HTTPException(404, "Bu audio topilmadi: saqlash muddati tugagan bo\u02bblishi mumkin.")
+    headers = {"Cache-Control": "private, max-age=86400"}
+    place = "attachment" if yuklash or m[2] != "mp3" else "inline"
+    if m[2] == "wav":
+        upload_limiter.check(client_ip(request))
+        data = await _wav(folder)
+        return Response(data, media_type="audio/wav", headers=headers | {"Content-Disposition": f'{place}; filename="{name}"'})
+    file, kind = ("audio.mp3", "audio/mpeg") if m[2] == "mp3" else ("subtitr.srt", "application/x-subrip")
+    return FileResponse(folder / file, media_type=kind, filename=name, content_disposition_type=place, headers=headers)
+
+
+async def _wav(folder: Path) -> bytes:
+    """WAV so'ralganda saqlangan bo'laklardan yig'iladi (mp3 dan emas); bo'laklar qolmagan bo'lsa mp3 dan ochiladi."""
+    meta = library._read(folder / "meta.json") or {}
+    if meta.get("duration", 0) > 900:
+        raise HTTPException(400, "WAV 15 daqiqagacha bo\u02bblgan audio uchun. MP3 ni yuklab oling.")
+    try:
+        req = TTSRequest(**meta["request"])
+        r = await render(req.text, req.engine, req.voice, speed=meta.get("speed", 1.0), pitch=req.pitch, music=_music(req),
+                         music_volume=req.music_volume, stock=await library.stock(meta["id"]), fresh_ok=False, fmt="wav",
+                         max_chars=settings.MAX_TTS_CHARS, **req.options())
+        return _wav_size(r.audio)
+    except (KeyError, ValueError, TTSError, AudioError, HTTPException) as e:
+        log.info("WAV bo'laklardan yig'ilmadi (%s), mp3 dan ochiladi", type(e).__name__)
+        return encode_wav(await decode_to_pcm((folder / "audio.mp3").read_bytes(), 48000), 48000)
+
+
+def _wav_size(data: bytes) -> bytes:
+    """ffmpeg quvurga yozganda WAV sarlavhasida hajm noto'g'ri qoladi: ba'zi montaj dasturlari ochmaydi. To'g'rilaymiz."""
+    at = data.find(b"data", 12)
+    if data[:4] != b"RIFF" or at < 0:
+        return data
+    return (data[:4] + (len(data) - 8).to_bytes(4, "little") + data[8:at + 4]
+            + (len(data) - at - 8).to_bytes(4, "little") + data[at + 8:])
+
+
+# ---------------------------------------------------------------------- fayl yuklash
+@router.post("/api/music", dependencies=[Depends(admin)])
+async def api_music(request: Request, file: UploadFile = File(...)):
+    upload_limiter.check(client_ip(request))
+    data = await read_limited(file, 30 * 1024 * 1024, "Musiqa fayli juda katta: 30 MB dan oshmasin.")
+    if not data:
+        raise HTTPException(400, "Fayl bo\u02bbsh. Boshqa fayl tanlang.")
+    try:
+        ready, seconds = await clean_music(data)
+    except AudioError as e:
+        raise HTTPException(400, str(e))
+    folder = settings.DATA_DIR / "music"
+    folder.mkdir(parents=True, exist_ok=True)
+    mid = new_id()
+    (folder / f"{mid}.mp3").write_bytes(ready)
+    sweep_music()
+    return {"music_id": mid, "name": (file.filename or "musiqa")[:120], "seconds": round(seconds, 1)}
+
+
+def sweep_music() -> None:
+    files = []
+    for f in (settings.DATA_DIR / "music").glob("*"):
+        try:
+            files.append((f.stat().st_mtime, f.stat().st_size, f))
+        except OSError:
+            pass
+    total = sum(size for _, size, _ in files)
+    for mtime, size, f in sorted(files, key=lambda x: x[0])[:-1]:
+        if mtime < time.time() - MUSIC_DAYS * 86400 or total > MUSIC_MB * 1024 * 1024 or f.suffix != ".mp3":
+            f.unlink(missing_ok=True)
+            total -= size
+
+
+@router.post("/api/document", dependencies=[Depends(admin)])
+async def api_document(request: Request, file: UploadFile = File(...)):
+    """Word (.docx) yoki matn (.txt, .srt) faylidan matn."""
+    upload_limiter.check(client_ip(request))
+    data = await read_limited(file, 10 * 1024 * 1024, "Fayl juda katta: 10 MB dan oshmasin.")
+    text = await asyncio.to_thread(read_document, data, file.filename or "")
+    text = re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t\u00a0]+", " ", text.replace("\r\n", "\n"))).strip()
+    if not text:
+        raise HTTPException(400, "Bu faylda matn topilmadi.")
+    return {"text": text[:settings.MAX_TTS_CHARS], "cut": len(text) > settings.MAX_TTS_CHARS}
+
+
+def read_document(data: bytes, name: str) -> str:
+    if data[:4] == b"PK\x03\x04":
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z, z.open("word/document.xml") as f:
+                xml = f.read(20 * 1024 * 1024 + 1)
+            if len(xml) > 20 * 1024 * 1024 or b"<!DOCTYPE" in xml[:2000]:
+                raise HTTPException(400, "Bu Word fayli juda katta. Matnni nusxalab qo\u02bbying.")
+            w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+            lines = []
+            for p in ElementTree.fromstring(xml).iter(w + "p"):
+                bits = [n.text or "" if n.tag == w + "t" else "\n" if n.tag == w + "br" else " " if n.tag == w + "tab" else ""
+                        for n in p.iter()]
+                lines.append("".join(bits))
+            return "\n".join(lines)
+        except (KeyError, zipfile.BadZipFile, ElementTree.ParseError, OSError, RuntimeError):
+            raise HTTPException(400, "Bu fayl Word hujjati emas yoki buzilgan. Matnni nusxalab qo\u02bbying.")
+    if data[:4] == b"%PDF" or data[:4] == b"\xd0\xcf\x11\xe0" or name.lower().endswith((".pdf", ".doc")):
+        raise HTTPException(400, "Bu turdagi fayl ochilmaydi. Word (.docx) yoki .txt tanlang, yoki matnni nusxalab qo\u02bbying.")
+    for code in ("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", "cp1251"):
+        try:
+            text = data.decode(code)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        raise HTTPException(400, "Bu fayl matn emas.")
+    if sum(1 for c in text[:4000] if ord(c) < 32 and c not in "\n\r\t\f") > 5:
+        raise HTTPException(400, "Bu fayl matn emas. Word (.docx) yoki .txt tanlang.")
+    if name.lower().endswith(".srt") or re.search(r"^\d\d:\d\d:\d\d[,.]\d+ --> ", text, re.M):     # subtitr: faqat matni
+        text = re.sub(r"(?m)^\s*\d+\s*$\n^\s*\d\d:\d\d:\d\d[,.]\d+ --> .*$\n?", "", text)
+    return text
+
+
+# ---------------------------------------------------------------------- tashqi API (bitta so'rov - tayyor audio)
+async def _once(req: TTSRequest, request: Request) -> Render:
+    address = client_ip(request)
+    start_limiter.check(address)
+    plan, _ = await _prepare(req)
+    day_limiter.check(address, plan.chars)
+    return await render(req.text, req.engine, plan.voice, speed=req.tempo(), pitch=req.pitch, seconds=req.seconds, music=_music(req),
+                        music_volume=req.music_volume, max_chars=settings.MAX_TTS_CHARS, **req.options())
+
+
+@router.post("/api/tts", dependencies=[Depends(admin)], response_class=Response)
+async def api_tts(req: TTSRequest, request: Request):
+    """MP3 qaytaradi (to'g'ridan-to'g'ri fayl)."""
+    result = await _once(req, request)
+    return Response(result.audio, media_type="audio/mpeg",
+                    headers={"Content-Disposition": 'attachment; filename="ovoz.mp3"'})
+
+
+@router.post("/api/tts/full", dependencies=[Depends(admin)])
+async def api_tts_full(req: TTSRequest, request: Request):
+    """Video uchun: MP3 + SRT subtitr + o'qilgan matn (+ ixtiyoriy base64)."""
+    result = await _once(req, request)
+    out = {**save_reply(result.audio, result.srt), "srt": result.srt, "text": result.text,
+           "duration": round(result.duration, 2), "notes": result.notes}
+    if req.include_base64:
+        out["audio_base64"] = base64.b64encode(result.audio).decode()
+    return out
+
+
+def save_reply(audio: bytes, srt: str | None = None) -> dict:
+    """Bir kunlik fayl: tashqi API natijasi va agent javoblari."""
+    rid = new_id()
+    library.root.mkdir(parents=True, exist_ok=True)
+    (library.root / f"{rid}.mp3").write_bytes(audio)
+    out = {"id": rid, "audio_url": f"/api/renders/{rid}.mp3"}
+    if srt is not None:
+        (library.root / f"{rid}.srt").write_text(srt, encoding="utf-8")
+        out["srt_url"] = f"/api/renders/{rid}.srt"
+    library.sweep()
+    return out
+
+
+@router.get("/api/renders/{name}", include_in_schema=False)
+def api_render_file(name: str):
+    # nomlar 128-bit tasodifiy, shuning uchun havolaning o'zi kalit vazifasini bajaradi (vidjet uchun ham)
+    if not re.fullmatch(r"[0-9a-f]{32}\.(mp3|srt)", name):
+        raise HTTPException(404)
+    path = library.root / name
+    if not path.is_file():
+        raise HTTPException(404, "Fayl muddati o\u02bbtgan (24 soat).")
+    media = "audio/mpeg" if name.endswith(".mp3") else "application/x-subrip"
+    return FileResponse(path, media_type=media, filename=f"ovoz{path.suffix}")
+
+
+@router.post("/api/normalize", dependencies=[Depends(admin)])
+def api_normalize(req: TTSRequest):
+    return {"text": normalize(strip_tags(req.text[:settings.MAX_TTS_CHARS]), req.read_numbers, req.lexicon or None)}
+
+
+# ====================================================================== ishga tushirish va to'xtatish
+async def _hourly() -> None:
+    while True:
+        await asyncio.sleep(3600)
+        try:
+            await asyncio.to_thread(library.sweep)
+            await asyncio.to_thread(sweep_music)
+            _forget()
+        except Exception:
+            log.exception("eski fayllarni tozalashda xato")
+
+
+_cleaner: asyncio.Task | None = None
+
+
+async def start() -> None:
+    global _gate, _cleaner
+    _gate = asyncio.Semaphore(RUNNING)
+    await asyncio.to_thread(library.load)
+    (settings.DATA_DIR / "music").mkdir(parents=True, exist_ok=True)
+    sweep_music()
+    _cleaner = asyncio.create_task(_hourly())
+
+
+async def stop() -> None:
+    if _cleaner:
+        _cleaner.cancel()
+    tasks = [j.task for j in jobs.values() if j.active and j.task]
+    for t in tasks:
+        t.cancel()
+    if tasks:
+        await asyncio.wait(tasks, timeout=8)
+    jobs.clear()

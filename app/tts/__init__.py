@@ -1,8 +1,9 @@
 """Ovoz dvigatellari ro'yxati va ssenariyni (ohangli, dialogli) tayyor audioga aylantirish."""
 from __future__ import annotations
 
+import asyncio
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -149,7 +150,7 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
             clips[i] = clip
     if on_progress:
         on_progress(total, total, "yigish")
-    track = assemble(units, clips, plan.lead)                      # type: ignore[arg-type]
+    track = await asyncio.to_thread(assemble, units, clips, plan.lead)
     notes: list[dict] = []
     if seconds:
         wanted = track.seconds / seconds
@@ -168,7 +169,6 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
 
 def _context(units: list[Unit], need: list[int]) -> list[Unit]:
     """O'qitiladigan gaplar. Orada tayyor gap qolgan bo'lsa, ular ketma-ket emasligi pauza bilan bildiriladi."""
-    from dataclasses import replace
     out = []
     for n, i in enumerate(need):
         u = replace(units[i])
