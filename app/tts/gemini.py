@@ -27,6 +27,7 @@ from ..audio import decode_to_pcm, read_wav, resample, to_float, to_int16, voice
 from ..config import settings
 from ..cutter import cut, weight
 from ..emotions import EMOTIONS, EVENTS, Segment
+from ..manners import preset_list
 from .base import EMPTY, RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, _all, half, http
 
 log = logging.getLogger("ozbek-ovoz.gemini")
@@ -338,6 +339,9 @@ async def request_audio(body: dict, wait: float = 90, fast: bool = False) -> tup
 
 
 # ====================================================================== dvigatel
+LICENSE = "Google Gemini API shartlari"
+
+
 class GeminiEngine(TTSEngine):
     name = "gemini"
     label = "Google Gemini"
@@ -350,9 +354,14 @@ class GeminiEngine(TTSEngine):
 
     async def voices(self) -> list[Voice]:
         out = [Voice(n, n, g, d, tone=_tone(n, g), group="Ayol ovozlari" if g == "ayol" else "Erkak ovozlari",
-                     tags=t.split()) for n, g, d, t in VOICES]
-        out += [Voice(cid, c[0], c[1], c[6], group="Personajlar", tags=c[7].split()) for cid, c in CHARACTERS.items()]
+                     tags=t.split(), license=LICENSE) for n, g, d, t in VOICES]
+        # Personaj - Google ovoziga berilgan rol (uslub va ton), alohida odam ovozi emas
+        out += [Voice(cid, c[0], c[1], c[6], group="Personajlar", tags=c[7].split(), real=False, license=LICENSE)
+                for cid, c in CHARACTERS.items()]
         return out
+
+    def presets(self) -> list[dict]:
+        return preset_list(False)
 
     async def default_voice(self) -> str:
         return "Kore"

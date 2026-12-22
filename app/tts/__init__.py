@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import secrets
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from ..audio import MUSIC_TAIL, master, resample
+from ..audio import MUSIC_TAIL, Scene, master, resample
 from ..config import settings
 from ..emotions import parse_script
 from ..listen import LOST
@@ -16,11 +17,13 @@ from .aisha import AishaEngine
 from .base import RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, close_http, half
 from .edge import EdgeEngine
 from .elevenlabs import ElevenLabsEngine
+from .gapiring import GapiringEngine
 from .gemini import GeminiEngine
 from .plan import Plan, find_dialog, make_plan, reading_changes
 from .render import Track, assemble, make_srt
 
 ALL_ENGINES: dict[str, TTSEngine] = {
+    "gapiring": GapiringEngine(),
     "gemini": GeminiEngine(),
     "edge": EdgeEngine(),
     "elevenlabs": ElevenLabsEngine(),
@@ -29,7 +32,9 @@ ALL_ENGINES: dict[str, TTSEngine] = {
 # ENABLED_ENGINES=gemini bo'lsa, saytda faqat Google ovozlari ko'rinadi
 _enabled = [n.strip() for n in settings.ENABLED_ENGINES.split(",") if n.strip() in ALL_ENGINES]
 ENGINES: dict[str, TTSEngine] = {n: ALL_ENGINES[n] for n in _enabled} or dict(ALL_ENGINES)
-DEFAULT_ENGINE = next(iter(ENGINES)) if "edge" not in ENGINES else "edge"
+# Birinchi navbatda shu kompyuterdagi bepul ovoz; u o'rnatilmagan bo'lsa - ro'yxatdagi birinchi ishlaydigani
+DEFAULT_ENGINE = next((n for n in ("gapiring", "edge") if n in ENGINES and ENGINES[n].available()),
+                      next((n for n in ENGINES if n != "gapiring"), next(iter(ENGINES))))
 if settings.CALL_TTS_ENGINE not in ENGINES:            # agent o'chirib qo'yilgan xizmat ovozida qolib ketmasin
     settings.CALL_TTS_ENGINE, settings.CALL_TTS_VOICE = DEFAULT_ENGINE, ""
 
@@ -117,27 +122,37 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
                  speakers: dict[str, str] | None = None, style: str | None = None, speed: float = 1.0,
                  pitch: float = 0.0, seconds: float | None = None, read_numbers: bool = True,
                  lexicon: dict[str, str] | None = None, music: bytes | None = None, music_volume: float = 0.25,
-                 max_chars: int = 20000, stock: Stock | None = None, redo: set[str] | None = None,
+                 max_chars: int | None = None, stock: Stock | None = None, redo: set[str] | None = None,
                  on_progress=None, check: bool = True, keep: Stock | None = None, fresh_ok: bool = True,
-                 wav: str | None = None) -> Render:
+                 wav: str | None = None, model: str | None = None, pace: str | None = None, timbre: float | None = None,
+                 ambience: str | None = None, ambience_volume: float = 0.3, effects_volume: float = 0.6,
+                 only: str | None = None) -> Render:
     """Matn -> tayyor audio. on_progress(tayyor belgilar, jami belgilar, bosqich).
 
     stock - oldingi audiodagi gaplar: o'zgarmagani qayta o'qitilmaydi. keep - ro'yxat: ish yarmida to'xtasa ham
     tayyor gaplar shu yerda qoladi. fresh_ok=False - faqat tayyor gaplardan yig'iladi, Google'ga so'rov ketmaydi.
     wav - yo'l: mp3 qaytarilmaydi, o'sha faylga WAV yoziladi.
+
+    pitch va timbre - ton va tembr alohida (yarim ton). timbre berilmasa, eski usul: tembr ton bilan birga suriladi.
+    model, pace - model tanlash va sur'at (shuni biladigan dvigatelda). ambience - fon tovushi (app/scene.py).
+    only - bitta trek: "ovoz" (musiqa va fonsiz), "fon" (ovozsiz), "asl" (ishlov berilmagan ovoz).
     """
     engine = get_engine(engine_name)
-    if not engine.available():
-        raise TTSError(f"{engine.label} uchun {engine.needs_key} sozlanmagan", "no_key")
-    if len(text or "") > max_chars:
-        raise TTSError(f"Matn {max_chars:,} belgidan oshmasin.".replace(",", " "), "text")
+    limit = max_chars or engine.max_chars
+    if len(text or "") > limit:
+        raise TTSError(f"Matn {limit:,} belgidan oshmasin.".replace(",", " "), "text")
     voices = await engine.voices()
     default = voice or await engine.default_voice()
-    plan = make_plan(text, voices, default, dialog=dialog, speakers=speakers, style=style, read_numbers=read_numbers,
-                     lexicon=lexicon, salt=engine_name)
+    plan = make_plan(text, voices, default, dialog=dialog, speakers=speakers, style=engine.style(style), read_numbers=read_numbers,
+                     lexicon=lexicon, salt=engine_name, dialect=engine.dialect, pace=pace, model=model or "")
     units = plan.units
     clips = reuse(units, stock or [], redo or set())
     need = [i for i, c in enumerate(clips) if c is None]
+    if need and fresh_ok:
+        engine.ready(model, default)
+    for i in need:
+        if units[i].key in (redo or ()):                           # "Qayta" bosilgan: boshqacha o'qilsin
+            units[i].take = secrets.randbelow(1 << 30) + 1
     total = sum(len(u.text) for u in units)
     ready = [total - sum(len(units[i].text) for i in need)]
     if need and not fresh_ok:
@@ -159,10 +174,16 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
             clips[i] = clip
     if on_progress:
         on_progress(total, total, "yigish")
-    track = await asyncio.to_thread(assemble, units, clips, plan.lead)
+    plain = only == "asl"
+    if plain:
+        music, ambience = None, None
+    ready_clips = clips if plain else await engine.finish(units, clips, *((pitch, timbre) if timbre is not None else ()))
+    track = await asyncio.to_thread(assemble, units, ready_clips, plan.lead)
+    if timbre is not None or plain:
+        pitch = 0.0
     notes: list[dict] = []
     if seconds:
-        extra = MUSIC_TAIL if music else 0.0                       # so'ralgan soniya - faylning o'zi, musiqa dumi bilan
+        extra = MUSIC_TAIL if music or ambience else 0.0           # so'ralgan soniya - faylning o'zi, musiqa dumi bilan
         wanted = track.seconds / max(1.0, seconds - extra)
         speed = min(max(wanted, FIT[0]), FIT[1])
         real = track.seconds / speed + extra
@@ -170,11 +191,21 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
             notes.append({"code": "fit", "text": f"{_sec(seconds)} soniya so\u02bbralgan edi, {_sec(real)} soniya chiqdi. "
                           + ("Matnni qisqartiring." if wanted > speed else "Matn qo\u02bbshing yoki pauzalarni uzaytiring.")})
     speed = max(0.5, min(2.0, speed))
-    audio, length = await master(track.pcm, RATE, speed=speed, pitch=pitch, music=music, music_volume=music_volume,
-                                 wav=wav)
+    effects = [] if plain else sound_effects(plan, track, speed)
+    audio, length = await master(track.pcm, RATE, speed=speed, pitch=pitch, music=music, music_volume=music_volume, wav=wav,
+                                 scene=Scene(ambience, ambience_volume, effects, effects_volume) if ambience or effects else None,
+                                 only=None if plain else only)
     notes += _notes(units, clips)
     return Render(audio, length, plan, clips, track, [(a / speed, b / speed) for a, b in track.spans],
                   [(a / speed, b / speed, t) for a, b, t in track.captions], speed, len(need), notes)
+
+
+def sound_effects(plan: Plan, track: Track, speed: float = 1.0) -> list[tuple[float, str]]:
+    """[effekt: ...] belgilari qaysi soniyada chalinadi."""
+    out = [(0.05 + ms / 1000, name) for ms, name in plan.intro]
+    for unit, (_, end) in zip(plan.units, track.spans):
+        out += [(end + ms / 1000, name) for ms, name in unit.effects]
+    return [(at / speed, name) for at, name in out]
 
 
 def _sec(value: float) -> str:
@@ -211,7 +242,7 @@ def _notes(units: list[Unit], clips: list[Clip]) -> list[dict]:
 
 async def render_script(text: str, engine_name: str, voice: str | None = None, *, dialog: bool = False,
                         speaker_voices: dict[str, str] | None = None, speed: float = 1.0, read_numbers: bool = True,
-                        music: bytes | None = None, music_volume: float = 0.25, max_chars: int = 20000,
+                        music: bytes | None = None, music_volume: float = 0.25, max_chars: int | None = None,
                         pitch: float = 0.0, style: str | None = None, check: bool = True) -> Render:
     """Tashqi API uchun qisqa yo'l: bitta chaqiruv - tayyor audio."""
     return await render(text, engine_name, voice, dialog=dialog, speakers=speaker_voices, speed=speed, style=style,
@@ -232,7 +263,9 @@ async def speak_pcm(text: str, engine_name: str, voice: str | None, rate: int = 
     engine = get_engine(engine_name)
     v = voice or await engine.default_voice()
     groups: list = []
-    for seg in parse_script(text).segments:
+    for seg in parse_script(text, dialect=engine.dialect).segments:
+        if seg.kind == "effect":                                   # telefonda faqat ovoz
+            continue
         if seg.kind == "pause":
             groups.append(seg)
             continue
@@ -246,7 +279,7 @@ async def speak_pcm(text: str, engine_name: str, voice: str | None, rate: int = 
     for g in groups:
         if isinstance(g, list):
             pcm = await engine.decode(await engine.synth_line(g, v, SynthOptions(speed=speed)))
-            out.append(await resample(pcm, RATE, rate, speed if engine.name == "gemini" else 1.0))
+            out.append(await resample(pcm, RATE, rate, speed if engine.name in ("gemini", "gapiring") else 1.0))
         else:
             out.append(np.zeros(int(rate * g.ms / 1000), np.int16))
     pcm = np.concatenate(out) if out else np.zeros(0, np.int16)

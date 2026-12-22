@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import aiohttp
 import numpy as np
 
-from ..audio import FX_FILTERS, decode_to_pcm, read_wav, trim_silence, voice_fx
-from ..emotions import Segment
+from ..audio import FX_FILTERS, decode_to_pcm, read_wav, resample, to_float, to_int16, trim_silence, voice_fx
+from ..config import settings
+from ..emotions import EMOTIONS, Dialect, Segment
+from ..tone import shape
 
 RATE = 24000      # dvigatellar natijasi shu chastotada yig'iladi, tayyor fayl 48 kHz
 EMPTY = np.zeros(0, np.int16)
@@ -19,7 +21,7 @@ class TTSError(RuntimeError):
 
     def __init__(self, message: str, code: str = "engine", until: float | None = None):
         super().__init__(message)
-        self.code = code          # text | limit_day | limit_minute | busy | network | refused | no_key | engine
+        self.code = code          # text | limit_day | limit_minute | busy | network | refused | no_key | model | engine
         self.until = until        # limit qachon ochiladi (unix vaqt)
 
 
@@ -42,10 +44,16 @@ class Voice:
     tone: str = ""              # yo'g'on | o'rta | ingichka (o'lchangan)
     group: str = ""             # ro'yxatdagi guruh: Ayol ovozlari, Erkak ovozlari, Personajlar
     tags: list[str] = field(default_factory=list)     # nimaga mos: reklama, hikoya, bola ...
+    real: bool = True           # False - boshqa ovozga effekt berilgan: ro'yxatda "effekt" deb yoziladi
+    base: str = ""              # effekt qaysi ovozdan: asl yozuv saqlanadi, effekt oxirida beriladi
+    pitch: float = 0.0          # effekt: ton va tembr, yarim tonlarda
+    timbre: float = 0.0
+    license: str = ""           # ovoz egasi va litsenziyasi
 
     def as_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "gender": self.gender, "note": self.note, "cloned": self.cloned,
-                "tone": self.tone, "group": self.group, "tags": self.tags}
+                "tone": self.tone, "group": self.group, "tags": self.tags, "real": self.real, "base": self.base,
+                "license": self.license}
 
 
 @dataclass
@@ -67,6 +75,11 @@ class Unit:
     pause: int | None = None        # shu bo'lakdan keyin so'ralgan aniq pauza, ms
     soft: bool = False              # keyin bo'sh qator: abzats
     key: str = ""                   # ovoz + ohang + matn: o'zgarmagan bo'lak qayta o'qitilmaydi
+    pace: str | None = None         # "tez" | "sekin" (sur'atni o'zi boshqaradigan dvigatel uchun)
+    rate: float = 1.0               # [tezlik 1.2]: tayyor ovozga oxirida beriladi, asl yozuv o'zgarmaydi
+    take: int = 0                   # 0 - odatdagi o'qish, boshqasi - "boshqacha o'qib ber"
+    model: str = ""                 # qaysi model bilan: tez | toliq | yengil (tanlash mumkin bo'lgan dvigatelda)
+    effects: list[tuple[int, str]] = field(default_factory=list)      # gap tugagach necha ms o'tib qaysi effekt chalinadi
 
 
 @dataclass
@@ -93,9 +106,37 @@ class TTSEngine:
     cloning = False
     needs_key = ""
     description = ""
+    local = False               # shu kompyuterda ishlaydi: matn tashqariga chiqmaydi, kunlik limit yo'q
+    credit = ""                 # model muallifi va litsenziyasi: saytda ko'rsatiladi
+    dialect: Dialect | None = None          # belgilarni o'zicha tushunsa (app/emotions.py)
+    default_style: str | None = None        # ohang tanlanmaganda
+
+    @property
+    def max_chars(self) -> int:
+        """Bitta audiodagi eng uzun matn."""
+        return settings.MAX_TTS_CHARS
 
     def available(self) -> bool:
         return True
+
+    def style(self, name: str | None) -> str | None:
+        """Tanlangan ohang nomi -> shu dvigatel tushunadigan kalit. Bunday ohang bo'lmasa TTSError."""
+        if not name or name in EMOTIONS:
+            return name or None
+        raise TTSError(f"\u00ab{name}\u00bb degan ohang yo\u02bbq.", "text")
+
+    async def finish(self, units: list[Unit], clips: list[Clip], pitch: float = 0.0, timbre: float = 0.0) -> list[Clip]:
+        """Yig'ishdan oldingi oxirgi ishlov: gap tezligi, ovoz effekti, umumiy ton va tembr. Asl yozuvlar o'zgarmaydi."""
+        return await polish(units, clips, {v.id: v for v in await self.voices()}, pitch, timbre)
+
+    def seconds(self, unit: Unit, weight: float) -> float:
+        """Bo'lak taxminan necha soniya chiqadi (weight - cutter.weight)."""
+        return 0.118 * weight / unit.rate
+
+    def ready(self, model: str | None, voice: str = "") -> None:
+        """Hozir ovozlashtirsa bo'ladimi. Bo'lmasa TTSError: nima qilish kerakligi yoziladi."""
+        if not self.available():
+            raise TTSError("Ovozlashtirish hali sozlanmagan: sayt egasi kalit qo\u02bbshishi kerak.", "no_key")
 
     async def voices(self) -> list[Voice]:
         return []
@@ -147,10 +188,48 @@ class TTSEngine:
     async def synth_segment(self, seg: Segment, voice: str, opts: SynthOptions) -> AudioChunk | None:
         raise NotImplementedError
 
+    def quality(self, name: str | None) -> str:
+        """Tanlangan model nomi (bir nechta modeli bor dvigatelda)."""
+        return ""
+
+    def styles(self, sample=None) -> list[dict]:
+        """Dvigatelning o'z uslublari (Gapiring). Bo'sh bo'lsa, umumiy ohanglar ishlatiladi."""
+        return []
+
+    def presets(self) -> list[dict]:
+        """Bir bosishda tanlanadigan tayyor sozlamalar: Reklama, Ertak, Yangiliklar ..."""
+        return []
+
+    async def warm(self) -> None:
+        """Server yoqilganda bir marta: og'ir tayyorgarlik (modelni xotiraga olish)."""
+
+    async def close(self) -> None:
+        """Server o'chayotganda."""
+
     def info(self) -> dict:
         return {"name": self.name, "label": self.label, "available": self.available(),
                 "emotion_support": self.emotion_support, "cloning": self.cloning,
-                "needs_key": self.needs_key, "description": self.description}
+                "needs_key": self.needs_key, "description": self.description, "local": self.local, "credit": self.credit,
+                "max_chars": self.max_chars}
+
+
+async def polish(units: list[Unit], clips: list[Clip], voices: dict[str, Voice], pitch: float = 0.0, timbre: float = 0.0) -> list[Clip]:
+    """Bo'lakning o'z tezligi ([tezlik 1.2]), ton va tembri. Qo'shilib ketgan gaplar birga o'zgaradi."""
+    out = list(clips)
+    for n, (unit, clip) in enumerate(zip(units, clips)):
+        if clip.joined or not len(clip.pcm):
+            continue
+        fx = voices.get(unit.voice)
+        up, size = pitch + (fx.pitch if fx else 0.0), timbre + (fx.timbre if fx else 0.0)
+        pcm, speech, marks = clip.pcm, clip.speech, clip.marks
+        if up or size:
+            pcm = to_int16(await shape(to_float(pcm), RATE, up, size))
+        if abs(unit.rate - 1) > 0.01:
+            pcm = await resample(pcm, RATE, RATE, unit.rate)
+            speech, marks = speech / unit.rate, [(t / unit.rate, text) for t, text in marks]
+        if pcm is not clip.pcm:
+            out[n] = replace(clip, pcm=pcm, speech=min(speech, len(pcm) / RATE), marks=marks)
+    return out
 
 
 async def _all(jobs: list) -> list:

@@ -1,0 +1,531 @@
+"""Gapiring (shu kompyuterdagi ovoz): uslublar, belgilar, o'qish, model fayllari, studiya yo'llari, loyihalar."""
+import asyncio
+import hashlib
+import json
+import time
+import wave
+
+import numpy as np
+import pytest
+from aiohttp import web
+from fastapi.testclient import TestClient
+
+import app.main as main
+from app import local_api, manners, studio
+from app.config import settings
+from app.emotions import EMOTIONS, EVENTS, fold, parse_script
+from app.listen import letters
+from app.scene import AMBIENCE, EFFECTS
+from app.tts import ALL_ENGINES, get_engine, make_plan, render
+from app.tts import gapiring as g
+from app.tone import shape
+from app.tts.base import RATE, TTSError, close_http
+
+ENGINE = ALL_ENGINES["gapiring"]
+
+
+# ====================================================================== uslublar ro'yxati
+def test_every_supported_combination_is_offered_and_nothing_else():
+    want = {"operator": "neutral warm cheerful empathetic calm dictation persuasive brisk serious",
+            "assistant": "neutral warm cheerful empathetic calm dictation soothing serious",
+            "assistant_formal": "neutral warm cheerful empathetic calm dictation soothing serious",
+            "narrator": "book article news tale",
+            "emotional": "angry upset irritated worried tired sceptical confused hurried joking grateful curious friendly calm elderly"}
+    pairs = {(m.role, m.manner) for m in manners.MANNERS.values()}
+    assert pairs == {(r, m) for r, ms in want.items() for m in ms.split()} and len(pairs) == 43
+    for key, m in manners.MANNERS.items():
+        assert m.group in manners.GROUPS and m.sample and m.note and (m.near in EMOTIONS or m.near == "/"), key
+        assert parse_script(f"[{m.write}] Salom.", dialect=ENGINE.dialect).segments[0].emotion == key       # yozilgan belgi aynan shu uslub
+    writes = [fold(m.write) for m in manners.MANNERS.values()]
+    assert len(writes) == len(set(writes))
+
+
+def test_missing_tones_and_sounds_are_not_faked():
+    assert set(manners.TONES) <= set(EMOTIONS) and set(manners.SOUNDS) <= {*EVENTS, *manners.SOUNDS}
+    assert all(v is None or v in manners.MANNERS for v in manners.TONES.values())
+    for name in ("pichirlab", "baqirib", "hayron", "yiglab"):
+        assert manners.TONES[name] is None
+        with pytest.raises(TTSError, match="uslubi yo"):
+            ENGINE.style(name)
+    assert {v for v in manners.SOUNDS.values() if v} == {"[laugh]", "[sigh]", "[breath]"}
+    assert ENGINE.style("sokin") in manners.MANNERS and ENGINE.style(None) == "assistant-neutral"
+    assert ENGINE.style("operator samimiy") == "operator-warm" and ENGINE.style("tez") == "assistant-neutral"
+
+
+def test_presets_point_to_real_styles_and_say_what_is_missing():
+    voices = {v.id for v in g.VOICES}
+    here = {p["key"]: p for p in ENGINE.presets()}
+    for p in here.values():
+        assert p["available"] == ("style" in p), p
+        if p["available"]:
+            assert p["style"] in manners.MANNERS and p.get("ambience", "yomgir") in AMBIENCE
+            assert not p.get("voice") or f"f1-{p['voice']}" in voices and f"m1-{p['voice']}" in voices
+        else:
+            assert p["why"]
+    assert {k for k, p in here.items() if not p["available"]} == {"hayron", "pichirlab", "baland"}
+    assert "haqiqiy bola ovozi emas" in here["multfilm"]["why"]
+    google = get_engine("gemini").presets()
+    assert len(google) >= 20 and all(p["available"] and (not p["style"] or p["style"] in EMOTIONS) for p in google)
+
+
+def test_effects_are_labelled_as_effects():
+    voices = asyncio.run(ENGINE.voices())
+    assert [v.id for v in voices[:2]] == ["f1", "m1"] and all(v.real and v.license for v in voices[:2])
+    for v in voices[2:]:
+        assert not v.real and v.base in ("f1", "m1") and ("effekt" in v.note) and (v.pitch or v.timbre)
+        assert v.gender in ("ayol", "erkak") and "bola" not in v.name.lower()
+    google = asyncio.run(get_engine("gemini").voices())
+    assert sum(v.real for v in google) == 30 and all(not v.real for v in google if v.group == "Personajlar")
+
+
+# ====================================================================== matndagi belgilar
+def _plan(text, **k):
+    voices = asyncio.run(ENGINE.voices())
+    k.setdefault("style", "assistant-neutral")
+    return make_plan(text, voices, "f1", dialect=ENGINE.dialect, salt="gapiring", **k)
+
+
+def test_tags_choose_style_voice_speed_and_effects():
+    p = _plan("Salom. [ertak] Bir bor ekan. [ovoz: m1] Bobo keldi. [tezlik 1.2] Tez aytdi. [oddiy] Tamom. [effekt: qo\u02bbng\u02bbiroq] Yana.")
+    assert [(u.voice, u.emotion, u.rate) for u in p.units] == [
+        ("f1", "assistant-neutral", 1.0), ("f1", "narrator-tale", 1.0), ("m1", "narrator-tale", 1.0),
+        ("m1", "narrator-tale", 1.2), ("m1", "assistant-neutral", 1.2), ("m1", "assistant-neutral", 1.2)]
+    assert p.units[4].effects[0][1] == "qongiroq" and not p.unknown and not p.cannot
+    p = _plan("[effekt: pop] Boshladik!\nIkkinchi qator.")
+    assert p.intro and p.intro[0][1] == "pop" and p.units[0].voice == "f1"
+
+
+def test_unsupported_tags_are_reported_not_read_aloud():
+    p = _plan("[pichirlab] Bu sir. [yotal] Narxi arzon. [operator samimy] Salom. [effekt: qongirok] Tamom. [ovoz: kore] Xo\u02bbp.")
+    assert p.cannot == ["pichirlab", "yotal"]
+    assert [(u["tag"], u["suggest"]) for u in p.unknown] == [("[operator samimy]", "operator samimiy"),
+                                                             ("[effekt: qongirok]", "effekt: qo\u02bbng\u02bbiroq"), ("[ovoz: kore]", "")]
+    assert "[" not in " ".join(u.text for u in p.units)
+
+
+def test_pace_is_a_mark_not_a_style():
+    p = _plan("[jahldor] Yetar! [tez] Ketdik. [sekin] Asta. [oddiy tezlik] Bo\u02bbldi.")
+    assert p.units[0].emotion == "emotional-angry" and [u.pace for u in p.units][:3] == [None, "tez", "sekin"]
+    assert {u.emotion for u in p.units} == {"emotional-angry"}
+    assert g.native_pace("operator-warm", "tez") and not g.native_pace("emotional-angry", "tez")
+    assert g.native_pace("narrator-news", "tez") and not g.native_pace("narrator-news", "sekin")
+    assert g.native_pace("narrator-article", "sekin") and not g.native_pace("assistant-neutral-hesitant", "tez")
+
+
+def test_same_text_still_reads_on_google():
+    s = parse_script("[ertak] Bir bor ekan. [operator samimiy] Salom. [effekt: pop] [yangiliklar] Bugun.")
+    assert not s.unknown and [x.emotion for x in s.segments if x.kind == "text"][0] == "hikoya"
+    assert [x.text for x in s.segments if x.kind == "effect"] == ["pop"]
+
+
+def test_long_text_is_cut_into_sentences_the_model_can_hold():
+    text = "Bu juda uzun gap bo\u02bblib, " + "unda ko\u02bbp so\u02bbzlar ketma-ket keladi, " * 14 + "nihoyat tugaydi. Qisqa gap."
+    p = _plan(text)
+    assert len(p.units) >= 3 and max(len(u.text) for u in p.units) <= 340                # yana uzunini paketning o'zi bo'ladi
+    assert "".join(letters(u.text) for u in p.units) == letters(text)                    # bitta ham so'z tushib qolmaydi
+
+
+# ====================================================================== o'qish
+LONG = "Bugun havo juda yaxshi va quyoshli bo\u02bbladi, soyabon olib chiqish shart emas, bemalol sayr qiling."
+
+
+async def _render(text, **k):
+    return await render(text, "gapiring", k.pop("voice", None), **k)
+
+
+def test_reading_uses_voice_style_and_pace(local):
+    r = asyncio.run(_render("Salom. [ovoz: m1] [operator samimiy] Marhamat.", pace="tez"))
+    assert [(c["voice"], c["style"], c["pace"]) for c in local.calls] == [("f1", "assistant-neutral", "tez"), ("m1", "operator-warm", "tez")]
+    assert r.fresh == 2 and 0.5 < r.duration < 10 and not r.notes and [c.model.split(":")[0] for c in r.clips] == ["tez", "tez"]
+
+
+def test_effect_voice_reads_with_its_base_and_shifts_later(local, monkeypatch):
+    asked = []
+
+    async def spy(x, rate, pitch, timbre):
+        asked.append((pitch, timbre))
+        return await shape(x, rate, pitch, timbre)
+    monkeypatch.setattr("app.tts.base.shape", spy)
+    plain = asyncio.run(_render(LONG))
+    deep = asyncio.run(_render(LONG, voice="f1-yogon"))
+    mixed = asyncio.run(_render(LONG, voice="f1-yogon", pitch=1, timbre=0.5))
+    assert {c["voice"] for c in local.calls} == {"f1"} and asked == [(-2.5, -1.2), (-1.5, -0.7)]
+    assert abs(len(plain.track.pcm) - len(deep.track.pcm)) < 0.02 * RATE and not np.array_equal(plain.track.pcm, deep.track.pcm)
+    assert np.array_equal(plain.clips[0].pcm, deep.clips[0].pcm) and np.array_equal(plain.clips[0].pcm, mixed.clips[0].pcm)   # asl yozuv
+
+
+def test_pitch_and_timbre_move_separately():
+    """Sun'iy unli tovush: 140 Hz ton, 800 va 2400 Hz atrofida tomoq rezonansi."""
+    n = 2 * RATE
+    t = np.arange(n) / RATE
+    x = sum(np.sin(2 * np.pi * 140 * k * t + k * k) * sum(np.exp(-(((140 * k - f) / 400) ** 2)) for f in (800, 2400)) for k in range(1, 40))
+    x = (0.3 * x / np.abs(x).max()).astype(np.float32)
+
+    def look(y):
+        p = np.abs(np.fft.rfft(y[RATE // 2:-RATE // 2] * np.hanning(RATE))) ** 2                 # 1 Hz li qadam
+        ton = max(np.arange(100, 200, 0.5), key=lambda f: sum(p[int(round(f * k))] for k in range(1, 25)))
+        return ton, float((p[:4000] * np.arange(4000)).sum() / p[:4000].sum())
+    (ton, throat), (up, same), (keep, thin) = (look(asyncio.run(shape(x, RATE, a, b))) for a, b in ((0, 0), (3, 0), (0, 3)))
+    assert abs(up / ton - 2 ** (3 / 12)) < 0.01 and abs(same / throat - 1) < 0.08
+    assert keep == ton and thin / throat > 1.1
+    assert len(asyncio.run(shape(x, RATE, -4, 2))) == n
+
+
+def test_broken_reading_is_tried_again_and_redo_takes_another_seed(local):
+    local.broken = 1
+    r = asyncio.run(_render(LONG))
+    assert [c["seed"] for c in local.calls] == [0, 7919] and not r.notes
+    local.calls.clear()
+    local.broken = 9
+    r = asyncio.run(_render(LONG))
+    assert len(local.calls) == 3 and r.notes[0]["code"] == "check" and "shovqin" in r.notes[0]["text"]
+    local.calls.clear()
+    local.broken = 0
+    again = asyncio.run(_render(LONG, stock=r.stock(), redo={r.plan.units[0].key}))
+    assert again.fresh == 1 and local.calls[0]["seed"] not in (0, 7919)
+    local.calls.clear()
+    assert asyncio.run(_render(LONG, stock=again.stock(), pitch=2, timbre=0)).fresh == 0 and not local.calls
+
+
+def test_speed_the_model_cannot_do_is_added_afterwards(local):
+    text = "Bugun havo juda yaxshi va quyoshli bo\u02bbladi."
+    usual = asyncio.run(_render(text, style="emotional-angry"))
+    fast = asyncio.run(_render(text, style="emotional-angry", pace="tez"))
+    assert usual.clips[0].speech / 1.25 < fast.track.seconds < usual.track.seconds / 1.05
+
+
+def test_cancel_stops_the_model_in_the_middle(local):
+    local.slow = 0.05
+
+    async def go():
+        task = asyncio.create_task(_render("Bu gap juda uzun davom etadi va o\u02bbrtasida to\u02bbxtatiladi albatta."))
+        await asyncio.sleep(0.2)
+        task.cancel()
+        started = time.time()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await asyncio.sleep(0.15)
+        return time.time() - started
+    assert asyncio.run(go()) < 0.4 and "stopped" in local.calls[0]
+
+
+def test_tracks_are_separate(local, tmp_path):
+    out = {}
+    for only in (None, "ovoz", "fon", "asl"):
+        path = str(tmp_path / f"{only}.wav")
+        asyncio.run(_render("Salom. [effekt: pop] Marhamat.", ambience="yomgir", only=only, wav=path))
+        with wave.open(path) as w:
+            out[only] = w.getnframes(), np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(float)
+    loud = {k: 20 * np.log10(np.sqrt((x ** 2).mean()) + 1e-6) for k, (_, x) in out.items()}
+    assert loud["fon"] < loud["ovoz"] - 6 and loud["fon"] > 10
+    assert out["ovoz"][0] < out[None][0]                                               # fon ovozdan keyin so'nadi
+
+
+def test_model_not_ready_is_explained(local, monkeypatch):
+    monkeypatch.setattr(ENGINE.store, "folder", lambda q: None)
+    with pytest.raises(TTSError, match="yuklab olinmagan") as e:
+        asyncio.run(_render("Salom."))
+    assert e.value.code == "model"
+    monkeypatch.setattr(ENGINE, "_trouble", "gapiring o\u02bbrnatilmagan")
+    with pytest.raises(TTSError, match="hali sozlanmagan"):
+        ENGINE.ready("tez")
+    with pytest.raises(TTSError, match="degan model"):
+        ENGINE.quality("zor")
+
+
+def test_own_voice_needs_written_consent(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "MODELS_DIR", tmp_path)
+    for name, card in (("buvi", {"name": "Buvijon", "gender": "ayol", "consent": "2026-12-20, yozma", "license": "shaxsiy"}),
+                       ("begona", {"name": "Begona", "gender": "erkak"})):
+        (tmp_path / "ovozlar" / name / "voices").mkdir(parents=True)
+        (tmp_path / "ovozlar" / name / "voices" / "v.npy").write_bytes(b"x")
+        (tmp_path / "ovozlar" / name / "bundle.json").write_text("{}")
+        (tmp_path / "ovozlar" / name / "ovoz.json").write_text(json.dumps(card))
+    voices = {v.id: v for v in asyncio.run(ENGINE.voices())}
+    assert "o-buvi" in voices and "Rozilik: 2026-12-20" in voices["o-buvi"].license and voices["o-buvi"].real
+    assert not any("begona" in v for v in voices)
+
+
+# ====================================================================== model fayllarini yuklash
+@pytest.fixture
+def hub(monkeypatch, tmp_path):
+    """Kichkina model saqlanadigan sayt. cut - shuncha baytdan keyin ulanish uziladi (bir marta)."""
+    data = {"large/a.bin": bytes(range(256)) * 9000, "large/voices/f1.npy": b"ovoz" * 500}
+    files = {q: {n: (len(b), hashlib.sha256(b).hexdigest()) for n, b in data.items()} for q in g.FILES}
+    files["yengil"] = {"edge/b.bin": (4, hashlib.sha256(b"edge").hexdigest())}
+    monkeypatch.setattr(g, "FILES", files)
+    monkeypatch.setattr(settings, "MODELS_DIR", tmp_path / "modellar")
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hf"))
+
+    class Hub:
+        cut, status, seen, bad, slow = 0, 0, [], False, 0.0
+
+        async def get(self, request):
+            name = request.match_info["name"]
+            self.seen.append((name, request.headers.get("Range", "")))
+            if self.status:
+                return web.Response(status=self.status)
+            body = data.get(name, b"edge")
+            start = int(request.headers["Range"][6:-1]) if "Range" in request.headers else 0
+            r = web.StreamResponse(status=206 if start else 200, headers={"Content-Length": str(len(body) - start)})
+            await r.prepare(request)
+            if self.bad:
+                body = b"\0" * len(body)
+            if self.cut:
+                await r.write(body[start:start + self.cut])
+                self.cut = 0
+                request.transport.close()
+                return r
+            for i in range(start, len(body), 200_000):
+                await r.write(body[i:i + 200_000])
+                await asyncio.sleep(self.slow)
+            return r
+
+        def run(self, work):
+            async def go():
+                app = web.Application()
+                app.router.add_get("/{owner}/{repo}/resolve/{rev}/{name:.+}", self.get)
+                runner = web.AppRunner(app)
+                await runner.setup()
+                site = web.TCPSite(runner, "127.0.0.1", 0)
+                await site.start()
+                monkeypatch.setattr(settings, "MODELS_URL", f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}")
+                try:
+                    return await work()
+                finally:
+                    await close_http()
+                    await runner.cleanup()
+            return asyncio.run(go())
+    h = Hub()
+    h.seen = []
+    h.data, h.store = data, g.Store()
+    return h
+
+
+def test_model_is_downloaded_once_and_checked(hub):
+    async def work():
+        assert hub.store.status("tez")["state"] == "absent"
+        hub.store.start("tez")
+        hub.store.start("tez")
+        assert hub.store.status("tez")["state"] == "loading"
+        await hub.store.wait("tez")
+        assert hub.store.status("tez") | {"state": "ready", "progress": 1.0, "error": ""} == hub.store.status("tez")
+        hub.store.start("tez")
+        assert not hub.store.tasks
+    hub.run(work)
+    assert [n for n, _ in hub.seen] == ["large/a.bin", "large/voices/f1.npy"]
+    folder = hub.store.folder("tez")
+    assert (folder / "large/a.bin").read_bytes() == hub.data["large/a.bin"] and not list(folder.rglob("*.part"))
+
+
+def test_broken_connection_continues_where_it_stopped(hub, monkeypatch):
+    hub.cut = 700_000
+
+    async def work():
+        hub.store.start("tez")
+        await hub.store.wait("tez")
+    hub.run(work)
+    assert hub.store.status("tez")["state"] == "ready"
+    name, again = hub.seen[1]
+    assert name == "large/a.bin" and again.startswith("bytes=") and 0 < int(again[6:-1]) <= 700_000
+
+
+def test_damaged_file_is_thrown_away(hub):
+    hub.bad = True
+
+    async def work():
+        hub.store.start("yengil")
+        await hub.store.wait("yengil")
+    hub.run(work)
+    s = hub.store.status("yengil")
+    assert s["state"] == "error" and "buzilgan" in s["error"] and not list(settings.MODELS_DIR.rglob("*.bin*"))
+
+
+def test_site_refusal_and_full_disk_are_explained(hub, monkeypatch):
+    hub.status = 404
+
+    async def work():
+        hub.store.start("tez")
+        await hub.store.wait("tez")
+    hub.run(work)
+    assert "javob bermadi (404)" in hub.store.status("tez")["error"]
+    monkeypatch.setattr(g.shutil, "disk_usage", lambda p: type("D", (), {"free": 1000})())
+    hub.run(work)
+    assert "Diskda joy yetmaydi" in hub.store.status("tez")["error"]
+
+
+def test_download_can_be_stopped_and_continued(hub):
+    hub.slow = 0.05
+
+    async def stop():
+        hub.store.start("tez")
+        await asyncio.sleep(0.22)
+        assert 0 < hub.store.status("tez")["progress"] < 1
+        hub.store.stop("tez")
+        await hub.store.wait("tez")
+        await asyncio.sleep(0)
+        assert hub.store.status("tez")["state"] == "absent"
+
+    async def go_on():
+        hub.store.start("tez")
+        await hub.store.wait("tez")
+    hub.run(stop)
+    hub.slow = 0.0
+    hub.run(go_on)
+    assert hub.store.status("tez")["state"] == "ready" and hub.seen[1][1].startswith("bytes=")
+
+
+def test_removing_a_model_keeps_shared_files_and_foreign_cache(hub):
+    async def work():
+        for q in ("tez", "yengil"):
+            hub.store.start(q)
+            await hub.store.wait(q)
+    hub.run(work)
+    hub.store.remove("tez")                                                            # "toliq" xuddi shu fayllarni ishlatadi
+    assert hub.store.folder("toliq") and hub.store.folder("yengil")
+    hub.store.remove("yengil")
+    assert not hub.store.folder("yengil")
+    place = hub.store._places()[1]
+    (place / "edge").mkdir(parents=True)
+    (place / "edge" / "b.bin").write_bytes(b"edge")
+    assert hub.store.folder("yengil") == place                                          # rasmiy paket yuklagan nusxa
+    hub.store.remove("yengil")
+    assert (place / "edge" / "b.bin").exists()
+
+
+# ====================================================================== studiya
+@pytest.fixture
+def client(local, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
+    with TestClient(main.app) as c:
+        yield c
+
+
+def make(client, text="Salom. Bugun havo yaxshi.", **k):
+    r = client.post("/api/jobs", json={"text": text, "engine": "gapiring", **k})
+    assert r.status_code == 202, r.text
+    end = time.time() + 20
+    while time.time() < end:
+        j = client.get(f"/api/jobs/{r.json()['id']}").json()
+        if j["state"] in ("done", "error", "stopped"):
+            assert j["state"] == "done", j
+            return j["result"]
+        time.sleep(0.03)
+    raise AssertionError(j)
+
+
+def test_local_voice_has_no_limits(client, local, monkeypatch):
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT", "sinov")
+    monkeypatch.setattr(studio.day_limiter, "limit", 10)
+    text = "Bugun havo juda yaxshi. " * 1000
+    assert len(text) > settings.MAX_TTS_CHARS
+    c = client.post("/api/check", json={"text": text, "engine": "gapiring"}).json()
+    assert not c["problem"] and c["units"] > 300 and c["limit"] is None and c["seconds"] > 300
+    assert make(client)["engine"] == "gapiring" and make(client, "Yana bir gap aytamiz.\nVa yana bittasini.")["fresh"] == 2
+
+
+def test_no_silent_switch_to_paid_service(client, local, monkeypatch):
+    monkeypatch.setattr(ENGINE.store, "folder", lambda q: None)
+    r = client.post("/api/jobs", json={"text": "Salom.", "engine": "gapiring"})
+    assert r.status_code == 409 and r.json()["code"] == "model" and "yuklab oling" in r.json()["detail"]
+    assert client.post("/api/check", json={"text": "Salom.", "engine": "gapiring"}).json()["problem"] == ""
+    assert client.post("/api/jobs", json={"text": "Salom.", "engine": "gemini"}).status_code == 503
+
+
+def test_result_has_ogg_and_separate_tracks(client):
+    res = make(client, "Salom. [effekt: pop] Marhamat.", ambience="dengiz")
+    assert res["tracks"] and res["ogg"].endswith(".ogg")
+    r = client.get(res["ogg"])
+    assert r.headers["content-type"] == "audio/ogg" and r.content[:4] == b"OggS" and b"OpusHead" in r.content[:200]
+    for track in ("ovoz", "fon", "asl"):
+        r = client.get(res["wav"] + f"?trek={track}")
+        assert r.status_code == 200 and r.content[:4] == b"RIFF" and f"_{track}.wav" in r.headers["content-disposition"]
+    assert client.get(res["wav"] + "?trek=boshqa").status_code == 400
+    plain = make(client, "Oddiy gap.")
+    assert not plain["tracks"] and client.get(plain["wav"] + "?trek=fon").status_code == 400
+
+
+def test_voices_answer_describes_this_system(client):
+    v = client.get("/api/voices?engine=gapiring").json()
+    assert v["default"] == "f1" and v["engine"]["local"] and "Kyutai Pocket TTS" in v["engine"]["credit"] and "CC BY 4.0" in v["engine"]["credit"]
+    assert len(v["styles"]) == 46 and len(v["presets"]) == len(manners.PRESETS)
+    assert v["engine"]["source"].startswith("https://huggingface.co/islomov/")
+    assert client.get("/api/voices?engine=gemini").json()["styles"] == []
+
+
+def test_models_can_be_managed(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ENGINE.store, "start", lambda q: calls.append(("start", q)))
+    monkeypatch.setattr(ENGINE.store, "remove", lambda q: calls.append(("remove", q)))
+    m = client.get("/api/models").json()
+    assert [x["key"] for x in m["models"]] == ["tez", "toliq", "yengil"] and m["default"] == "tez" and m["models"][0]["mb"] == 347
+    assert client.post("/api/models/yengil").status_code == 202 and client.post("/api/models/boshqa").status_code == 404
+    assert client.delete("/api/models/toliq").status_code == 200
+    assert calls == [("start", "yengil"), ("remove", "toliq")]
+
+
+def test_projects_are_saved_and_private(client):
+    data = {"text": "Salom. [ertak] Bir bor ekan.", "engine": "gapiring", "voice": "m1", "favourite": ["f1"]}
+    saved = client.post("/api/projects", json={"name": " Yangi yil ", "data": data}).json()
+    assert saved["name"] == "Yangi yil" and saved["chars"] == len(data["text"])
+    again = client.post("/api/projects", json={"id": saved["id"], "name": "Yangi yil 2", "data": data | {"voice": "f1"}}).json()
+    assert again["id"] == saved["id"] and [p["name"] for p in client.get("/api/projects").json()["items"]] == ["Yangi yil 2"]
+    assert client.get(f"/api/projects/{saved['id']}").json()["data"]["voice"] == "f1"
+    assert client.post("/api/projects", json={"name": "x", "data": {"text": "a" * local_api.PROJECT_SIZE}}).status_code == 413
+    assert client.post("/api/projects", json={"id": "../../etc", "name": "x"}).status_code == 400
+    client.cookies.clear()
+    assert client.get("/api/projects").json()["items"] == [] and client.get(f"/api/projects/{saved['id']}").status_code == 404
+    assert client.delete(f"/api/projects/{saved['id']}").status_code == 404
+
+
+def test_personal_computer_shows_one_library_everywhere(client, monkeypatch):
+    monkeypatch.setattr(settings, "PERSONAL", True)
+    client.post("/api/projects", json={"name": "Umumiy", "data": {}})
+    res = make(client)
+    client.cookies.clear()                                                              # telefon: boshqa brauzer
+    assert [p["name"] for p in client.get("/api/projects").json()["items"]] == ["Umumiy"]
+    assert [i["id"] for i in client.get("/api/history").json()["items"]] == [res["id"]]
+    project = client.get("/api/projects").json()["items"][0]
+    assert client.delete(f"/api/projects/{project['id']}").json() == {"ok": True}
+
+
+def test_short_rest_paths(client):
+    h = client.get("/api/v1/health").json()
+    assert h["ok"] and h["engines"]["gapiring"]["local"] and set(h["engines"]["gapiring"]["models"]) == {"tez", "toliq", "yengil"}
+    assert client.get("/api/v1/voices?engine=gapiring").json()["default"] == "f1"
+    assert client.get("/api/v1/presets?engine=gapiring").json()["presets"][0]["key"] == "reklama"
+    r = client.post("/api/v1/synthesis", json={"text": "Salom dunyo.", "engine": "gapiring", "voice": "m1"})
+    rid = r.json()["id"]
+    end = time.time() + 15
+    while client.get(f"/api/v1/jobs/{rid}").json()["state"] != "done" and time.time() < end:
+        time.sleep(0.05)
+    for kind, head in (("mp3", (b"ID3", b"\xff\xfb", b"\xff\xf3")), ("wav", b"RIFF"), ("ogg", b"OggS"), ("srt", b"1")):
+        got = client.get(f"/api/v1/downloads/{rid}.{kind}")
+        assert got.status_code == 200 and got.content.startswith(head), kind
+    assert client.get("/api/v1/downloads/" + "0" * 32 + ".mp3").status_code == 404
+    assert client.get(f"/api/v1/downloads/{rid}.exe").status_code == 404
+
+
+def test_cancel_path(client, local):
+    local.slow = 0.05
+    rid = client.post("/api/v1/synthesis", json={"text": "Bu juda uzun gap. " * 40, "engine": "gapiring"}).json()["id"]
+    time.sleep(0.3)
+    assert client.post(f"/api/v1/jobs/{rid}/cancel").json()["state"] == "stopped"
+
+
+def test_status_lists_scene(client):
+    s = client.get("/api/status").json()
+    assert {a["key"] for a in s["ambience"]} == set(AMBIENCE) and {e["key"] for e in s["emotions"]["effects"]} == set(EFFECTS)
+
+
+# ====================================================================== rejadagi sozlama
+def test_live_site_keeps_only_google(monkeypatch):
+    """Internetdagi nusxada ENABLED_ENGINES=gemini: u yerda Gapiring na ko'rinadi, na model yuklaydi."""
+    import os
+    import subprocess
+    import sys
+    env = {**os.environ, "ENABLED_ENGINES": "gemini", "GEMINI_API_KEY": "k", "CALL_TTS_ENGINE": "gemini"}
+    code = "from app.tts import ENGINES, DEFAULT_ENGINE; print(list(ENGINES), DEFAULT_ENGINE)"
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, cwd=settings.BASE_DIR if hasattr(settings, "BASE_DIR") else ".")
+    assert out.stdout.strip() == "['gemini'] gemini", out.stderr[-500:]

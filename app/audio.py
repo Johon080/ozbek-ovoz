@@ -7,10 +7,14 @@ import os
 import re
 import tempfile
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import IO
 
 import numpy as np
+
+from .config import settings
+from .scene import AMBIENCE, ambience_file, effects_track
 
 FFMPEG = os.environ.get("FFMPEG_BIN", "ffmpeg")
 
@@ -220,26 +224,39 @@ def _voice_chain(rate: int, speed: float, pitch: float) -> str:
 _LIMIT = "aresample=192000,alimiter=limit=0.86:attack=4:release=80:level=disabled,aresample=" + str(OUT_RATE)
 
 
+@dataclass
+class Scene:
+    """Ovozdan alohida treklar: fon tovushi (yomg'ir, gulxan ...) va qisqa effektlar (qaysi soniyada, nomi)."""
+    ambience: str | None = None
+    volume: float = 0.3
+    effects: list[tuple[float, str]] = field(default_factory=list)
+    effects_volume: float = 0.6
+
+
 async def master(voice: np.ndarray, rate: int, *, speed: float = 1.0, pitch: float = 0.0, music: bytes | None = None,
-                 music_volume: float = 0.25, wav: str | None = None) -> tuple[bytes, float]:
+                 music_volume: float = 0.25, wav: str | None = None, scene: Scene | None = None,
+                 only: str | None = None) -> tuple[bytes, float]:
     """Yakuniy fayl: aniq tezlik, video uchun balandlik (-14 LUFS), cho'qqilar cheklangan, ixtiyoriy fon musiqasi.
 
     Musiqa balandligi ovozga nisbatan o'lchanadi (0.25 - orqada, 1.0 - baland) va gapirilayotganda pasayadi.
     Qaytaradi: (mp3, davomiyligi soniyada). wav - yo'l: mp3 o'rniga o'sha faylga WAV yoziladi (xotirani to'ldirmaydi).
+    only="ovoz" - musiqa va fonsiz, only="fon" - xuddi shu aralashmaning ovozsiz qismi (alohida trek).
     """
+    if only == "ovoz":
+        music = scene = None
     length = len(voice) / rate / speed
     data = _raw(voice.astype(np.float32, copy=False))
     if len(data) > BIG:                                           # uch marta o'qiladi: faylga bir marta yoziladi
         data = await asyncio.to_thread(_spool, [data]) or data
     try:
-        return await _master(data, rate, length, _voice_chain(rate, speed, pitch), music, music_volume, wav)
+        return await _master(data, rate, length, _voice_chain(rate, speed, pitch), music, music_volume, wav, scene, only)
     finally:
         if hasattr(data, "close"):
             data.close()
 
 
 async def _master(data, rate: int, length: float, chain: str, music: bytes | None, music_volume: float,
-                  wav: str | None) -> tuple[bytes, float]:
+                  wav: str | None, scene: Scene | None = None, only: str | None = None) -> tuple[bytes, float]:
     level = await loudness(data, rate, chain)
     gain = min(30.0, LOUDNESS - level) if level is not None else 0.0
     if level is not None:                                         # cheklagich balandlikni sal tushiradi: qoplaymiz
@@ -247,27 +264,49 @@ async def _master(data, rate: int, length: float, chain: str, music: bytes | Non
         gain += min(3.0, max(0.0, LOUDNESS - real)) if real is not None else 0.0
     source = ["-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0"]
     sink = ["-c:a", "pcm_s16le", "-f", "wav", "-y", wav] if wav else ["-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3", "pipe:1"]
-    if not music:
+    slow = max(300.0, length)                                     # soatlik audio besh daqiqada tayyor bo'lmasligi mumkin
+    if not music and not scene:
+        if only == "fon":
+            raise AudioError("Bu audioda musiqa ham, fon tovushi ham yo\u02bbq.")
         out = await _run_ffmpeg([*source, "-af", f"{chain},volume={gain:.2f}dB,{_LIMIT}", "-ar", str(OUT_RATE), "-ac", "1",
-                                 *sink], data, timeout=300)
+                                 *sink], data, timeout=slow)
         return out, length
+    ambient = scene.ambience if scene and scene.ambience in AMBIENCE else None
+    pad = MUSIC_TAIL if music or ambient else 0.0
+    total = length + pad
+    loop = f"aformat=sample_fmts=fltp:sample_rates={OUT_RATE}:channel_layouts=stereo,aloop=loop=-1:size=2e9,atrim=0:{total:.3f},asetpts=N/SR/TB"
     with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "musiqa")
-        with open(path, "wb") as f:
-            f.write(music)
-        own = await loudness(path)
-        bed = LOUDNESS - 28 + 22 * max(0.0, min(1.0, music_volume))          # LUFS: 0.25 -> ovozdan 22 dB past
-        lift = min(24.0, bed - own) if own is not None else -20.0
-        total = length + MUSIC_TAIL
-        graph = (f"[0:a]{chain},volume={gain:.2f}dB,aresample={OUT_RATE},apad=pad_dur={MUSIC_TAIL},asplit=2[v][key];"
-                 f"[1:a]aformat=sample_fmts=fltp:sample_rates={OUT_RATE}:channel_layouts=stereo,aloop=loop=-1:size=2e9,"
-                 f"atrim=0:{total:.3f},asetpts=N/SR/TB,volume={lift + 5:.2f}dB,afade=t=in:d=0.6,"
-                 f"afade=t=out:st={max(0.0, total - 1.8):.3f}:d=1.8[m];"
-                 "[m][key]sidechaincompress=threshold=0.02:ratio=2.2:attack=30:release=450:makeup=1[bed];"
-                 "[v]pan=stereo|c0=c0|c1=c0[wide];"
-                 f"[wide][bed]amix=inputs=2:duration=first:normalize=0,{_LIMIT}[out]")
-        out = await _run_ffmpeg([*source, "-i", path, "-filter_complex", graph, "-map", "[out]", "-ar", str(OUT_RATE),
-                                 "-ac", "2", *sink], data, timeout=300)
+        inputs, mix = list(source), ["[wide]"]
+        graph = [f"[0:a]{chain},volume={gain:.2f}dB,aresample={OUT_RATE},apad=pad_dur={pad}" + (",asplit=2[v][key]" if music else "[v]"),
+                 "[v]pan=stereo|c0=c0|c1=c0" + (",volume=0" if only == "fon" else "") + "[wide]"]
+        if music:
+            path = os.path.join(tmp, "musiqa")
+            with open(path, "wb") as f:
+                f.write(music)
+            own = await loudness(path)
+            bed = LOUDNESS - 28 + 22 * max(0.0, min(1.0, music_volume))      # LUFS: 0.25 -> ovozdan 22 dB past
+            lift = min(24.0, bed - own) if own is not None else -20.0
+            graph += [f"[{len(mix)}:a]{loop},volume={lift + 5:.2f}dB,afade=t=in:d=0.6,afade=t=out:st={max(0.0, total - 1.8):.3f}:d=1.8[m]",
+                      "[m][key]sidechaincompress=threshold=0.02:ratio=2.2:attack=30:release=450:makeup=1[bed]"]
+            inputs += ["-i", path]
+            mix.append("[bed]")
+        if ambient:                                               # fon gapirilayotganda pasaymaydi: doim bir tekis eshitiladi
+            path = str(await asyncio.to_thread(ambience_file, ambient, settings.DATA_DIR / "sahna"))
+            own = await loudness(path)
+            lift = LOUDNESS - 32 + 24 * max(0.0, min(1.0, scene.volume)) - (own if own is not None else -20.0)
+            graph.append(f"[{len(mix)}:a]{loop},volume={lift:.2f}dB,afade=t=in:d=0.8,afade=t=out:st={max(0.0, total - 1.6):.3f}:d=1.6[amb]")
+            inputs += ["-i", path]
+            mix.append("[amb]")
+        if scene and scene.effects:
+            path = os.path.join(tmp, "effekt")
+            await asyncio.to_thread(effects_track, scene.effects, total, path, rate)
+            graph.append(f"[{len(mix)}:a]volume={-26 + 26 * max(0.0, min(1.0, scene.effects_volume)):.2f}dB,aresample={OUT_RATE},"
+                         "pan=stereo|c0=c0|c1=c0[fx]")
+            inputs += ["-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", path]
+            mix.append("[fx]")
+        graph.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,{_LIMIT}[out]")
+        out = await _run_ffmpeg([*inputs, "-filter_complex", ";".join(graph), "-map", "[out]", "-ar", str(OUT_RATE),
+                                 "-ac", "2", *sink], data, timeout=slow)
     return out, total
 
 
@@ -284,6 +323,12 @@ async def encode_flac(pieces: list[np.ndarray], rate: int) -> bytes:
     """int16 mono bo'laklar -> bitta FLAC (yo'qotishsiz, saqlash uchun)."""
     return await _run_ffmpeg(["-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0", "-c:a", "flac",
                               "-compression_level", "5", "-f", "flac", "pipe:1"], [_raw(p) for p in pieces], timeout=120)
+
+
+async def to_opus(path: str, out: str) -> None:
+    """Telegram ovozli xabari uchun: OGG ichida Opus, mono, 48 kHz."""
+    await _run_ffmpeg(["-i", path, "-vn", "-map_metadata", "-1", "-ac", "1", "-ar", str(OUT_RATE), "-c:a", "libopus", "-b:a", "48k",
+                       "-application", "audio", "-f", "ogg", "-y", out], timeout=600)
 
 
 async def mp3_to_wav(path: str, wav: str) -> None:

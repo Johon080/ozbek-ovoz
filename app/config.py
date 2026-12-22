@@ -47,7 +47,11 @@ class Settings:
         self.DATA_DIR = Path(e("DATA_DIR", str(BASE_DIR / "data")))
         self.TIMEZONE = e("TIMEZONE", "Asia/Tashkent")
         self.MAX_TTS_CHARS = _int(e("MAX_TTS_CHARS"), 20000)
+        self.LOCAL_MAX_CHARS = _int(e("LOCAL_MAX_CHARS"), 100000)  # shu kompyuterdagi modelda bitta audio (taxminan 2-3 soat)
         self.MAX_DAY_CHARS = _int(e("MAX_DAY_CHARS"), 60000)       # bitta mehmonga bir kunda (hamma limitni yeb qo'ymasin)
+        self.WAV_MINUTES = _int(e("WAV_MINUTES"), 15)              # shundan uzun audio WAV qilib berilmaydi (disk to'lmasin)
+        # Shaxsiy kompyuterdagi nusxa: tarix hamma qurilmalarda bitta (telefon va kompyuter), begona sayt nomidan kirilmaydi
+        self.PERSONAL = _bool(e("PERSONAL"), False)
         self.RENDER_KEEP_DAYS = _int(e("RENDER_KEEP_DAYS"), 14)    # tayyor audio necha kun saqlanadi
         self.RENDER_STORE_MB = _int(e("RENDER_STORE_MB"), 260)     # hammasi uchun disk joyi
 
@@ -74,6 +78,12 @@ class Settings:
         self.AISHA_API_KEY = e("AISHA_API_KEY", "")
         self.AISHA_BASE_URL = e("AISHA_BASE_URL", "https://back.aisha.group").rstrip("/")
         self.AISHA_MODEL = e("AISHA_MODEL", "Gulnoza")
+
+        # Gapiring: shu kompyuterda ishlaydigan bepul o'zbekcha ovoz (app/tts/gapiring.py)
+        self.MODELS_DIR = Path(e("MODELS_DIR", str(self.DATA_DIR / "modellar")))
+        self.MODELS_URL = e("MODELS_URL", "https://huggingface.co").rstrip("/")
+        self.GAPIRING_THREADS = _int(e("GAPIRING_THREADS"), 2)            # 2 oqim eng tez chiqqan (4 yadroda o'lchangan)
+        self.GAPIRING_AUTO_DOWNLOAD = _bool(e("GAPIRING_AUTO_DOWNLOAD"), True)     # birinchi ishga tushishda tez model o'zi yuklanadi
 
         # --- Qo'ng'iroq uchun standart ovoz/eshitish ---
         self.ENABLED_ENGINES = e("ENABLED_ENGINES", "")   # masalan: gemini

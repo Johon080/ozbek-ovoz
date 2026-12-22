@@ -24,7 +24,7 @@ from .tts.base import EMPTY, RATE
 log = logging.getLogger("ozbek-ovoz.library")
 MB = 1024 * 1024
 ID = re.compile(r"[0-9a-f]{32}")
-BRIEF = ("title", "created", "duration", "voice", "version", "root", "owner", "name")
+BRIEF = ("title", "created", "duration", "voice", "version", "root", "owner", "name", "engine")
 
 
 def public_id(rid: str) -> str:

@@ -5,6 +5,7 @@ import asyncio
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,6 +20,7 @@ for key in ("API_KEY", "ADMIN_PASSWORD", "GEMINI_API_KEY", "ELEVENLABS_API_KEY",
 os.environ["TELEPHONY"] = "none"
 os.environ["TIMEZONE"] = "Asia/Tashkent"
 os.environ["DIALER_ENABLED"] = "false"
+os.environ["GAPIRING_AUTO_DOWNLOAD"] = "false"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -179,6 +181,50 @@ def studio(monkeypatch):
     monkeypatch.setattr(listen, "hear", s.hear)
     monkeypatch.setattr(gemini.settings, "GEMINI_API_KEY", "k1")
     return s
+
+
+class FakeModel:
+    """Gapiring modeli o'rnida: har so'zga bitta tovush. calls - nima, qaysi ovozda, qanday uslubda o'qilgani."""
+
+    def __init__(self):
+        self.calls: list[dict] = []
+        self.broken = 0                       # shuncha o'qish shovqinli chiqadi
+        self.slow = 0.0
+
+    def say(self, text, voice, style, pace, seed, stop):
+        from app.tts.gapiring import Stopped
+        rng = np.random.default_rng(seed + len(text))
+        out = [np.zeros(int(RATE * 0.12), np.float32)]
+        for w in text.split():
+            time.sleep(self.slow)
+            if stop.is_set():
+                self.calls.append({"stopped": text})
+                raise Stopped
+            t = np.arange(int(RATE * (0.06 + 0.06 * len(w)))) / RATE
+            pitch = 2 * np.pi * (110 if voice == "m1" else 210) * (1 + 0.3 * rng.random()) * t
+            out.append((np.sin(pitch) + 0.4 * np.sin(2 * pitch)) * np.hanning(len(t)) ** 0.5 * 0.2)
+        x = np.concatenate([*out, np.zeros(int(RATE * 0.5))]).astype(np.float32)
+        x += rng.normal(0, 0.02 if self.broken > 0 else 1e-4, len(x)).astype(np.float32)
+        self.broken -= 1
+        self.calls.append({"text": text, "voice": voice, "style": style, "pace": pace, "seed": seed})
+        return x
+
+
+@pytest.fixture
+def local(monkeypatch, tmp_path):
+    """Gapiring o'rnatilgan va modeli yuklangan kompyuter (model soxta)."""
+    from app.tts import ALL_ENGINES
+    engine, model = ALL_ENGINES["gapiring"], FakeModel()
+    model.engine = engine
+
+    def load(folder, quality, own=False):
+        engine.speaker.quality = "" if own else quality.key
+    monkeypatch.setattr(engine, "_trouble", "")
+    monkeypatch.setattr(engine.store, "folder", lambda quality: tmp_path)
+    monkeypatch.setattr(engine.speaker, "load", load)
+    monkeypatch.setattr(engine.speaker, "say", model.say)
+    monkeypatch.setattr(engine.speaker, "quality", "")
+    return model
 
 
 @pytest.fixture(autouse=True)

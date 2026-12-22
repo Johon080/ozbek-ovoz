@@ -13,7 +13,9 @@ import difflib
 import re
 from dataclasses import dataclass, field
 
+from .manners import MANNERS
 from .normalize import cyr_to_lat
+from .scene import EFFECT_NAMES, EFFECTS
 
 # kalit -> sozlamalar
 EMOTIONS: dict[str, dict] = {
@@ -154,7 +156,7 @@ _NARRATION = re.compile(r"\S\s+\S*(?:di|dilar)$", re.IGNORECASE)   # "Bo'ri unda
 
 @dataclass
 class Segment:
-    kind: str                     # "text" | "pause" | "event" | "raw"
+    kind: str                     # "text" | "pause" | "event" | "raw" | "effect"
     text: str = ""
     emotion: str | None = None
     speaker: str | None = None
@@ -162,6 +164,24 @@ class Segment:
     line: int = 0                 # qaysi qatorga tegishli
     source: str = ""              # foydalanuvchi yozgan asl matn (subtitr uchun)
     soft: bool = False            # pauza: bo'sh qator (aniq vaqt so'ralmagan)
+    voice: str | None = None      # [ovoz: m1] - shu joydan qator oxirigacha boshqa ovoz
+    pace: str | None = None       # "tez" | "sekin": sur'atni o'zi boshqaradigan dvigatelda ohang ustiga qo'shiladi
+    rate: float = 1.0             # [tezlik 1.2] - shu bo'lakning tezligi
+
+    @property
+    def look(self) -> tuple:
+        """Bir nafasda o'qiladigan bo'lak uchun bir xil bo'lishi kerak bo'lgan narsalar."""
+        return self.emotion, self.voice, self.pace, self.rate
+
+
+@dataclass(frozen=True)
+class Dialect:
+    """Dvigatel belgilarni o'zicha tushunsa. Google uchun kerak emas: yuqoridagi ro'yxatlar aynan unga yozilgan."""
+    styles: dict[str, str] = field(default_factory=dict)            # qo'shimcha teg -> uslub kaliti: "operatorsamimiy" -> "operator-warm"
+    write: dict[str, str] = field(default_factory=dict)             # uslub kaliti -> matnga yozilishi: "operator samimiy"
+    tones: dict[str, str | None] = field(default_factory=dict)      # umumiy ohang -> shu dvigatel uslubi; None - uddalay olmaydi
+    sounds: dict[str, str | None] = field(default_factory=dict)     # umumiy tovush -> matndagi belgisi; None - chiqara olmaydi
+    paces: bool = False                                             # [tez], [sekin] alohida ohang emas, tanlangan ohangning sur'ati
 
 
 @dataclass
@@ -174,6 +194,9 @@ class Script:
 def fold(text: str) -> str:
     """Taqqoslash uchun: kichik harf, apostrof va bo'sh joylarsiz."""
     return re.sub(r"[\u02bb\u02bc'\u2019\u2018`\s]", "", text.strip().lower())
+
+
+_NEAR = {fold(m.write): m.near for m in MANNERS.values()}
 
 
 def tag_key(raw: str) -> str:
@@ -193,10 +216,20 @@ def _pause_ms(arg: str) -> int | None:
     return int(max(100, min(value * size, 60000))) if size else None
 
 
-def _suggest(inner: str) -> str:
+def _rate(arg: str) -> float | None:
+    """"1,2" -> 1.2, "120%" -> 1.2, "1.1x" -> 1.1. Tabiiy eshitiladigan chegaradan tashqarisi chetiga olinadi."""
+    m = re.match(r"^(\d+(?:[.,]\d+)?)\s*(%|x|\u00d7)?$", arg.strip().lower())
+    if not m:
+        return None
+    value = float(m[1].replace(",", ".")) / (100 if m[2] == "%" or float(m[1].replace(",", ".")) > 5 else 1)
+    return max(0.5, min(2.0, value)) if value > 0 else None
+
+
+def _suggest(inner: str, dialect: Dialect | None = None) -> str:
     """Xato yozilgan tegga eng yaqini: "pichrlab" -> "pichirlab"."""
     key = fold(cyr_to_lat(inner))
     names = {fold(v.get("write", k)): v.get("write", k) for k, v in {**EMOTIONS, **EVENTS}.items()}
+    names |= {fold(w): w for w in (dialect.write.values() if dialect else ())}
     names |= {fold(a): "pauza" if k == "pauza" else k for a, k in ALIASES.items() if k != "/"}
     names["pauza"] = "pauza"
     near = difflib.get_close_matches(key, list(names), 1, 0.74)
@@ -231,14 +264,18 @@ def name_alone(line: str) -> str:
     return m[1].strip() if m and _full_name(m[1].strip()) else ""
 
 
-def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | None = None) -> Script:
+def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | None = None,
+                 dialect: Dialect | None = None, voices: dict[str, str] | None = None) -> Script:
     """Matnni bo'laklarga ajratadi.
 
     dialog=True bo'lsa, "Ism: gap" ko'rinishidagi qatorlar shu ism ovozida o'qiladi.
-    Ohang tegi shu qatorning oxirigacha (yoki keyingi tegga qadar) amal qiladi.
+    Ohang tegi shu qatorning oxirigacha (yoki keyingi tegga qadar) amal qiladi; [ovoz: m1] va [tezlik 1.2] ham shunday.
     Tushunilmagan teg hech qachon ovozga yuborilmaydi: `unknown` ro'yxatiga yoziladi, foydalanuvchiga aytiladi.
+
+    voices - [ovoz: ...] da yozsa bo'ladigan nomlar: {"m1": "m1", "kore": "Kore"}.
     """
     script = Script()
+    own_styles, voices = dialect.styles if dialect else {}, voices or {}
     known = {fold(s) for s in (known_speakers or set())}
     names: dict[str, str] = {}
     current_speaker: str | None = None
@@ -262,7 +299,14 @@ def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | Non
                 if current_speaker not in script.speakers:
                     script.speakers.append(current_speaker)
         emotion: str | None = None
+        voice: str | None = None
+        pace: str | None = None
+        rate = 1.0
         pos = 0
+
+        def add(kind: str, value: str, source: str = "") -> None:
+            script.segments.append(Segment(kind, value, emotion, current_speaker, line=line_no, source=source,
+                                           voice=voice, pace=pace, rate=rate))
 
         def add_text(chunk: str) -> None:
             """Oddiy matn; ichidagi <laugh> kabi belgilar alohida bo'lak bo'ladi."""
@@ -270,16 +314,16 @@ def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | Non
             for s in SOUND_RE.finditer(chunk):
                 before = chunk[at:s.start()].strip()
                 if before:
-                    script.segments.append(Segment("text", before, emotion, current_speaker, line=line_no, source=before))
+                    add("text", before, before)
                 at = s.end()
                 name = re.sub(r"\s+", " ", s[1].strip().lower())
                 if name in SOUND_TAGS:
-                    script.segments.append(Segment("raw", f"<{name}>", emotion, current_speaker, line=line_no))
+                    add("raw", f"<{name}>")
                 else:
                     script.unknown.append({"tag": s[0], "line": line_no, "suggest": ""})
             rest = chunk[at:].strip()
             if rest:
-                script.segments.append(Segment("text", rest, emotion, current_speaker, line=line_no, source=rest))
+                add("text", rest, rest)
 
         for m in TAG_RE.finditer(line):
             add_text(line[pos:m.start()])
@@ -287,21 +331,50 @@ def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | Non
             inner = m[1].strip()
             head, _, arg = re.sub(r"^(\D*?)\s*[:=]?\s*(?=\d)", r"\1 ", inner, count=1).partition(" ")     # [pauza: 2s], [pauza2]
             key = tag_key(inner)                    # avval butun ibora: [yengil kulgi]
-            if key not in EMOTIONS and key not in EVENTS and key not in ("/", "pauza"):
+            own = own_styles.get(fold(cyr_to_lat(inner)))
+            if not own and key not in EMOTIONS and key not in EVENTS and key not in ("/", "pauza"):
                 key = tag_key(head) if tag_key(head) == "pauza" else key
-            if key == "pauza":
+            setting = re.match(r"^(ovoz|tezlik|effekt)\s*[:=]?\s*(.+)$", cyr_to_lat(inner).strip(), re.IGNORECASE)
+            if own:
+                emotion = own
+            elif setting and setting[1].lower() == "ovoz":
+                found = voices.get(fold(setting[2]))
+                if found:
+                    voice = found
+                else:
+                    near = difflib.get_close_matches(fold(setting[2]), list(voices), 1, 0.6)
+                    script.unknown.append({"tag": f"[{inner}]", "line": line_no,
+                                           "suggest": f"ovoz: {voices[near[0]]}" if near else ""})
+            elif setting and setting[1].lower() == "effekt":
+                found = EFFECT_NAMES.get(fold(setting[2]))
+                if found:
+                    add("effect", found)
+                else:
+                    near = difflib.get_close_matches(fold(setting[2]), list(EFFECT_NAMES), 1, 0.6)
+                    script.unknown.append({"tag": f"[{inner}]", "line": line_no,
+                                           "suggest": f"effekt: {EFFECTS[EFFECT_NAMES[near[0]]][1]}" if near else ""})
+            elif setting:
+                found = _rate(setting[2])
+                rate = found or rate
+                if not found:
+                    script.unknown.append({"tag": f"[{inner}]", "line": line_no, "suggest": "tezlik 1.2"})
+            elif dialect and dialect.paces and key in ("tez", "sekin"):
+                pace = key
+            elif key == "pauza":
                 ms = _pause_ms(arg) if arg.strip() else 700
                 if ms is None:
                     script.unknown.append({"tag": f"[{inner}]", "line": line_no, "suggest": "pauza 1s"})
                 script.segments.append(Segment("pause", ms=ms or 700, speaker=current_speaker, line=line_no))
             elif key == "/":
-                emotion = None
+                emotion, pace = None, None
             elif key in EMOTIONS:
                 emotion = key
             elif key in EVENTS:
-                script.segments.append(Segment("event", key, emotion, current_speaker, line=line_no))
+                add("event", key)
+            elif (near := _NEAR.get(fold(cyr_to_lat(inner)))):          # Gapiring uslubi boshqa tizimda: eng yaqin ohang
+                emotion, pace = None if near == "/" else near, None
             else:
-                script.unknown.append({"tag": f"[{inner}]", "line": line_no, "suggest": _suggest(inner)})
+                script.unknown.append({"tag": f"[{inner}]", "line": line_no, "suggest": _suggest(inner, dialect)})
         add_text(line[pos:])
     while script.segments and script.segments[-1].kind == "pause" and script.segments[-1].soft:
         script.segments.pop()
@@ -319,4 +392,5 @@ def catalog() -> dict:
         "emotions": [{"key": k, "label": v["label"]} for k, v in EMOTIONS.items()],
         "events": [{"key": k, "label": v["label"], "write": v.get("write", k)} for k, v in EVENTS.items()],
         "pause": {"key": "pauza", "label": "Pauza", "example": "[pauza 1s]"},
+        "effects": [{"key": k, "label": label, "write": f"effekt: {write}"} for k, (label, write) in EFFECTS.items()],
     }

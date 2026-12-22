@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import studio
+from . import local_api, studio
 from .agent.brain import AgentBrain
 from .agent.scenarios import SCENARIOS, build_system_prompt, scenario_list
 from .agent.session import GREETING_EVENT, CallSession
@@ -41,7 +41,7 @@ from .stt import STTError, get_stt, stt_available
 from .telephony import asterisk, twilio
 from .telephony.scheduler import RETRY_OUTCOMES, Dialer, place_call, schedule_retry, telephony_configured
 from .web import client_ip, install, page, read_limited
-from .tts import ALL_ENGINES, ENGINES, TTSError, close_http, render_script
+from .tts import ALL_ENGINES, DEFAULT_ENGINE, ENGINES, TTSError, close_http, render_script
 
 log = logging.getLogger("ozbek-ovoz")
 STATIC = BASE_DIR / "static"
@@ -126,7 +126,7 @@ install(app)
 
 @app.exception_handler(TTSError)
 async def _tts_error(_: Request, exc: TTSError):
-    status = {"limit_day": 429, "limit_minute": 429, "busy": 503, "network": 503, "no_key": 503}.get(exc.code, 400)
+    status = {"limit_day": 429, "limit_minute": 429, "busy": 503, "network": 503, "no_key": 503, "model": 409}.get(exc.code, 400)
     return JSONResponse({"detail": str(exc), "code": exc.code, "until": exc.until}, status_code=status)
 
 
@@ -239,6 +239,9 @@ async def api_status():
         "widget": settings.WIDGET_ENABLED,
         "auth": auth_configured(),
         "emotions": studio.tones(),
+        "ambience": studio.scenery(),
+        "default_engine": DEFAULT_ENGINE,
+        "personal": settings.PERSONAL,
         "examples": studio.examples(),
         "scenarios": scenario_list(),
         "services": settings.BOOKING_SERVICES,
@@ -249,6 +252,7 @@ async def api_status():
 # ====================================================================== ovoz studiyasi (app/studio.py) va klonlash
 studio.custom_voices = lambda engine: db().voices(engine)
 app.include_router(studio.router)
+app.include_router(local_api.router)
 
 
 @app.post("/api/voices/clone", dependencies=[Depends(admin_strict)])
