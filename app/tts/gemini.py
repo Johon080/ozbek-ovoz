@@ -1,38 +1,55 @@
-"""Google Gemini TTS (gemini-3.8-flash-tts): o'zbek tilini qo'llaydi, uslub/emotsiya ko'rsatmalari bilan.
+"""Google Gemini TTS: o'zbekcha, haqiqiy ohang va kulgi bilan.
 
-Uslub `speechMetadata.style` orqali beriladi (matn so'zma-so'z o'qiladi). Agar model bu maydonni
-qabul qilmasa, eski usul - uslub ko'rsatmasini matn oldiga qo'shish - avtomatik ishlatiladi.
+Qanday ishlaydi:
+- matn so'zma-so'z o'qiladi, ohang alohida beriladi (`speechMetadata.style`), kulgi va xo'rsinish <laugh>, <sigh>
+  belgilari bilan matn ichida turadi;
+- bir necha gap bitta so'rovda yuboriladi: ohang tabiiyroq ulanadi va kunlik limit tejaladi;
+- ikki kishilik suhbat bitta so'rovda, ikki ovozda o'qiladi; personajlar (bola, bobo) alohida;
+- har bir natija eshitib tekshiriladi (app/listen.py) va gaplarga bo'linadi (app/cutter.py); so'z tushib qolgan
+  yoki buzilgan gap qayta o'qitiladi.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
-import io
+import logging
 import re
-import wave
+import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import aiohttp
+import numpy as np
 
+from .. import listen
+from ..audio import decode_to_pcm, read_wav, voice_fx
 from ..config import settings
+from ..cutter import cut
 from ..emotions import EMOTIONS, EVENTS, Segment
-from .base import AudioChunk, SynthOptions, TTSEngine, TTSError, Voice, chunk_text, http
+from .base import RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, _all, http
 
+log = logging.getLogger("ozbek-ovoz.gemini")
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
-# (ism, jins, tavsif)
+# (ism, jins, tavsif, nimaga mos)
 VOICES = [
-    ("Kore", "ayol", "qat'iy, aniq"), ("Zephyr", "ayol", "yorqin"), ("Leda", "ayol", "yosh"),
-    ("Aoede", "ayol", "yengil"), ("Callirrhoe", "ayol", "xotirjam"), ("Autonoe", "ayol", "yorqin"),
-    ("Despina", "ayol", "silliq"), ("Erinome", "ayol", "tiniq"), ("Laomedeia", "ayol", "quvnoq"),
-    ("Achernar", "ayol", "yumshoq"), ("Gacrux", "ayol", "yetuk"), ("Pulcherrima", "ayol", "ishonchli"),
-    ("Vindemiatrix", "ayol", "muloyim"), ("Sulafat", "ayol", "iliq"),
-    ("Charon", "erkak", "axborot beruvchi"), ("Puck", "erkak", "quvnoq"), ("Fenrir", "erkak", "hayajonli"),
-    ("Orus", "erkak", "qat'iy"), ("Enceladus", "erkak", "nafasli"), ("Iapetus", "erkak", "tiniq"),
-    ("Umbriel", "erkak", "bosiq"), ("Algieba", "erkak", "silliq"), ("Algenib", "erkak", "xirildoq"),
-    ("Rasalgethi", "erkak", "axborot beruvchi"), ("Alnilam", "erkak", "qat'iy"), ("Schedar", "erkak", "teng"),
-    ("Achird", "erkak", "do'stona"), ("Zubenelgenubi", "erkak", "oddiy"), ("Sadachbia", "erkak", "jonli"),
-    ("Sadaltager", "erkak", "bilimdon"),
+    ("Kore", "ayol", "aniq va ishonchli", "reklama yangilik"), ("Zephyr", "ayol", "yorqin, quvnoq", "reklama tabrik"),
+    ("Leda", "ayol", "yosh, jonli", "video dialog"), ("Aoede", "ayol", "yengil, tabiiy", "video podkast"),
+    ("Callirrhoe", "ayol", "xotirjam", "taqdimot hikoya"), ("Autonoe", "ayol", "yorqin, ingichka", "video tabrik"),
+    ("Despina", "ayol", "silliq, mayin", "reklama taqdimot"), ("Erinome", "ayol", "tiniq", "taqdimot yangilik"),
+    ("Laomedeia", "ayol", "quvnoq", "reklama video"), ("Achernar", "ayol", "yumshoq", "hikoya tabrik"),
+    ("Gacrux", "ayol", "yetuk, vazmin", "yangilik hikoya"), ("Pulcherrima", "ayol", "dadil", "reklama taqdimot"),
+    ("Vindemiatrix", "ayol", "muloyim", "hikoya dialog"), ("Sulafat", "ayol", "iliq, samimiy", "podkast hikoya"),
+    ("Charon", "erkak", "tushuntiruvchi", "taqdimot yangilik"), ("Puck", "erkak", "quvnoq, yosh", "video dialog"),
+    ("Fenrir", "erkak", "hayajonli, kuchli", "reklama video"), ("Orus", "erkak", "qat\u02bciy", "yangilik reklama"),
+    ("Enceladus", "erkak", "nafasli, sirli", "hikoya podkast"), ("Iapetus", "erkak", "tiniq", "taqdimot video"),
+    ("Umbriel", "erkak", "bosiq", "podkast hikoya"), ("Algieba", "erkak", "silliq, past", "reklama hikoya"),
+    ("Algenib", "erkak", "xirildoq", "hikoya video"), ("Rasalgethi", "erkak", "diktorcha", "yangilik taqdimot"),
+    ("Alnilam", "erkak", "salobatli", "yangilik reklama"), ("Schedar", "erkak", "bir tekis", "taqdimot yangilik"),
+    ("Achird", "erkak", "do\u02bbstona", "podkast dialog"), ("Zubenelgenubi", "erkak", "oddiy, samimiy", "video podkast"),
+    ("Sadachbia", "erkak", "jonli", "reklama video"), ("Sadaltager", "erkak", "bilimdon", "taqdimot podkast"),
 ]
+PLAIN = {v[0] for v in VOICES}
 # Ovoz balandligi 2026-12-18 da o'lchangan (asosiy ton, Hz): past ton - yo'g'on, baland ton - ingichka
 _F0 = {"Algieba": 104, "Umbriel": 111, "Sadaltager": 128, "Alnilam": 128, "Iapetus": 131, "Enceladus": 134,
        "Achird": 141, "Pulcherrima": 143, "Charon": 145, "Puck": 147, "Rasalgethi": 147, "Fenrir": 149,
@@ -46,36 +63,43 @@ def _tone(name: str, gender: str) -> str:
     if not f0:
         return ""
     low, high = (160, 200) if gender == "ayol" else (135, 152)
-    return "yo'g'on" if f0 <= low else "ingichka" if f0 > high else "o'rta"
+    return "yo\u02bbg\u02bbon" if f0 <= low else "ingichka" if f0 > high else "o\u02bbrta"
 
 
-# Personajlar: Google ovozi + ijro uslubi + ton siljishi (yarim ton). Bola va keksa ovozlar shu yo'l bilan olinadi.
-# id -> (nom, jins, asosiy ovoz, uslub, ton, titroq)
-CHARACTERS: dict[str, tuple[str, str, str, str, float, bool]] = {
-    "@bola": ("Bola (o'g'il, 6-8 yosh)", "bola", "Leda",
-              "a small seven-year-old boy with a high-pitched, childlike voice, playful and innocent", 4.3, False),
-    "@qizaloq": ("Qizaloq (5-7 yosh)", "bola", "Autonoe",
-                 "a little six-year-old girl with a very high, sweet childlike voice, cheerful and innocent", 4.5, False),
-    "@osmir_yigit": ("O'smir yigit", "erkak", "Puck",
-                     "a teenage boy about fifteen years old, youthful and lively", 2.0, False),
-    "@osmir_qiz": ("O'smir qiz", "ayol", "Leda",
-                   "a teenage girl about fifteen years old, youthful and lively", 1.5, False),
-    "@bobo": ("Bobo (keksa erkak)", "erkak", "Algenib",
-              "an elderly grandfather in his late seventies with an aged, slightly raspy voice, "
-              "speaking slowly, wise and warm", -1.3, True),
-    "@buvi": ("Buvi (keksa ayol)", "ayol", "Gacrux",
-              "an elderly grandmother in her seventies with an aged, gentle voice, "
-              "speaking slowly and lovingly", 0.0, True),
-    "@yogon": ("Yo'g'on erkak (treyler diktori)", "erkak", "Algieba",
-               "a deep, resonant, powerful bass voice like a movie trailer narrator", -2.2, False),
+# Personajlar: Google ovozi + qisqa ijro uslubi + ton siljishi (yarim ton). Bola va keksa ovozlar shu yo'l bilan olinadi.
+# id -> (nom, jins, asosiy ovoz, uslub, ton, titroq, tavsif, nimaga mos)
+CHARACTERS: dict[str, tuple] = {
+    "@bola": ("Bola", "bola", "Leda", "a small seven-year-old boy, playful and innocent", 4.3, False,
+              "o\u02bbg\u02bbil bola, 6\u20138 yosh", "multfilm dialog"),
+    "@qizaloq": ("Qizaloq", "bola", "Autonoe", "a little six-year-old girl, sweet and cheerful", 4.5, False,
+                 "qizcha, 5\u20137 yosh", "multfilm dialog"),
+    "@osmir_yigit": ("O\u02bbsmir yigit", "erkak", "Puck", "a lively fifteen-year-old boy", 2.0, False,
+                     "15 yoshlar", "video dialog"),
+    "@osmir_qiz": ("O\u02bbsmir qiz", "ayol", "Leda", "a lively fifteen-year-old girl", 1.5, False,
+                   "15 yoshlar", "video dialog"),
+    "@bobo": ("Bobo", "erkak", "Algenib", "an old grandfather in his late seventies, raspy, slow, wise and warm", -1.3,
+              True, "keksa erkak", "hikoya dialog"),
+    "@buvi": ("Buvi", "ayol", "Gacrux", "an old grandmother in her seventies, gentle, slow and loving", 0.0, True,
+              "keksa ayol", "hikoya dialog"),
+    "@yogon": ("Yo\u02bbg\u02bbon ovoz", "erkak", "Algieba", "a deep, resonant movie trailer narrator, powerful bass", -2.2,
+               False, "kino treyleri diktori", "reklama video"),
     "@reklama_erkak": ("Reklama diktori (erkak)", "erkak", "Fenrir",
-                       "a professional radio and TV commercial announcer, energetic, confident and persuasive", 0.0, False),
+                       "a professional radio commercial announcer, energetic and persuasive", 0.0, False,
+                       "radio va TV reklamasi", "reklama"),
     "@reklama_ayol": ("Reklama diktori (ayol)", "ayol", "Zephyr",
-                      "a professional radio and TV commercial announcer, bright, confident and persuasive", 0.0, False),
-    "@multfilm": ("Multfilm qahramoni (kulgili)", "bola", "Puck",
-                  "an animated cartoon character with a playful, exaggerated and funny voice", 5.0, False),
+                      "a professional radio commercial announcer, bright and persuasive", 0.0, False,
+                      "radio va TV reklamasi", "reklama"),
+    "@multfilm": ("Multfilm qahramoni", "bola", "Puck",
+                  "an animated cartoon character, playful, exaggerated and funny", 5.0, False,
+                  "kulgili, ingichka", "multfilm video"),
 }
-_key_index = 0   # oxirgi ishlagan kalit
+# Shu ohangda gap necha barobar cho'ziladi: audioni gaplarga bo'lishda kerak
+PACE = {"pichirlab": 1.15, "gamgin": 1.25, "sokin": 1.3, "yiglab": 1.3, "hikoya": 1.15, "sekin": 1.4, "charchab": 1.5,
+        "kinoya": 1.3, "jiddiy": 1.1, "mehribon": 1.1, "baqirib": 1.1, "tez": 0.7}
+
+# ====================================================================== kalitlar va limitlar
+_key_index = 0                                       # oxirgi ishlagan kalit
+_rest: dict[tuple[str, str], float] = {}             # (model yoki "*", kalit) -> shu vaqtgacha so'ralmaydi
 
 
 def gemini_keys() -> list[str]:
@@ -83,172 +107,369 @@ def gemini_keys() -> list[str]:
     return [k for k in re.split(r"[,\s]+", settings.GEMINI_API_KEY or "") if k]
 
 
-async def gemini_post(url: str, body: dict) -> tuple[int, object]:
-    """So'rovni yuboradi. Kalit limiti tugasa (429) yoki rad etilsa (401/403), keyingi kalitga o'tadi."""
+def limit_reset(now: float | None = None) -> float:
+    """Google kunlik limitni Kaliforniya vaqti bilan yarim tunda yangilaydi (Toshkentda 12:00 yoki 13:00)."""
+    here = datetime.fromtimestamp(now or time.time(), ZoneInfo("America/Los_Angeles"))
+    return (here + timedelta(days=1)).replace(hour=0, minute=1, second=0, microsecond=0).timestamp()
+
+
+def _limit_until(payload: object) -> float:
+    if "PerDay" in str(payload):
+        return limit_reset()
+    m = re.search(r"retryDelay['\"]?:\s*['\"](\d+(?:\.\d+)?)s", str(payload))
+    return time.time() + (min(float(m[1]), 60) + 0.5 if m else 20)
+
+
+def _model_of(url: str) -> str:
+    m = re.search(r"/models/([^:/]+):", url)
+    return m[1] if m else url
+
+
+def limited_until(model: str) -> float:
+    """Hamma kalit shu model uchun band bo'lsa - qachongacha; bo'sh kalit bo'lsa 0."""
+    keys = gemini_keys()
+    now = time.time()
+    waits = [max(_rest.get((model, k), 0), _rest.get(("*", k), 0)) for k in keys]
+    return min(waits) if waits and all(w > now for w in waits) else 0
+
+
+async def gemini_post(url: str, body: dict, wait: float = 60) -> tuple[int, object]:
+    """So'rov yuboradi. Limiti tugagan (429) yoki rad etilgan (401/403) kalit o'z vaqtigacha chetda turadi,
+    vaqtinchalik xatoda (5xx, tarmoq) qisqa kutib qayta urinadi. wait - daqiqalik limitni kutish chegarasi."""
     global _key_index
     keys = gemini_keys()
     if not keys:
-        raise TTSError("GEMINI_API_KEY sozlanmagan")
-    sess = await http()
-    status, payload = 0, {}
-    for attempt in range(4):              # limit/vaqtinchalik xatoda kutib, qayta urinamiz
-        for i in range(len(keys)):
-            idx = (_key_index + i) % len(keys)
-            headers = {"x-goog-api-key": keys[idx], "Content-Type": "application/json"}
-            try:
-                async with sess.post(url, json=body, headers=headers) as r:
-                    status = r.status
-                    payload = await r.json(content_type=None)
-            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
-                status, payload = 503, {"error": {"message": f"tarmoq xatosi: {e}"}}
-            if status in (401, 403, 429, 500, 503) and i < len(keys) - 1:
-                continue
-            _key_index = idx
+        raise TTSError("Google kaliti sozlanmagan", "no_key")
+    sess, model = await http(), _model_of(url)
+    status, payload, trouble = 429, {"error": {"message": "limit"}}, 0
+    give_up = time.monotonic() + wait
+    while True:
+        now = time.time()
+        order = [keys[(_key_index + i) % len(keys)] for i in range(len(keys))]
+        free = [k for k in order if max(_rest.get((model, k), 0), _rest.get(("*", k), 0)) <= now]
+        if not free:
+            pause = limited_until(model) - now
+            if status in (401, 403) or pause <= 0 or time.monotonic() + pause > give_up:
+                return status, payload
+            await asyncio.sleep(pause + 0.1)
+            continue
+        key = free[0]
+        try:
+            async with sess.post(url, json=body, headers={"x-goog-api-key": key, "Content-Type": "application/json"}) as r:
+                status = r.status
+                payload = await r.json(content_type=None)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+            status, payload = 503, {"error": {"message": f"tarmoq xatosi: {type(e).__name__}", "network": True}}
+        if status in (401, 403):
+            _rest[("*", key)] = time.time() + 6 * 3600
+            log.warning("Google %d-kalitni rad etdi (%s)", keys.index(key) + 1, status)
+        elif status == 429:
+            _rest[(model, key)] = _limit_until(payload)
+        elif status >= 500:
+            trouble += 1
+            if trouble >= 4:
+                return status, payload
+            _key_index = (keys.index(key) + 1) % len(keys)
+            await asyncio.sleep(min(1.5 * 2 ** (trouble - 1), max(0.0, give_up - time.monotonic())))
+        else:
+            _key_index = keys.index(key)
+            return status, payload
+
+
+def _clock(ts: float) -> str:
+    return datetime.fromtimestamp(ts, ZoneInfo(settings.TIMEZONE)).strftime("%H:%M")
+
+
+def _explain(status: int, payload: object, model: str) -> TTSError:
+    """Texnik xatoni foydalanuvchi tushunadigan gapga aylantiradi (tafsiloti jurnalda qoladi)."""
+    err = payload.get("error") if isinstance(payload, dict) else None
+    detail = (err or {}).get("message", "") if isinstance(err, dict) else str(payload)
+    log.error("Gemini TTS xatosi (%s, %s): %s", model, status, str(detail)[:300])
+    if status == 429:
+        until = limited_until(model) or time.time() + 30
+        if until - time.time() > 600:
+            return TTSError(f"Bugungi limit tugadi. Yangi limit soat {_clock(until)} da ochiladi.", "limit_day", until)
+        return TTSError("Google hozir band. Yarim daqiqadan keyin qayta bosing.", "limit_minute", until)
+    if status in (401, 403):
+        return TTSError("Google kalitlari ishlamayapti. Sayt egasi kalitni yangilashi kerak.", "no_key")
+    if status >= 500:
+        if isinstance(err, dict) and err.get("network"):
+            return TTSError("Google bilan aloqa uzildi. Birozdan keyin qayta bosing.", "network")
+        return TTSError("Google hozir juda band. Birozdan keyin qayta bosing.", "busy")
+    return TTSError("Google bu matnni o\u02bbqiy olmadi. Matnni qisqartirib yoki sal o\u02bbzgartirib ko\u02bbring.", "refused")
+
+
+# ====================================================================== matn -> so'rov
+RUN_CHARS, RUN_UNITS = 1500, 24          # bitta so'rovga: 2 061 belgigacha sinalgan, so'z tushib qolmagan
+DEFECTS = {"bo\u02bbsh audio", "shovqin", "xirillash", "uzilish", "bir xil ohang", "g\u02bbalati uzun tovush",
+           "davomiylik matnga mos emas"}
+
+
+def _style(emotion: str | None, voice: str) -> str:
+    """Google uchun ko'rsatma: personaj fe'li + ohang. Oddiy ovoz va oddiy ohangda ko'rsatma berilmaydi."""
+    manner = CHARACTERS[voice][3] if voice in CHARACTERS else ""
+    mood = EMOTIONS.get(emotion or "", {}).get("style", "")
+    return ", ".join(p for p in (manner, mood) if p)
+
+
+def make_runs(units: list[Unit]) -> list[list[int]]:
+    """Bo'laklarni so'rovlarga taqsimlaydi. Bitta ovoz yoki ikki oddiy ovoz - ketma-ket; aks holda har ovoz alohida."""
+    voices = list(dict.fromkeys(u.voice for u in units))
+    if len(voices) <= 1 or (len(voices) == 2 and all(v in PLAIN for v in voices)):
+        groups = [list(range(len(units)))]
+    else:
+        groups = [[i for i, u in enumerate(units) if u.voice == v] for v in voices]
+
+    def rank(i: int) -> int:                                       # shu bo'lakdan keyin bo'lish qanchalik o'rinli
+        u = units[i]
+        if u.soft or (u.pause or 0) >= 800:
+            return 3
+        return 2 if i + 1 < len(units) and units[i + 1].line != u.line else 1
+
+    runs = []
+    for group in groups:
+        cur: list[int] = []
+        for i in group:
+            if cur and (sum(len(units[j].text) for j in cur) + len(units[i].text) > RUN_CHARS or len(cur) >= RUN_UNITS):
+                at = max(range(len(cur) // 2, len(cur)), key=lambda k: (rank(cur[k]), k))
+                runs.append(cur[:at + 1])
+                cur = cur[at + 1:]
+            cur.append(i)
+        if cur:
+            runs.append(cur)
+    return runs
+
+
+def build_body(run: list[Unit], ids: list[int]) -> dict:
+    """Bitta so'rov: bir xil ohangdagi ketma-ket gaplar bitta bo'lakda, har qator alohida qatorda."""
+    voices = list(dict.fromkeys(u.voice for u in run))
+    label = {v: chr(65 + n) for n, v in enumerate(voices)} if len(voices) == 2 else {}
+    parts: list[dict] = []
+    for n, u in enumerate(run):
+        meta = {k: v for k, v in (("speaker", label.get(u.voice)), ("style", _style(u.emotion, u.voice))) if v}
+        if parts and parts[-1].get("speechMetadata", {}) == meta:
+            prev = run[n - 1]
+            near = prev.line == u.line and prev.pause is None and ids[n] == ids[n - 1] + 1
+            parts[-1]["text"] += (" " if near else "\n") + u.text
+        else:
+            parts.append({"text": u.text, **({"speechMetadata": meta} if meta else {})})
+
+    def config(v: str) -> dict:
+        name = CHARACTERS[v][2] if v in CHARACTERS else v if v in PLAIN else "Kore"
+        return {"prebuiltVoiceConfig": {"voiceName": name}}
+
+    speech = {"multiSpeakerVoiceConfig": {"speakerVoiceConfigs": [
+        {"speaker": label[v], "voiceConfig": config(v)} for v in voices]}} if label else {"voiceConfig": config(voices[0])}
+    return {"contents": [{"role": "user", "parts": parts}],
+            "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": speech}}
+
+
+async def request_audio(body: dict, wait: float = 90, fast: bool = False) -> tuple[np.ndarray, str]:
+    """(audio int16 24 kHz, model). Asosiy modelning kunlik limiti tugasa, zaxira model ishlatiladi."""
+    models = [m for m in (settings.GEMINI_TTS_MODEL, settings.GEMINI_TTS_FALLBACK) if m]
+    if fast:
+        models.reverse()
+    error: TTSError | None = None
+    for n, model in enumerate(models):
+        last = n == len(models) - 1
+        for attempt in range(3):
+            until = limited_until(model)
+            if until - time.time() > wait and not last:           # bugunga tugagan: behuda so'ramaymiz
+                error = _explain(429, {}, model)
+                break
+            status, payload = await gemini_post(API.format(model=model), body, wait)
+            if status >= 400:
+                error = _explain(status, payload, model)
+                break
+            cand = (payload.get("candidates") or [{}])[0] if isinstance(payload, dict) else {}
+            for part in (cand.get("content") or {}).get("parts") or []:
+                inline = part.get("inlineData") or part.get("inline_data")
+                if inline and inline.get("data"):
+                    data, mime = base64.b64decode(inline["data"]), inline.get("mimeType") or inline.get("mime_type") or ""
+                    pcm = read_wav(data, RATE)
+                    if pcm is None:
+                        m = re.search(r"rate=(\d+)", mime)
+                        pcm = await decode_to_pcm(data, RATE, None if "wav" in mime else f"pcm_s16le_{m[1] if m else RATE}")
+                    return pcm, model
+            reason = str(cand.get("finishReason") or (payload.get("promptFeedback") or {}).get("blockReason") or "")
+            log.warning("Gemini audio qaytarmadi (%s): %s", model, reason)
+            if reason in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"):
+                raise TTSError("Google bu matnni o\u02bbz qoidalariga ko\u02bbra o\u02bbqimadi. Matnni o\u02bbzgartirib ko\u02bbring.", "refused")
+            error = TTSError("Google audio qaytarmadi. Qayta bosing yoki matnni bo\u02bblaklarga ajrating.", "busy")
+        if error and error.code in ("no_key", "refused", "network"):
             break
-        if status not in (429, 500, 503) or attempt == 3:
-            break
-        await asyncio.sleep(_retry_delay(payload, attempt))
-    return status, payload
+    raise error or TTSError("Google audio qaytarmadi. Qayta bosing.", "busy")
 
 
-def _retry_delay(payload: object, attempt: int) -> float:
-    """Google aytgan kutish vaqti (retryDelay), bo'lmasa 5, 10, 20 soniya."""
-    m = re.search(r"retryDelay['\"]?:\s*['\"](\d+(?:\.\d+)?)s", str(payload))
-    return min(float(m[1]) + 1, 40) if m else 5 * 2 ** attempt
-
-
-CHUNK_CHARS = 600
-SLOW_EMOTIONS = {"pichirlab", "gamgin", "sokin", "yiglab", "hikoya", "sekin", "qorqib"}
-
-
-def _seconds(chunk: AudioChunk) -> float | None:
-    """Audio bo'lagining davomiyligi (soniya); aniqlab bo'lmasa None."""
-    try:
-        if chunk.fmt == "wav":
-            with wave.open(io.BytesIO(chunk.data)) as w:
-                return w.getnframes() / w.getframerate()
-        if chunk.fmt.startswith("pcm_s16le_"):
-            return len(chunk.data) / 2 / int(chunk.fmt.rsplit("_", 1)[1])
-    except (wave.Error, EOFError, ValueError, ZeroDivisionError):
-        pass
-    return None
-
-
-BASE_STYLE = "native Uzbek speaker with a natural Tashkent accent, clear pronunciation"
-
-
+# ====================================================================== dvigatel
 class GeminiEngine(TTSEngine):
     name = "gemini"
-    label = "Gemini TTS (emotsiyali)"
+    label = "Google Gemini"
     emotion_support = "full"
     needs_key = "GEMINI_API_KEY"
-    description = "O'zbekcha, haqiqiy emotsiyalar: pichirlash, baqirish, kulish, xursandlik... 30 ta ovoz."
-
-    _style_mode = "metadata"   # metadata | prompt
+    description = "30 ta ovoz va 10 ta personaj: pichirlash, baqirish, kulish, yig\u02bblash haqiqiy ijroda."
 
     def available(self) -> bool:
-        return bool(settings.GEMINI_API_KEY)
+        return bool(gemini_keys())
 
     async def voices(self) -> list[Voice]:
-        out = [Voice(n, n, g, d, tone=_tone(n, g), group="Ayol ovozlari" if g == "ayol" else "Erkak ovozlari")
-               for n, g, d in VOICES]
-        out += [Voice(cid, c[0], c[1], f"{c[2]} asosida", group="Personajlar") for cid, c in CHARACTERS.items()]
+        out = [Voice(n, n, g, d, tone=_tone(n, g), group="Ayol ovozlari" if g == "ayol" else "Erkak ovozlari",
+                     tags=t.split()) for n, g, d, t in VOICES]
+        out += [Voice(cid, c[0], c[1], c[6], group="Personajlar", tags=c[7].split()) for cid, c in CHARACTERS.items()]
         return out
 
     async def default_voice(self) -> str:
         return "Kore"
 
-    def _style(self, emotion: str | None, speed: float, character: str = "") -> str:
-        parts = [BASE_STYLE]
-        if emotion in EMOTIONS:
-            parts.insert(0, EMOTIONS[emotion]["style"])
-        if character:
-            parts.insert(0, character)
-        if speed >= 1.15:
-            parts.append("speaking fast")
-        elif speed <= 0.85:
-            parts.append("speaking slowly")
-        return ", ".join(parts)
+    # ------------------------------------------------------------------ studiya
+    async def speak(self, units: list[Unit], on_done=None, check: bool = True) -> list[Clip]:
+        clips: list[Clip | None] = [None] * len(units)
+        gate = asyncio.Semaphore(3)
 
-    async def synth_line(self, segments: list[Segment], voice: str, opts: SynthOptions) -> list[AudioChunk]:
-        # Bir xil emotsiyali ketma-ket bo'laklarni bitta so'rovga birlashtiramiz; hodisalar inline teg bo'ladi.
-        groups: list[tuple[str | None, str]] = []
-        for seg in segments:
-            if seg.kind == "text":
-                piece = seg.text
-            elif seg.kind == "event":
-                piece = EVENTS.get(seg.text, {}).get("tag", "")
-            elif seg.kind == "raw":
-                piece = seg.text
-            else:
+        async def one(run: list[int]) -> None:
+            async with gate:
+                await self._run(run, units, clips, check)
+            if on_done:
+                on_done(run)
+
+        await _all([one(r) for r in make_runs(units)])
+        return clips                                               # type: ignore[return-value]
+
+    async def _run(self, ids: list[int], units: list[Unit], clips: list, check: bool) -> None:
+        """Bitta so'rovlik bo'laklar: o'qitadi, eshitadi, nuqsonli gaplarni ko'pi bilan ikki marta qayta o'qitadi."""
+        for attempt in range(3 if check else 1):
+            todo = [i for i in ids if clips[i] is None or (clips[i].faults and not clips[i].joined)]
+            if attempt == 2:                                       # bitta so'z shubhasi uchun uchinchi marta so'ralmaydi
+                todo = [i for i in todo if clips[i].score >= 10]
+            if not todo:
+                return
+            whole = self._with_joined(todo, clips)
+            try:
+                fresh = await self._take(whole, units, check)
+            except TTSError as e:
+                if attempt and all(clips[i] is not None for i in ids):
+                    log.info("qayta o'qitib bo'lmadi: %s", e)      # bor audio qoladi, ogohlantirish bilan
+                    return
+                raise
+            before = sum(clips[i].score if clips[i] else 1e6 for i in whole)
+            if attempt == 0 or len(whole) == 1:
+                better = sum(c.score for c in fresh) < before
+                if better:
+                    for i, c in zip(whole, fresh):
+                        clips[i] = c
                 continue
-            if not piece:
-                continue
-            if groups and groups[-1][0] == seg.emotion:
-                groups[-1] = (seg.emotion, groups[-1][1] + " " + piece)
-            else:
-                groups.append((seg.emotion, piece))
-        ch = CHARACTERS.get(voice)
-        base, ch_style, pitch, tremor = (ch[2], ch[3], ch[4], ch[5]) if ch else (voice, "", 0.0, False)
+            for i, c in zip(whole, fresh):                         # har gapning eng yaxshi o'qilishi qoladi
+                if not c.joined and not clips[i].joined and c.score < clips[i].score and not self._leads(i, fresh, whole):
+                    clips[i] = c
+
+    @staticmethod
+    def _leads(i: int, fresh: list[Clip], ids: list[int]) -> bool:
+        """Yangi o'qishda shu gapga keyingisi qo'shilib ketganmi (unda yakka almashtirib bo'lmaydi)."""
+        n = ids.index(i)
+        return n + 1 < len(fresh) and fresh[n + 1].joined
+
+    @staticmethod
+    def _with_joined(todo: list[int], clips: list) -> list[int]:
+        """Bir-biriga qo'shilib ketgan gaplar birga qayta o'qitiladi."""
         out = []
-        for emotion, text in groups:
-            if not re.search(r"\w", re.sub(r"\[[^\]]*\]", "", text)) and not text.strip():
-                continue
-            # Qisqa bo'laklar: uzun matnda model gapni takrorlab yoki tashlab ketmasligi uchun
-            for part in chunk_text(text, CHUNK_CHARS):
-                slow = emotion in SLOW_EMOTIONS or tremor or opts.speed <= 0.85
-                chunk = await self._request_checked(part, base, self._style(emotion, opts.speed, ch_style), slow)
-                chunk.pitch, chunk.tremor = pitch, tremor
-                out.append(chunk)
+        for i in todo:
+            out.append(i)
+            while clips[i] is not None and i + 1 < len(clips) and clips[i + 1] is not None and clips[i + 1].joined:
+                i += 1
+                if i not in out:
+                    out.append(i)
         return out
 
-    async def _request_checked(self, text: str, voice: str, style: str, slow: bool = False) -> AudioChunk:
-        """Nuqsondan himoya: audio matnga nisbatan juda qisqa (uzilgan) yoki juda uzun (takrorlangan) bo'lsa,
-        qayta so'raydi va eng ishonchlisini qaytaradi."""
-        spoken = len(re.sub(r"\[[^\]]*\]", "", text).strip())
-        best: tuple[float, AudioChunk] | None = None
-        for _ in range(3):
-            chunk = await self._request(text, voice, style)
-            secs = _seconds(chunk)
-            # odatda 13-16 belgi/soniya; sekin uslublarda (g'amgin, pichirlab, bobo) 6-9 gacha tushadi
-            longest = spoken / 5 + 6 if slow else spoken / 9 + 4
-            if secs is None or spoken / 30 <= secs <= longest:
-                return chunk
-            score = abs(secs - spoken / 13)
-            if best is None or score < best[0]:
-                best = (score, chunk)
-        return best[1]
-
-    async def _request(self, text: str, voice: str, style: str) -> AudioChunk:
-        if not self.available():
-            raise TTSError("GEMINI_API_KEY sozlanmagan")
-        voice = voice if any(voice == v[0] for v in VOICES) else "Kore"
-        speech_config = {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}
-        if self._style_mode == "metadata":
-            parts = [{"text": text, "speechMetadata": {"style": style}}]
+    async def _take(self, ids: list[int], units: list[Unit], check: bool) -> list[Clip]:
+        run = [units[i] for i in ids]
+        pcm, model = await request_audio(build_body(run, ids))
+        x = pcm.astype(np.float32) / 32768
+        texts = [u.text for u in run]
+        moods = {u.emotion for u in run}
+        flags = {"quiet_style": moods <= {"pichirlab", "sokin", "charchab", "gamgin", "nafas"} and None not in moods,
+                 "loud_style": bool(moods & {"baqirib", "reklama", "hayajon", "jahl"})}
+        if check:
+            report, words = await listen.inspect(x, RATE, texts, **flags)
         else:
-            parts = [{"text": f"Read the following Uzbek text aloud, {style}:\n{text}"}]
-        body = {
-            "contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": speech_config},
-        }
-        url = API.format(model=settings.GEMINI_TTS_MODEL)
-        status, payload = await gemini_post(url, body)
-        if status == 400 and self._style_mode == "metadata" and "speech" in str(payload).lower():
-            GeminiEngine._style_mode = "prompt"   # eski model: uslubni matnga o'tkazamiz
-            return await self._request(text, voice, style)
-        if status >= 400:
-            msg = (payload.get("error") or {}).get("message", str(payload))[:300] if isinstance(payload, dict) else str(payload)[:300]
-            raise TTSError(f"Gemini TTS xatosi ({status}): {msg}")
-        try:
-            parts = payload["candidates"][0]["content"]["parts"]
-            part = next(p for p in parts if "inlineData" in p or "inline_data" in p)
-            inline = part.get("inlineData") or part.get("inline_data")
-        except (KeyError, IndexError, StopIteration) as e:
-            raise TTSError("Gemini audio qaytarmadi (matnni qisqartirib ko'ring)") from e
-        mime = inline.get("mimeType") or inline.get("mime_type") or "audio/L16;rate=24000"
-        data = base64.b64decode(inline["data"])
-        if "wav" in mime:
-            return AudioChunk(data, "wav")
-        m = re.search(r"rate=(\d+)", mime)
-        return AudioChunk(data, f"pcm_s16le_{m[1] if m else 24000}")
+            report, words = listen.Report(), None
+        slow = [PACE.get(u.emotion or "", 1.0) for u in run]
+        spans, trust = cut(x, RATE, texts, slow, listen.locate(texts, words) if words else None)
+        hard = [n for n in range(len(run) - 1) if run[n].pause is not None or ids[n + 1] != ids[n] + 1]
+        if hard and (spans is None or any(trust[n] < 0.35 for n in hard)):
+            log.info("chegara topilmadi, %d bo'lak alohida o'qitiladi", len(hard) + 1)
+            pieces = [ids[a:b] for a, b in zip([0] + [n + 1 for n in hard], [n + 1 for n in hard] + [len(ids)])]
+            return [c for part in await _all([self._take(p, units, check) for p in pieces]) for c in part]
+        ch = CHARACTERS.get(run[0].voice)
+        if ch and (ch[4] or ch[5]):
+            y = (await voice_fx(pcm, RATE, ch[4], ch[5])).astype(np.float32) / 32768
+            x = np.pad(y, (0, max(0, len(x) - len(y))))[:max(len(x), 1)]
+        return _clips(x, run, spans, trust, words, report, model)
+
+    # ------------------------------------------------------------------ telefon: bitta gap, tez
+    async def synth_line(self, segments: list[Segment], voice: str, opts: SynthOptions) -> list[AudioChunk]:
+        units, last = [], object()
+        for seg in segments:
+            piece = seg.text if seg.kind in ("text", "raw") else EVENTS.get(seg.text, {}).get("tag", "") \
+                if seg.kind == "event" else ""
+            if not piece:
+                continue
+            if units and seg.emotion == last:
+                units[-1].text += " " + piece
+            else:
+                units.append(Unit([], piece, piece, voice, seg.emotion))
+            last = seg.emotion
+        if not units:
+            return []
+        body = build_body(units, list(range(len(units))))
+        letters = len(listen.letters(" ".join(u.text for u in units)))
+        for _ in range(2):
+            pcm, _model = await request_audio(body, wait=20, fast=True)
+            if letters / 32 <= len(pcm) / RATE <= letters / 4 + 8:  # uzilgan yoki takrorlangan bo'lsa qayta so'raymiz
+                break
+        ch = CHARACTERS.get(voice)
+        return [AudioChunk(pcm.astype(np.int16).tobytes(), f"pcm_s16le_{RATE}", None, ch[4] if ch else 0.0,
+                           bool(ch and ch[5]))]
+
+
+def _clips(x: np.ndarray, run: list[Unit], spans, trust: list[float], words, report: listen.Report,
+           model: str) -> list[Clip]:
+    """Audioni bo'laklarga ajratadi: har biri o'z boshidan keyingi gap boshigacha (tabiiy pauza bilan)."""
+    from .render import captions
+    count, total = len(run), len(x) / RATE
+    if spans is None:
+        spans, trust = [(0.0, total)] * count, [0.0] * (count - 1)
+    heads = [0] + [n + 1 for n in range(count - 1) if trust[n] >= 0.35]
+    sound = [f for f in report.faults if f in DEFECTS]
+    worded = [f for f in report.faults if f in listen.WORD_FAULTS]
+    clips: list[Clip] = []
+    for h, first in enumerate(heads):
+        after = heads[h + 1] if h + 1 < len(heads) else count
+        start, end = spans[first][0], spans[after - 1][1]
+        if after - first > 1 and spans[first] == spans[after - 1]:
+            start, end = _edges(x)
+        lead = min(0.04, start if first == 0 else (start - spans[first - 1][1]) / 2)
+        stop = total if after == count else spans[after][0] - min(0.04, (spans[after][0] - end) / 2)
+        a, b = int(max(0.0, start - lead) * RATE), int(stop * RATE)
+        faults, missing = list(sound), []
+        if words:
+            text = " ".join(u.text for u in run[first:after])
+            near = [w for w in words if start - 0.25 <= w.start < stop - 0.02]
+            lost, extra, _ = listen.compare(text, near)
+            lost = [w for w in lost if w in report.missing]         # butun audioda ham yo'q bo'lsagina
+            if lost or (worded and extra):
+                faults += worded or ["so\u02bbz tushib qolgan"]
+                missing = lost
+        elif worded:
+            faults += worded
+        clip = Clip(x[a:b], end - a / RATE, faults=faults, missing=missing, model=model,
+                    score=10.0 * len([f for f in faults if f in DEFECTS or worded]) + len(missing) + 0.1 * len(report.notes))
+        clip.marks = captions(run[first:after], spans[first:after], a / RATE, end, words)
+        clips.append(clip)
+        clips += [Clip(np.zeros(0, np.float32), 0.0, joined=True, model=model) for _ in range(after - first - 1)]
+    return clips
+
+
+def _edges(x: np.ndarray) -> tuple[float, float]:
+    """Butun audiodagi birinchi va oxirgi tovush."""
+    loud = np.flatnonzero(np.abs(x) > 0.008)
+    return (loud[0] / RATE, loud[-1] / RATE) if len(loud) else (0.0, len(x) / RATE)

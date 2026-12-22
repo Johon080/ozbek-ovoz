@@ -64,8 +64,8 @@ class ElevenLabsEngine(TTSEngine):
             if seg.kind == "event":
                 pieces.append(EVENTS.get(seg.text, {}).get("el", ""))
                 continue
-            if seg.kind == "raw":
-                pieces.append(seg.text)
+            if seg.kind == "raw":                      # <laugh> -> [laugh]
+                pieces.append(seg.text.replace("<", "[").replace(">", "]"))
                 continue
             if seg.kind != "text":
                 continue

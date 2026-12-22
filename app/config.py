@@ -62,7 +62,8 @@ class Settings:
         # --- Ovoz dvigatellari ---
         self.GEMINI_API_KEY = e("GEMINI_API_KEY", "")
         self.GEMINI_TTS_MODEL = e("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
-        self.GEMINI_STT_MODEL = e("GEMINI_STT_MODEL", "gemini-flash-latest")
+        self.GEMINI_TTS_FALLBACK = e("GEMINI_TTS_FALLBACK", "gemini-3.8-flash-lite-tts")   # asosiysining limiti tugasa
+        self.GEMINI_STT_MODEL = e("GEMINI_STT_MODEL", "gemini-transcribe-1")
         self.ELEVENLABS_API_KEY = e("ELEVENLABS_API_KEY", "")
         self.ELEVENLABS_TTS_MODEL = e("ELEVENLABS_TTS_MODEL", "eleven_v3")
         self.ELEVENLABS_STT_MODEL = e("ELEVENLABS_STT_MODEL", "scribe_v1")

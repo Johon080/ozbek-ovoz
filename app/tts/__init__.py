@@ -1,22 +1,22 @@
-"""Ovoz dvigatellari reestri va ssenariyni (emotsiyali, dialogli) to'liq audioga aylantirish."""
+"""Ovoz dvigatellari ro'yxati va ssenariyni (ohangli, dialogli) tayyor audioga aylantirish."""
 from __future__ import annotations
 
-import asyncio
-import re
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..audio import FX_FILTERS, decode_to_pcm, encode_mp3, mix_music, silence, trim_silence, voice_fx
-from ..emotions import Segment, parse_script, strip_tags
-from ..normalize import cyr_to_lat, normalize
-from .aisha import AishaEngine
+from ..audio import master, resample
 from ..config import settings
-from .base import AudioChunk, SynthOptions, TTSEngine, TTSError, Voice, close_http
+from ..emotions import parse_script
+from ..normalize import normalize
+from .aisha import AishaEngine
+from .base import RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, close_http
 from .edge import EdgeEngine
 from .elevenlabs import ElevenLabsEngine
 from .gemini import GeminiEngine
+from .plan import Plan, find_dialog, make_plan, reading_changes
+from .render import Track, assemble, make_srt
 
 ALL_ENGINES: dict[str, TTSEngine] = {
     "gemini": GeminiEngine(),
@@ -29,204 +29,190 @@ _enabled = [n.strip() for n in settings.ENABLED_ENGINES.split(",") if n.strip() 
 ENGINES: dict[str, TTSEngine] = {n: ALL_ENGINES[n] for n in _enabled} or dict(ALL_ENGINES)
 DEFAULT_ENGINE = next(iter(ENGINES)) if "edge" not in ENGINES else "edge"
 
-__all__ = ["ENGINES", "ALL_ENGINES", "DEFAULT_ENGINE", "get_engine", "render_script", "speak_pcm", "TTSError", "Voice", "AudioChunk",
-           "SynthOptions", "close_http", "make_srt"]
+__all__ = ["ENGINES", "ALL_ENGINES", "DEFAULT_ENGINE", "get_engine", "render", "render_script", "speak_pcm", "TTSError",
+           "Voice", "AudioChunk", "SynthOptions", "Clip", "Unit", "Plan", "Render", "close_http", "make_srt", "make_plan",
+           "find_dialog", "reading_changes", "Stock"]
 
 
 def get_engine(name: str) -> TTSEngine:
     eng = ENGINES.get(name)
     if eng is None:
-        raise TTSError(f"Noma'lum dvigatel: {name}. Mavjudlari: {', '.join(ENGINES)}")
+        raise TTSError(f"Noma\u02bclum dvigatel: {name}. Mavjudlari: {', '.join(ENGINES)}", "text")
     return eng
 
 
+Stock = list[tuple[tuple[str, ...], list[Clip]]]     # oldingi audiodagi gaplar: (kalitlar, ovozi)
+
+
 @dataclass
-class RenderResult:
-    audio: bytes
-    srt: str
+class Render:
+    audio: bytes                                 # mp3
     duration: float
-    text: str
+    plan: Plan
+    clips: list[Clip]
+    track: Track
+    spans: list[tuple[float, float]]             # har bir bo'lak vaqti (tezlik hisobga olingan)
+    captions: list[tuple[float, float, str]]
+    speed: float = 1.0
+    fresh: int = 0                               # nechta gap yangidan o'qildi
+    notes: list[dict] = field(default_factory=list)
 
+    @property
+    def srt(self) -> str:
+        return make_srt(self.captions, 84)
 
-def _fmt_ts(t: float) -> str:
-    ms = int(round(t * 1000))
-    h, ms = divmod(ms, 3600_000)
-    m, ms = divmod(ms, 60_000)
-    s, ms = divmod(ms, 1000)
-    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+    @property
+    def text(self) -> str:
+        return "\n".join(u.source for u in self.plan.units if u.source)
 
-
-def make_srt(items: list[tuple[float, float, str]], max_chars: int = 84) -> str:
-    """(boshlanish, tugash, matn) ro'yxatidan SRT; uzun matnni gaplarga bo'lib vaqtni taqsimlaydi."""
-    entries: list[tuple[float, float, str]] = []
-    for start, end, text in items:
-        text = text.strip()
-        if not text:
-            continue
-        if len(text) <= max_chars:
-            entries.append((start, end, text))
-            continue
-        pieces, cur = [], ""
-        for word in re.split(r"(?<=[.!?…,;])\s+", text):
-            if cur and len(cur) + len(word) + 1 > max_chars:
-                pieces.append(cur)
-                cur = word
+    def stock(self) -> Stock:
+        out: Stock = []
+        for u, c in zip(self.plan.units, self.clips):
+            if c.joined and out:
+                out[-1] = (out[-1][0] + (u.key,), out[-1][1] + [c])
             else:
-                cur = (cur + " " + word).strip()
-        if cur:
-            pieces.append(cur)
-        total = sum(len(p) for p in pieces) or 1
-        t = start
-        for p in pieces:
-            d = (end - start) * len(p) / total
-            entries.append((t, t + d, p))
-            t += d
-    return "\n".join(f"{i}\n{_fmt_ts(a)} --> {_fmt_ts(b)}\n{txt}\n" for i, (a, b, txt) in enumerate(entries, 1))
+                out.append(((u.key,), [c]))
+        return out
 
 
-async def _decode_chunks(chunks: list[AudioChunk], rate: int, fx_allowed: bool, pitch: float = 0.0) -> np.ndarray:
-    parts = []
-    for c in chunks:
-        filt = FX_FILTERS.get(c.fx) if (fx_allowed and c.fx) else None
-        pcm = trim_silence(await decode_to_pcm(c.data, rate, c.fmt, filt), rate)
-        parts.append(await voice_fx(pcm, rate, c.pitch + pitch, c.tremor))
-    if not parts:
-        return np.zeros(0, np.int16)
-    gap = silence(60, rate)
-    out = [parts[0]]
-    for p in parts[1:]:
-        out += [gap, p]
-    return np.concatenate(out)
+def reuse(units: list[Unit], stock: Stock, redo: set[str]) -> list[Clip | None]:
+    """Oldingi audiodan o'zgarmagan gaplarni oladi: faqat yangi yoki "Qayta" bosilgan gap o'qitiladi."""
+    left = list(stock)
+    out: list[Clip | None] = [None] * len(units)
+    i = 0
+    while i < len(units):
+        for n, (keys, clips) in enumerate(left):
+            span = units[i:i + len(keys)]
+            if tuple(u.key for u in span) != keys or redo & set(keys) or any(u.pause is not None for u in span[:-1]):
+                continue
+            out[i:i + len(keys)] = clips
+            left.pop(n)
+            i += len(keys)
+            break
+        else:
+            i += 1
+    return out
 
 
-def _groups(segments: list[Segment]):
-    """Pauza yoki qator/so'zlovchi almashganda bo'linadigan guruhlar."""
-    cur: list[Segment] = []
-    for seg in segments:
-        if seg.kind == "pause":
-            if cur:
-                yield ("line", cur)
-                cur = []
-            yield ("pause", seg)
-            continue
-        if cur and (seg.line != cur[-1].line or seg.speaker != cur[-1].speaker):
-            yield ("line", cur)
-            cur = []
-        cur.append(seg)
-    if cur:
-        yield ("line", cur)
+FIT = (0.85, 1.25)           # berilgan soniyaga sig'dirishda tezlikning tabiiy eshitiladigan chegarasi
 
 
-async def _assign_voices(engine: TTSEngine, speakers: list[str], default_voice: str,
-                         given: dict[str, str]) -> dict[str, str]:
-    result = {k: v for k, v in given.items() if v}
+async def render(text: str, engine_name: str = "gemini", voice: str | None = None, *, dialog: bool | None = None,
+                 speakers: dict[str, str] | None = None, style: str | None = None, speed: float = 1.0,
+                 pitch: float = 0.0, seconds: float | None = None, read_numbers: bool = True,
+                 lexicon: dict[str, str] | None = None, music: bytes | None = None, music_volume: float = 0.25,
+                 max_chars: int = 20000, stock: Stock | None = None, redo: set[str] | None = None,
+                 on_progress=None, check: bool = True) -> Render:
+    """Matn -> tayyor audio. on_progress(tayyor belgilar, jami belgilar, bosqich)."""
+    engine = get_engine(engine_name)
+    if not engine.available():
+        raise TTSError(f"{engine.label} uchun {engine.needs_key} sozlanmagan", "no_key")
+    if len(text or "") > max_chars:
+        raise TTSError(f"Matn {max_chars:,} belgidan oshmasin.".replace(",", " "), "text")
     voices = await engine.voices()
-    used = set(result.values())
-    default_gender = next((v.gender for v in voices if v.id == default_voice), "")
-    for i, spk in enumerate(speakers):
-        if spk in result:
-            continue
-        if i == 0 and default_voice not in used:
-            result[spk] = default_voice
-        else:  # jinsi boshqacha, hali ishlatilmagan ovoz
-            pick = next((v.id for v in voices if v.id not in used and v.gender and v.gender != default_gender), None)
-            pick = pick or next((v.id for v in voices if v.id not in used), default_voice)
-            result[spk] = pick
-        used.add(result[spk])
-    return result
+    default = voice or await engine.default_voice()
+    plan = make_plan(text, voices, default, dialog=dialog, speakers=speakers, style=style, read_numbers=read_numbers,
+                     lexicon=lexicon, salt=engine_name)
+    units = plan.units
+    clips = reuse(units, stock or [], redo or set())
+    need = [i for i, c in enumerate(clips) if c is None]
+    total = sum(len(u.text) for u in units)
+    ready = [total - sum(len(units[i].text) for i in need)]
+
+    def done(ids: list[int]) -> None:
+        ready[0] += sum(len(units[need[i]].text) for i in ids)
+        if on_progress:
+            on_progress(min(ready[0], total), total, "ovoz")
+
+    if on_progress:
+        on_progress(ready[0], total, "ovoz")
+    if need:
+        for i, clip in zip(need, await engine.speak(_context(units, need), done, check)):
+            clips[i] = clip
+    if on_progress:
+        on_progress(total, total, "yigish")
+    track = assemble(units, clips, plan.lead)                      # type: ignore[arg-type]
+    notes: list[dict] = []
+    if seconds:
+        wanted = track.seconds / seconds
+        speed = min(max(wanted, FIT[0]), FIT[1])
+        if abs(wanted - speed) > 0.01:
+            real = round(track.seconds / speed)
+            notes.append({"code": "fit", "text": f"Matn {seconds:g} soniyaga to\u02bbg\u02bbri kelmadi: {real} soniya chiqdi. "
+                          + ("Matnni qisqartiring." if wanted > speed else "Matn qo\u02bbshing yoki pauzalarni uzaytiring.")})
+    speed = max(0.5, min(2.0, speed))
+    audio, length = await master(track.pcm, RATE, speed=speed, pitch=pitch, music=music, music_volume=music_volume)
+    notes += _notes(units, clips)
+    return Render(audio, length, plan, clips, track, [(a / speed, b / speed) for a, b in track.spans],
+                  [(a / speed, b / speed, t) for a, b, t in track.captions], speed, len(need), notes)
+
+
+def _context(units: list[Unit], need: list[int]) -> list[Unit]:
+    """O'qitiladigan gaplar. Orada tayyor gap qolgan bo'lsa, ular ketma-ket emasligi pauza bilan bildiriladi."""
+    from dataclasses import replace
+    out = []
+    for n, i in enumerate(need):
+        u = replace(units[i])
+        if n + 1 < len(need) and need[n + 1] != i + 1 and u.pause is None:
+            u.pause = 500
+        out.append(u)
+    return out
+
+
+def _notes(units: list[Unit], clips: list[Clip]) -> list[dict]:
+    """Foydalanuvchiga halol ogohlantirish: tekshiruvdan o'tmagan gaplar va zaxira model."""
+    out = []
+    for u, c in zip(units, clips):
+        if c.faults:
+            what = f"\u00ab{' '.join(c.missing[:4])}\u00bb aniq eshitilmadi" if c.missing else ", ".join(dict.fromkeys(c.faults))
+            out.append({"code": "check", "key": u.key, "text": f"\u00ab{u.source[:40]}\u00bb qatorida {what}. "
+                                                                "Eshitib ko\u02bbring, kerak bo\u02bblsa \u00abQayta\u00bb bosing."})
+    if settings.GEMINI_TTS_FALLBACK and any(c.model == settings.GEMINI_TTS_FALLBACK for c in clips):
+        out.append({"code": "fallback", "text": "Asosiy modelning bugungi limiti tugagani uchun zaxira model ishlatildi: "
+                                                "ovoz sal soddaroq bo\u02bblishi mumkin."})
+    return out
 
 
 async def render_script(text: str, engine_name: str, voice: str | None = None, *, dialog: bool = False,
-                        speaker_voices: dict[str, str] | None = None, speed: float = 1.0,
-                        read_numbers: bool = True, music: bytes | None = None, music_volume: float = 0.25,
-                        rate: int = 44100, max_chars: int = 20000, pitch: float = 0.0) -> RenderResult:
-    engine = get_engine(engine_name)
-    if not engine.available():
-        raise TTSError(f"{engine.label} uchun {engine.needs_key} sozlanmagan")
-    text = cyr_to_lat(text or "")
-    if len(text) > max_chars:
-        raise TTSError(f"Matn {max_chars} belgidan oshmasin")
-    script = parse_script(text, dialog, set((speaker_voices or {}).keys()))
-    for seg in script.segments:
-        if seg.kind == "text":
-            seg.text = normalize(seg.text, read_numbers)
-    if not any(s.kind == "text" and s.text for s in script.segments):
-        raise TTSError("Matn bo'sh")
-    default_voice = voice or await engine.default_voice()
-    voice_map = await _assign_voices(engine, script.speakers, default_voice, speaker_voices or {})
-    opts = SynthOptions(speed=max(0.5, min(2.0, speed)))
-    fx_allowed = engine.emotion_support == "imitation"
-
-    plan = list(_groups(script.segments))
-    sem = asyncio.Semaphore(3)
-
-    async def run_line(segs: list[Segment]) -> np.ndarray:
-        v = voice_map.get(segs[0].speaker, default_voice) if segs[0].speaker else default_voice
-        async with sem:
-            chunks = await engine.synth_line(segs, v, opts)
-        return await _decode_chunks(chunks, rate, fx_allowed, pitch)
-
-    tasks = [asyncio.create_task(run_line(item)) if kind == "line" else None for kind, item in plan]
-    try:
-        await asyncio.gather(*[t for t in tasks if t is not None])
-    except Exception:
-        for t in tasks:
-            if t is not None:
-                t.cancel()
-        raise
-
-    timeline: list[np.ndarray] = []
-    subs: list[tuple[float, float, str]] = []
-    pos = 0
-    prev_kind, prev_line = None, None
-    for (kind, item), task in zip(plan, tasks):
-        if kind == "pause":
-            pcm = silence(item.ms, rate)
-        else:
-            pcm = task.result()
-            if prev_kind == "line":  # qatorlar orasida tabiiy nafas
-                gap = silence(120 if item[0].line == prev_line else 300, rate)
-                timeline.append(gap)
-                pos += len(gap)
-            words = strip_tags(" ".join(s.text for s in item if s.kind == "text"))
-            subs.append((pos / rate, (pos + len(pcm)) / rate, words))
-            prev_line = item[-1].line
-        timeline.append(pcm)
-        pos += len(pcm)
-        prev_kind = kind
-    voice_pcm = np.concatenate(timeline) if timeline else np.zeros(0, np.int16)
-    if music:
-        voice_pcm = await mix_music(voice_pcm, rate, music, music_volume)
-    mp3 = await encode_mp3(voice_pcm, rate)
-    plain = "\n".join(s[2] for s in subs)
-    return RenderResult(mp3, make_srt(subs), len(voice_pcm) / rate, plain)
+                        speaker_voices: dict[str, str] | None = None, speed: float = 1.0, read_numbers: bool = True,
+                        music: bytes | None = None, music_volume: float = 0.25, max_chars: int = 20000,
+                        pitch: float = 0.0, style: str | None = None, check: bool = True) -> Render:
+    """Tashqi API uchun qisqa yo'l: bitta chaqiruv - tayyor audio."""
+    return await render(text, engine_name, voice, dialog=dialog, speakers=speaker_voices, speed=speed, style=style,
+                        read_numbers=read_numbers, music=music, music_volume=music_volume, max_chars=max_chars,
+                        pitch=pitch, check=check)
 
 
 # ---------------------------------------------------------------- telefon uchun
 _CACHE: OrderedDict[tuple, np.ndarray] = OrderedDict()
 
 
-async def speak_pcm(text: str, engine_name: str, voice: str | None, rate: int = 8000,
-                    speed: float = 1.0) -> np.ndarray:
-    """Bitta javob jumlasini telefon formatidagi PCM ga aylantiradi (emotsiya teglari ishlaydi)."""
+async def speak_pcm(text: str, engine_name: str, voice: str | None, rate: int = 8000, speed: float = 1.0) -> np.ndarray:
+    """Bitta javob jumlasini telefon formatidagi PCM ga aylantiradi (ohang teglari ishlaydi)."""
     key = (engine_name, voice, text, rate, speed)
     if key in _CACHE:
         _CACHE.move_to_end(key)
         return _CACHE[key]
     engine = get_engine(engine_name)
-    script = parse_script(cyr_to_lat(text))
-    for seg in script.segments:
+    v = voice or await engine.default_voice()
+    groups: list = []
+    for seg in parse_script(text).segments:
+        if seg.kind == "pause":
+            groups.append(seg)
+            continue
         if seg.kind == "text":
             seg.text = normalize(seg.text)
-    v = voice or await engine.default_voice()
-    opts = SynthOptions(speed=speed)
-    out: list[np.ndarray] = []
-    for kind, item in _groups(script.segments):
-        if kind == "pause":
-            out.append(silence(item.ms, rate))
+        if groups and isinstance(groups[-1], list):
+            groups[-1].append(seg)
         else:
-            chunks = await engine.synth_line(item, v, opts)
-            out.append(await _decode_chunks(chunks, rate, engine.emotion_support == "imitation"))
+            groups.append([seg])
+    out: list[np.ndarray] = []
+    for g in groups:
+        if isinstance(g, list):
+            pcm = await engine.decode(await engine.synth_line(g, v, SynthOptions(speed=speed)))
+            out.append(await resample(pcm, RATE, rate, speed if engine.name == "gemini" else 1.0))
+        else:
+            out.append(np.zeros(int(rate * g.ms / 1000), np.int16))
     pcm = np.concatenate(out) if out else np.zeros(0, np.int16)
     _CACHE[key] = pcm
     if len(_CACHE) > 300:

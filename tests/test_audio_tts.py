@@ -6,7 +6,7 @@ import wave
 import numpy as np
 import pytest
 
-from app.audio import VAD, decode_to_pcm, encode_mp3, encode_wav, mix_music, trim_silence, ulaw_decode, ulaw_encode
+from app.audio import VAD, decode_to_pcm, encode_mp3, encode_wav, trim_silence, ulaw_decode, ulaw_encode
 from app.tts import ENGINES, make_srt, render_script, speak_pcm
 from app.tts.base import AudioChunk, TTSEngine, Voice
 from conftest import tone
@@ -55,8 +55,6 @@ def test_ffmpeg_roundtrip():
         assert mp3[:3] == b"ID3" or mp3[0] == 0xFF
         pcm = await decode_to_pcm(mp3, 8000)
         assert 0.9 * 8000 < len(pcm) < 1.2 * 8000
-        mixed = await mix_music(tone(1.0, rate=24000), 24000, encode_wav(tone(3.0, rate=24000, freq=220), 24000))
-        assert len(mixed) >= 24000
     asyncio.run(go())
 
 
@@ -95,13 +93,14 @@ def tone_engine(monkeypatch):
 
 def test_render_script_full(tone_engine):
     text = "Ali: [pichirlab] Salom, 5-dekabr kuni keling!\n\nVali: [xursand] Rahmat [kulgi] [pauza 1s] albatta."
-    result = asyncio.run(render_script(text, "tone", "ayol1", dialog=True, rate=24000))
+    result = asyncio.run(render_script(text, "tone", "ayol1", dialog=True))
     assert result.duration > 1.5
-    assert "beshinchi dekabr" in result.text
+    assert "5-dekabr" in result.text and "5-dekabr" in result.srt      # subtitrda foydalanuvchi yozgani qoladi
     assert result.srt.count("-->") == 3        # pauza subtitrni ikkiga bo'ladi
     voices = {call[3] for call in tone_engine.calls}
-    assert voices == {"ayol1", "erkak1"}      # ikkinchi so'zlovchiga boshqa jinsdagi ovoz
-    assert ("text", "Salom, beshinchi dekabr kuni keling!", "pichirlab", "ayol1") in tone_engine.calls
+    assert len(voices) == 2 and "erkak1" in voices                      # ikki so'zlovchi - ikki xil ovoz
+    assert ("text", "Salom, beshinchi dekabr kuni keling!", "pichirlab", "erkak1") in tone_engine.calls
+    assert not any("Ali" in c[1] or "Vali" in c[1] for c in tone_engine.calls)
 
 
 def test_render_errors(tone_engine):

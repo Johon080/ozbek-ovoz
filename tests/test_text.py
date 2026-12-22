@@ -85,10 +85,12 @@ def test_emotion_lasts_until_end_of_line():
     assert any(x.kind == "pause" for x in s.segments) is False  # bo'sh qator yo'q - pauza ham yo'q
 
 
-def test_unknown_tag_is_raw():
-    s = parse_script("Salom [giggles] dunyo")
-    assert [x.kind for x in s.segments] == ["text", "raw", "text"]
-    assert s.segments[1].text == "[giggles]"
+def test_unknown_tag_is_reported_and_never_spoken():
+    s = parse_script("Salom [pichrlab] dunyo [abrakadabra] <foo>\n[giggles] Voy <laugh>!")
+    assert [u["tag"] for u in s.unknown] == ["[pichrlab]", "[abrakadabra]", "<foo>"]
+    assert [u["suggest"] for u in s.unknown] == ["pichirlab", "", ""]
+    assert " ".join(x.text for x in s.segments if x.kind == "text") == "Salom dunyo Voy !"
+    assert [x.text for x in s.segments if x.kind in ("event", "raw")] == ["qiqirlash", "<laugh>"]
 
 
 def test_dialog_mode():

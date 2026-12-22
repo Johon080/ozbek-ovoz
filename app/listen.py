@@ -1,0 +1,302 @@
+"""Tayyor ovozni eshitib tekshirish: so'zlar joyidami, takror, shovqin, xirillash, uzilish yo'qmi.
+
+Ikki qism: 1) aniq o'lchovlar (numpy), 2) Google'ning nutqni tanish modeli - audio qayta matnga aylantiriladi va
+so'zma-so'z solishtiriladi. Usul 2026-12-21 da ataylab buzilgan audiolarda (shovqin, xirillash, uzilish, takror,
+kesilgan gap, bir xil ohang) va 160 ta haqiqiy odam yozuvida sinalgan. Ovozning "tabiiyligi" va "aksenti"
+bu yo'l bilan baholanmaydi: sinovda bunday savollar ishonchsiz chiqqan, ularni odam qulog'i baholaydi.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import difflib
+import logging
+import re
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .audio import encode_wav
+from .cutter import activity, bare
+from .normalize import cyr_to_lat, normalize
+
+log = logging.getLogger("ozbek-ovoz.listen")
+MODELS = ("gemini-transcribe-1", "gemini-3.5-transcribe")
+URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+
+@dataclass
+class Word:
+    text: str
+    start: float                 # soniya; so'z oxiri ishonchsiz keladi, shuning uchun olinmaydi
+
+
+@dataclass
+class Report:
+    faults: list[str] = field(default_factory=list)       # jiddiy nuqson: qayta o'qitiladi
+    notes: list[str] = field(default_factory=list)        # mayda gap
+    missing: list[str] = field(default_factory=list)
+    extra: list[str] = field(default_factory=list)
+    match: float | None = None                            # so'zlar mosligi 0..1 (eshitib bo'lmasa None)
+    measures: dict = field(default_factory=dict)
+
+    @property
+    def ok(self) -> bool:
+        return not self.faults
+
+    @property
+    def score(self) -> float:
+        """Kichik - yaxshi: bir necha urinishdan eng yaxshisini tanlash uchun."""
+        return 10 * len(self.faults) + len(self.notes) + 20 * (1 - (self.match if self.match is not None else 0.97))
+
+
+# ====================================================================== o'lchovlar
+def _frames(x: np.ndarray, n: int, hop: int) -> np.ndarray:
+    if len(x) < n:
+        return np.zeros((0, n), np.float32)
+    return np.lib.stride_tricks.sliding_window_view(x, n)[::hop]
+
+
+def pitch(x: np.ndarray, rate: int, low: int = 60, high: int = 600) -> np.ndarray:
+    """Asosiy ton (Hz) har 10 ms da; jarangsiz joyda 0."""
+    n, hop = int(rate * 0.046), int(rate * 0.01)
+    out = []
+    ref = np.percentile(np.abs(x), 99) + 1e-9
+    win = np.hanning(n).astype(np.float32)
+    nfft = 2 ** int(np.ceil(np.log2(2 * n)))
+    wac = np.fft.irfft(np.abs(np.fft.rfft(win, nfft)) ** 2, nfft)[:n]
+    wac = np.maximum(wac / wac[0], 0.15)
+    a, b = int(rate / high), min(n - 2, int(rate / low))
+    bias = 0.04 * np.log2(np.arange(a, b) / a)
+    everything = _frames(x, n, hop)
+    for i in range(0, len(everything), 2000):                     # uzun audioda xotira to'lmasin
+        fr = everything[i:i + 2000].astype(np.float32)
+        rms = np.sqrt((fr ** 2).mean(1))
+        fr = (fr - fr.mean(1, keepdims=True)) * win
+        ac = np.fft.irfft(np.abs(np.fft.rfft(fr, nfft)) ** 2, nfft)[:, :n]
+        ac = ac / (ac[:, :1] + 1e-12) / wac
+        seg = ac[:, a:b]
+        k = (seg - bias).argmax(1)
+        strong = seg[np.arange(len(seg)), k]
+        out.append(np.where((strong > 0.5) & (rms > ref * 0.03), rate / (a + k), 0.0))
+    f = np.concatenate(out) if out else np.zeros(0)
+    v = np.flatnonzero(f)
+    if len(v) > 5:                                                # yakka sakrashlar (oktava xatosi)
+        pad = np.pad(f[v], 5, "edge")
+        med = np.median(np.lib.stride_tricks.sliding_window_view(pad, 11), axis=1)
+        f[v[np.abs(12 * np.log2(f[v] / med)) > 7]] = 0
+    return f
+
+
+def measure(x: np.ndarray, rate: int) -> dict:
+    """x: float32 (-1..1). Shovqin, xirillash, uzilish, eng uzun jimlik, ton va uning o'zgaruvchanligi."""
+    if len(x) < rate * 0.1 or float(np.abs(x).max()) < 1e-3:
+        return {"dur": round(len(x) / rate, 2), "empty": True}
+    n = int(rate * 0.02)
+    db = 20 * np.log10(np.sqrt((_frames(x, n, n) ** 2).mean(1)) + 1e-6)
+    loud = float(np.percentile(db, 90))
+    act = db > loud - 32
+    idx = np.flatnonzero(act)
+    inside = act[idx[0]:idx[-1] + 1] if len(idx) else act
+    edge = np.flatnonzero(np.diff(np.concatenate([[1], inside.astype(np.int8), [1]])))
+    gaps = (edge[1::2] - edge[::2]) * 0.02
+    quiet = db[db < loud - 28]
+    if len(quiet) > 4:
+        noise = float(np.percentile(quiet, 30) - loud)
+    else:                                                         # jim joyi yo'q: uzun audioda bu fon shovqini
+        noise = float(np.percentile(db, 3) - loud) if len(x) > 3 * rate else -60.0
+    w = _frames(x, int(rate * 0.03), int(rate * 0.03))
+    peak = np.abs(w).max(1, keepdims=True)
+    on = peak[:, 0] > np.abs(x).max() * 0.35
+    flat = float((np.abs(w[on]) > 0.985 * peak[on]).mean() * 100) if on.any() else 0.0
+    m = int(rate * 0.003)                                         # so'z ichida 3 ms da to'liq jimlikka tushish
+    e = 20 * np.log10(np.sqrt((_frames(x, m, m) ** 2).mean(1)) + 1e-6)
+    cuts = int(((e[:-2] > loud - 14) & (e[2:] < loud - 55)).sum() + ((e[2:] > loud - 14) & (e[:-2] < loud - 55)).sum())
+    out = {"dur": round(len(x) / rate, 2), "speech": round(len(inside) * 0.02, 2), "loud": round(loud, 1),
+           "peak": round(float(np.abs(x).max()), 3), "clip": int((np.abs(x) >= 0.999).sum()), "noise": round(noise, 1),
+           "flat": round(flat, 2), "cuts": cuts, "maxgap": round(float(gaps.max()), 2) if len(gaps) else 0.0}
+    f = pitch(x, rate)
+    v = f[f > 0]
+    if len(v) > 25:
+        st = 12 * np.log2(v / np.median(v))
+        out |= {"f0": round(float(np.median(v))), "range": round(float(np.percentile(st, 95) - np.percentile(st, 5)), 1),
+                "voiced": round(len(v) / max(1, int(act.sum()) * 2), 2)}
+    return out
+
+
+# ====================================================================== eshitish
+async def hear(x: np.ndarray, rate: int, model: str = MODELS[0], timeout: float = 45) -> list[Word] | None:
+    """Audioni so'zlarga aylantiradi. Xizmat javob bermasa None (ovoz tayyorlash to'xtab qolmaydi)."""
+    from .tts.gemini import gemini_keys, gemini_post
+    if not gemini_keys():
+        return None
+    wav = encode_wav((np.clip(x, -1, 1) * 32767).astype(np.int16), rate)
+    body = {"contents": [{"role": "user", "parts": [
+                {"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode()}}]}],
+            "generationConfig": {"audioTranscriptionConfig": {
+                "languageCodes": ["uz-UZ"], "mode": "VERBATIM", "wordTimestamp": True}}}
+    try:
+        status, payload = await asyncio.wait_for(gemini_post(URL.format(model=model), body), timeout)
+    except Exception as e:                                         # tarmoq, vaqt tugashi, limit
+        log.info("eshitib bo'lmadi (%s): %s", model, type(e).__name__)
+        return None
+    if status >= 400 or not isinstance(payload, dict):
+        log.info("eshitib bo'lmadi (%s): %s", model, status)
+        return None
+    words = []
+    for cand in payload.get("candidates") or []:
+        for part in (cand.get("content") or {}).get("parts") or []:
+            for w in (part.get("audioTranscription") or {}).get("words") or []:
+                text = str(w.get("word") or "").strip()
+                if text:
+                    words.append(Word(text, float(str(w.get("startOffset") or "0").rstrip("s") or 0)))
+    return words
+
+
+_APO = re.compile("[ʻ\u02bc'\u2019\u2018`\u00b4]")
+
+
+def letters(text: str) -> str:
+    """Taqqoslash uchun: faqat harflar, oʻ va gʻ bitta belgi."""
+    t = _APO.sub("'", cyr_to_lat(bare(text)).lower()).replace("o'", "\u00f6").replace("g'", "\u011f")
+    return re.sub(r"[^a-z\u00f6\u011f]+", "", t)
+
+
+_SOUND = str.maketrans({"q": "k", "x": "h", "\u011f": "g", "\u00f6": "o", "u": "o", "e": "i", "y": "i", "v": "b", "z": "s"})
+
+
+def _sound(word: str) -> str:
+    """Tanish modeli adashtiradigan yaqin tovushlar bir xil bo'lsin: "diqqat" - "dekat", "chegirma" - "chekirma"."""
+    return re.sub(r"(.)\1+", r"\1", word.translate(_SOUND))
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in (letters(p) for p in re.split(r"[\s\-\u2013\u2014/]+", bare(text))) if w]
+
+
+def _heard_text(words: list[Word]) -> str:
+    """Tanish modeli sonlarni raqam bilan yozadi (40, 30%): ularni ham biz o'qigandek so'zga aylantiramiz."""
+    return normalize(" ".join(w.text for w in words))
+
+
+def compare(expected: str, words: list[Word]) -> tuple[list[str], list[str], float]:
+    """(eshitilmagan so'zlar, ortiqcha so'zlar, moslik). Yozilishi sal farq qilgan so'z xato hisoblanmaydi."""
+    want, got = _words(expected), _words(_heard_text(words))
+    missing, extra, wrong = [], [], 0
+    for op, a, b, c, d in difflib.SequenceMatcher(None, want, got, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        left, right = _sound("".join(want[a:b])), _sound("".join(got[c:d]))
+        if left and right:
+            near = difflib.SequenceMatcher(None, left, right, autojunk=False)
+            if near.ratio() >= 0.6:                                # "rostdanmi" - "rostanmi": tanish xatosi
+                continue
+            same = sum(m.size for m in near.get_matching_blocks())
+            if same < 0.6 * len(left):
+                missing += want[a:b]
+            if same < 0.6 * len(right):
+                extra += got[c:d]
+        elif left:
+            missing += want[a:b]
+        else:
+            extra += got[c:d]
+    wrong = len(missing) + len(extra)
+    return missing, extra, max(0.0, 1 - wrong / max(1, len(want)))
+
+
+def locate(texts: list[str], words: list[Word]) -> list[tuple[float, float] | None]:
+    """Har bir gapning birinchi va oxirgi so'zi qachon boshlangan (harflar bo'yicha moslab)."""
+    heard, own, i = "", [], 0
+    groups: list[Word] = []                                        # "125" "000" -> bitta son
+    while i < len(words):
+        j, text = i + 1, words[i].text
+        while j < len(words) and text[-1:].isdigit() and words[j].text[:1].isdigit():
+            text += " " + words[j].text
+            j += 1
+        groups.append(Word(normalize(text) if re.search(r"\d", text) else text, words[i].start))
+        i = j
+    for n, w in enumerate(groups):
+        one = letters(w.text)
+        heard += one
+        own += [n] * len(one)
+    wanted = [letters(t) for t in texts]
+    full = "".join(wanted)
+    link: list[int | None] = [None] * len(full)
+    for a, b, size in difflib.SequenceMatcher(None, full, heard, autojunk=False).get_matching_blocks():
+        if size >= 3 or size == len(full):
+            for k in range(size):
+                link[a + k] = own[b + k]
+    out: list[tuple[float, float] | None] = []
+    at = 0
+    for part in wanted:
+        hit = [x for x in link[at:at + len(part)] if x is not None]
+        at += len(part)
+        out.append((groups[min(hit)].start, groups[max(hit)].start) if len(hit) >= max(2, 0.5 * len(part)) else None)
+    for i in range(len(out) - 1):                                  # tartib buzilgan bo'lsa, ishonmaymiz
+        if out[i] and out[i + 1] and out[i][1] > out[i + 1][0]:
+            out[i] = out[i + 1] = None
+    return out
+
+
+def check(x: np.ndarray, rate: int, texts: list[str], words: list[Word] | None, *, quiet_style: bool = False,
+          loud_style: bool = False) -> Report:
+    """Bitta audioga xulosa. texts - unda aytilishi kerak bo'lgan gaplar (o'qiladigan ko'rinishda)."""
+    m = measure(x, rate)
+    r = Report(measures=m)
+    if m.get("empty"):
+        r.faults.append("boʻsh audio")
+        return r
+    dur = m["dur"]
+    if m["noise"] > (-22 if quiet_style else -30):
+        r.faults.append("shovqin")
+    if m["clip"] > 40 or m["flat"] > (6.0 if loud_style else 3.0):
+        r.faults.append("xirillash")
+    if m["cuts"] > 6 + dur / 12:
+        r.faults.append("uzilish")
+    if m["maxgap"] > 3.5:
+        r.faults.append("uzun jimlik")
+    if m.get("range", 9) < 1.2 and dur > 4 and not quiet_style:
+        r.faults.append("bir xil ohang")
+    spoken = letters("".join(texts))
+    if words is None:                                              # eshitib bo'lmadi: davomiylikdan taxmin qilamiz
+        if spoken and not len(spoken) / 32 <= dur <= len(spoken) / 4 + 8:
+            r.faults.append("davomiylik matnga mos emas")
+        return r
+    r.missing, r.extra, r.match = compare(" ".join(texts), words)
+    total = max(1, len(_words(" ".join(texts))))
+    if len(r.missing) >= 3 or (len(r.missing) >= 2 and len(r.missing) / total > 0.08) or (r.missing and total <= 5):
+        r.faults.append("soʻz tushib qolgan")
+    elif r.missing:
+        r.notes.append("soʻz tushib qolgan boʻlishi mumkin")
+    if len(r.extra) >= 4 or (len(r.extra) >= 2 and len(r.extra) / total > 0.15):
+        r.faults.append("ortiqcha yoki takror soʻz")
+    elif r.extra:
+        r.notes.append("ortiqcha soʻz boʻlishi mumkin")
+    if words and not any("<" in t for t in texts):                 # bitta so'zga juda uzun ovoz: g'o'ldirash yoki takror
+        act = np.concatenate([[0.0], np.cumsum(activity(x, rate)) * 0.01])
+        marks = [w.start for w in words] + [dur]
+        busy = [act[min(len(act) - 1, int(b * 100))] - act[min(len(act) - 1, int(a * 100))] for a, b in zip(marks, marks[1:])]
+        if max(busy) > 3.2:
+            r.faults.append("gʻalati uzun tovush")
+    return r
+
+
+WORD_FAULTS = {"soʻz tushib qolgan", "ortiqcha yoki takror soʻz"}
+
+
+async def inspect(x: np.ndarray, rate: int, texts: list[str], *, quiet_style: bool = False, loud_style: bool = False,
+                  timeout: float = 45) -> tuple[Report, list[Word] | None]:
+    """Audioni eshitib, xulosa va so'zlar vaqtini qaytaradi.
+
+    Bitta model so'zni eshitmay qolishi mumkin (odam yozuvlarida 60 tadan 3 tasida shunday bo'lgan), shuning uchun
+    so'zda xato chiqsa ikkinchi model ham eshitadi: ikkalasi ham topmagan so'z yo'q deb hisoblanadi.
+    """
+    words = await hear(x, rate, MODELS[0], timeout)
+    first = check(x, rate, texts, words, quiet_style=quiet_style, loud_style=loud_style)
+    if words is None or not WORD_FAULTS & set(first.faults):
+        return first, words
+    again = await hear(x, rate, MODELS[1], timeout)
+    if again is None:
+        return first, words
+    second = check(x, rate, texts, again, quiet_style=quiet_style, loud_style=loud_style)
+    return (second, again) if second.score < first.score else (first, words)
