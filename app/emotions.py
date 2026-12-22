@@ -130,13 +130,25 @@ ALIASES = {
 
 TAG_RE = re.compile(r"\[([^\[\]\n]{1,40})\]")
 SOUND_RE = re.compile(r"<\s*/?\s*([a-zA-Z][a-zA-Z \-]{0,24}?)\s*/?\s*>")
-_NAME = r"[^\W\d_][\w \u02bb\u02bc'\u2019\u2018`\-]{0,23}?"
-SPEAKER_RE = re.compile(rf"^\s*((?:\[[^\[\]\n]{{1,40}}\]\s*)*)({_NAME})\s*:\s+(\S.*)$", re.UNICODE)
+_NAME = (r"(?:\d{1,2}-(?=(?:ovoz|odam|kishi|suhbatdosh|diktor|aktyor|aktrisa|qiz|bola|yigit|ayol|erkak|talaba|mijoz|qahramon)\b))?"   # "1-ovoz"
+         r"[^\W\d_][\w \u02bb\u02bc'\u2019\u2018`\-]{0,23}?")
+_BULLET = r"[\s*_#>\-\u2013\u2014\u2022\ufe0f\u200d\U0001F300-\U0001FAFF]{0,12}"
+SPEAKER_RE = re.compile(                                         # "Ali: Salom", "**Ali:** Salom", "- Ali (kulib): Salom", "Ali [xursand]: Salom"
+    rf"^{_BULLET}((?:\[[^\[\]\n]{{1,40}}\]\s*){{0,4}})[*_]{{0,3}}({_NAME})[*_]{{0,3}}"
+    r"\s*((?:\[[^\[\]\n]{1,40}\]|\([^()\n]{1,30}\))?)[*_]{0,3}\s*:(?:[*_]{0,3}\s+|(?=[^\W\d_]|[\"\u00ab\u201c]))(\S.*)$", re.IGNORECASE)
+ALONE_RE = re.compile(rf"^{_BULLET}({_NAME})[*_]{{0,3}}\s*:[*_\s]{{0,6}}$", re.IGNORECASE)      # ism alohida qatorda, gap keyingisida
 # Dialogda ism emas, oddiy sarlavha bo'ladigan so'zlar: "Manzil: Chilonzor"
-NOT_NAMES = {"manzil", "manzilimiz", "telefon", "tel", "raqam", "narx", "narxi", "narxlar", "diqqat", "eslatma", "muhim",
-             "sana", "vaqt", "vaqti", "joy", "joyi", "izoh", "masalan", "aksiya", "chegirma", "sayt", "instagram",
-             "telegram", "email", "pochta", "moljal", "ish vaqti", "qoshimcha", "shart", "shartlar", "xulosa", "mavzu"}
-
+NOT_NAMES = set("""manzil manzilimiz telefon tel raqam narx narxi narxlar diqqat eslatma muhim sana vaqt vaqti joy joyi izoh masalan
+ aksiya chegirma sayt instagram telegram email pochta moljal ishvaqti qoshimcha shart shartlar xulosa mavzu savol javob maqsad reja
+ natija sabab misol fakt tavsiya maslahat xizmat kafolat tolov talab taklif vazifa tarkib tarkibi rang rangi yil yili nomi turi hajmi
+ vazni olchami model modeli xotira viloyat shahar tuman filial ofis dokon bolim kun hafta oy ertalab kunduzi kechqurun nonushta
+ kechkiovqat dushanba seshanba chorshanba payshanba shanba yakshanba yanvar fevral mart aprel iyun iyul avgust sentabr oktabr noyabr
+ dekabr toshkent samarqand buxoro xiva andijon namangan fargona qoqon jizzax guliston qarshi termiz nukus urganch xorazm surxondaryo
+ qashqadaryo sirdaryo qoraqalpogiston""".split())
+_LABEL = re.compile(                                             # "Yetkazib berish", "Birinchidan", "Afzalliklari", "Holati", "Birinchi qadam"
+    r"(?:\w{3}(?:ish|ash|ishi|ashi|ati)|\w{4}(?:dan|lik|ligi|liklar|liklari|lari|imiz|ingiz)|\b(?:qadam|bosqich|savol|javob|qism|kun|bosqichi|qismi))$",
+    re.IGNORECASE)
+_NARRATION = re.compile(r"\S\s+\S*(?:di|dilar)$", re.IGNORECASE)   # "Bo'ri undan so'radi:"
 
 @dataclass
 class Segment:
@@ -199,9 +211,15 @@ def speaker_of(line: str, known: set[str] | None = None) -> tuple[str, str] | No
     if known:
         if fold(name) not in known:
             return None
-    elif fold(name) in {fold(n) for n in NOT_NAMES} or len(name.split()) > 3:
+    elif fold(name) in NOT_NAMES or len(name.split()) > 3 or _NARRATION.search(name) or _LABEL.search(fold(name.split()[-1])):
         return None
-    return name, (m[1] + " " + m[3]).strip()
+    return name, " ".join(p for p in (m[1].strip(), m[3] if m[3][:1] == "[" else "", m[4]) if p)
+
+
+def name_alone(line: str) -> str:
+    """Ssenariy yozuvi: "ALI:" alohida qatorda, gapi keyingi qatorda."""
+    m = ALONE_RE.match(line)
+    return m[1].strip() if m else ""
 
 
 def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | None = None) -> Script:
@@ -222,6 +240,12 @@ def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | Non
                 script.segments.append(Segment("pause", ms=350, line=line_no, soft=True))
             continue
         if dialog:
+            alone = name_alone(line)
+            if alone and fold(alone) in known:
+                current_speaker = names.setdefault(fold(alone), alone)
+                if current_speaker not in script.speakers:
+                    script.speakers.append(current_speaker)
+                continue
             found = speaker_of(line, known)
             if found:
                 current_speaker = names.setdefault(fold(found[0]), found[0])

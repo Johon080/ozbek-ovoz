@@ -127,6 +127,8 @@ def _belgi(ch: str) -> str:
 
 # 8:00–da, 123–45–67, COVID–19, Wi–Fi: yopishib yozilgan "–" oddiy chiziqcha bilan bir xil
 _CHIZIQ_TURI = re.compile(r"(?<=\d)[–—](?=\w|[\"«“„]|,\s?\d)|(?<=[^\W\d_])(?:–(?=\w)|—(?=\d))")
+_IKKI_APOSTROF = re.compile(r"(?<=\d)(?:''|’’)(?!')")                      # 55'' ekran
+_NUQTA_KARRA = re.compile(r"(?<=\d)(?<!\d\.\d) ?[·⋅] ?(?=\d+(?:[.,]\d+)? ?=)")  # 6 · 7 = 42
 _KOP_BOSHLIQ = re.compile(r"(?<=\d) {3,}(?=\d)|( {2,})")
 
 
@@ -136,6 +138,8 @@ def _tozala(text: str) -> str:
         text = unicodedata.normalize("NFC", text)
         jadval = {ord(ch): _belgi(ch) for ch in set(text) if not (ch.isascii() and ch.isprintable())}
         text = _CHIZIQ_TURI.sub("-", text.translate(jadval))
+    if "''" in text or "’’" in text or "·" in text or "⋅" in text:
+        text = _IKKI_APOSTROF.sub("″", _NUQTA_KARRA.sub("×", text))
     if "  " in text:  # ortiqcha boʻshliq; sonlar orasida uchta va undan koʻpi - jadval ustuni
         text = _KOP_BOSHLIQ.sub(lambda m: " " if m[1] else "  ", text)
     return text
@@ -386,11 +390,12 @@ _SANA_AQSH = re.compile(r"(0?[1-9]|1[0-2])/(1[3-9]|2\d|3[01])/((?:19|20)\d\d)(?!
 _SANA_CHIZIQ = re.compile(rf"{_KUN}-(0[1-9]|1[0-2])-((?:19|20)\d\d)(?!\d|[-./]\d)")  # 20-12-2026
 _SANA_YIL = re.compile(rf"\s?-?\s?(?:yil(?:i)?|y\b\.?)({_KEL})?{_CHEK}", re.IGNORECASE)
 _KUN_OY = re.compile(rf"{_KUN}\.{_OY_SON}(?!\d|[.,:/]\d)")
-_KUN_OY_BELGI = re.compile(r"\s?-?(?:kuni|sana)", re.IGNORECASE)
+_KUN_OY_BELGI = re.compile(r"\s?-?(?:kuni|sana)|(?<=\.\d\d),?\s+soat\s+\d", re.IGNORECASE)
 _SANA_OLDIN = re.compile(r"\b(?:sana|sanasi|sanada|muddat|muddati)\s*:?\s*$", re.IGNORECASE)
 _KUN_OY_JUFT = re.compile(
     rf"{_KUN}\.(0[1-9]|1[0-2])\s?-?dan\s+{_KUN}\.(0[1-9]|1[0-2])\s?-?gacha{_CHEK}", re.IGNORECASE)
-_VAQT_BELGI = re.compile(rf"\s?-?(?:dan|gacha|dagi|da){_CHEK}", re.IGNORECASE)
+_KUN_OY_ORA = re.compile(rf"{_KUN}\.(0[1-9]|1[0-2]){_ORA}{_KUN}\.(0[1-9]|1[0-2])(?!\d|[.,:/]\d)")
+_VAQT_BELGI = re.compile(rf"\s?-?(?:dan|gacha|ga(?=\s+qadar)|dagi|da){_CHEK}", re.IGNORECASE)
 _AKSIYA = re.compile(r"(\d{1,2})\.\1(?=\s+(?:aksiya|chegirma|savdo|sotuv|kunlik))", re.IGNORECASE)
 _SOAT_OLDIN = re.compile(  # "3 soat" - davomiylik, soat vaqti emas
     r"(?<![\d/·*\-])(?<![/·*\-] )(?<!(?<![\d.,:/\-])\d )(?<!(?<![\d.,:/\-])\d\d )\bsoat(?:i|lari|lar)?\s*:?\s*$", re.IGNORECASE)
@@ -449,6 +454,11 @@ def _q_sana(t: str, i: int):
     m = _KUN_OY_JUFT.match(t, i)
     if m and not _oldida(t, i, _SOAT_OLDIN):
         return m.end(), f"{_kun_soz(m[1], m[2])}dan {_kun_soz(m[3], m[4])}gacha", "sana"
+    m = _KUN_OY_ORA.match(t, i)
+    if (m and not _oldida(t, i, _SOAT_OLDIN) and not _oldida(t, i, _ISH_VAQTI) and not _birlik(t, m.end(), True)
+            and not _PUL_KEYIN.match(t, m.end())):  # 20.12-31.12
+        joy, qosh = _kelishik(t, m.end())
+        return joy, f"{_kun_soz(m[1], m[2])}dan {_kun_soz(m[3], m[4])}gacha", "sana"
     m = _AKSIYA.match(t, i)
     if m:
         son = num_to_words(int(m[1]))
@@ -462,11 +472,13 @@ def _q_sana(t: str, i: int):
     return None
 
 
-_KUN_OY_NOMI = re.compile(rf"(\d{{1,2}})(?:{_ORA}(\d{{1,2}}))?\s?-?\s?{_OY}{_OY_QOSH}", re.IGNORECASE)
+_MAYDA = (r"(?:boʻlak|dona|parcha|shox|tosh|kartoshka|piyoz|pomidor|sabzi|baliq|narsa|pul|savdo|detal|qism|guruh|harf|xarajat"
+          r"|tugma|barg|gul|mol\b|shar|element|rasm|yozuv|muammo|tanga|kubik|toʻgʻral)")  # "3 mayda boʻlak": oy emas
+_KUN_OY_NOMI = re.compile(rf"(\d{{1,2}})(?:{_ORA}(\d{{1,2}}))?\s?-?\s?(?!(?<=\d )mayda\s+{_MAYDA}){_OY}{_OY_QOSH}", re.IGNORECASE)
 _OY_QISQA = {"yan": 1, "fev": 2, "mar": 3, "apr": 4, "iyn": 6, "iyl": 7, "avg": 8, "sent": 9, "sen": 9, "okt": 10,
              "noy": 11, "dek": 12}
 _KUN_OY_QISQA = re.compile(r"(\d{1,2})\s?-?\s?(?:(yan|fev|mar|apr|iyn|iyl|avg|sent?|okt|noy|dek)\."
-                           r"|(yan|fev|apr|avg|sent|okt|noy|dek)(?![^\W_]|[ʻʼ]))", re.IGNORECASE)
+                           r"|(yan|fev|apr|avg|okt|noy|dek)(?![^\W_]|[ʻʼ]))", re.IGNORECASE)
 _YIL_EMAS = r"(?! ?-?(?:AQSH|USD|UZS|EUR|RUB|GB|TB|MB|MCHJ|AJ))"
 _YIL_YALANGOCH = (rf"((?:19|20)\d\d)(?:\s?-?({_KEL}){_CHEK}|(?= *(?:$|\n|[.,;:!?)»”\"](?!\d)|[-–—] )"
                   rf"| (?:va|yoki|hamda|kuni|soat|sana|holat|boʻyicha|uchun|oraligʻ)|{_YIL_EMAS} [A-Z\"«“(]))")
@@ -550,6 +562,7 @@ _VAQT_NUQTA = re.compile(rf"{_S}\.([0-5]\d)(?!\d|[.,:]\d)")
 _VAQT_DAN = re.compile(rf"\s+(?:soat\s+)?(?:{_S}|(24))[:.\-]([0-5]\d)\s?-?gacha{_CHEK}", re.IGNORECASE)
 _VAQT_CHIZIQ = re.compile(rf"{_S}-([0-5]\d)(?!\d|[.,:\-]\d)")  # "soat 18-30 da"
 _ISH_VAQTI = re.compile(r"\b(?:soat\w*|vaqti?|tartibi|grafigi?)\s*:?\s*(?:\w+\s*[-–]\s*\w+\s*:?\s*)?$", re.IGNORECASE)
+_BOSHLANISHI = re.compile(r"\b(?:boshlan\w*|ochil\w*|yopil\w*|tuga\w*|kirish|seans\w*|vaqti?)\s*:\s*$", re.IGNORECASE)
 _HISOB_OLDIN = re.compile(r"\b(?:hisob\w*|natija\w*|masshtab\w*) *[:\-–—]? *\Z", re.IGNORECASE)
 _HISOB_KEYIN = re.compile(r" +(?:hisob|yutdi|yutqaz|magʻlub|gʻalaba)", re.IGNORECASE)
 
@@ -593,7 +606,7 @@ def _q_vaqt(t: str, i: int):
                 return None  # "soat 9-10 larda" - oraliq
         h, mi, son = int(m[1]), int(m[2]), None
         juft = _VAQT_DAN.match(t, _kelishik(t, m.end())[0])
-        if not (soat_bor or juft or _VAQT_BELGI.match(t, m.end())):
+        if not (soat_bor or juft or _VAQT_BELGI.match(t, m.end()) or _oldida(t, i, _BOSHLANISHI)):
             return None  # nuqtali vaqt faqat "soat" dan keyin yoki -da, -dan, -gacha oldida
     soz = _time_words(h, mi)
     if son:
@@ -635,7 +648,7 @@ def _bitta_telefon(t: str, i: int, ishora: bool, guruh=_guruh, plyus: str = "ply
     if m and not _PUL_KEYIN.match(t, m.end()) and m[0].count("(") == m[0].count(")"):
         ajratgich = sum(not c.isdecimal() for c in m[0].strip("+"))
         if m[1] and (m[1][0] == "+" or m[2] in _KODLAR or ishora) or not m[1] and m[2] in _KODLAR and (
-                ishora or ajratgich >= 2 or ajratgich and not m[0][-7:].strip("0123456789")):  # 90 1234567
+                ishora or ajratgich != 1 or not m[0][-7:].strip("0123456789")):  # 90 1234567
             bosh = plyus if "+" in m[0] else ""
             return m.end(), bosh + ", ".join(guruh(g.strip("+")) for g in m.groups() if g)
     m = _TEL_0.match(t, i)
@@ -668,6 +681,8 @@ _TEL_UZUN = re.compile(r"[+(]{0,2}\d(?:[ ()\-.]{0,3}\d){6}")  # kamida yetti raq
 def _q_telefon(t: str, i: int):
     if not _TEL_UZUN.match(t, i) or i and (t[i - 1].isalnum() or t[i - 1] in "+.,-/" and t[i - 2:i - 1].isdecimal()):
         return None
+    if _oldida(t, i, _UZUN_KOD_OLDIN, 40) and not _oldida(t, i, _TEL_OLDIN):
+        return None
     r = _bitta_telefon(t, i, _oldida(t, i, _TEL_OLDIN) or _oldida(t, i, _TEL_YONIDA))
     if not r:
         return None
@@ -683,18 +698,21 @@ def _q_telefon(t: str, i: int):
 
 _KARTA = re.compile(r"\d{4}([ \-]?)\d{4}\1\d{4}\1\d{4}(?!\d|[ \-]\d)")
 _KARTA_YOPIQ = re.compile(r"(\d{4}) ?(?:[*•xX]{4} ?){2}(\d{4})(?!\d)")
-_KOD_OLDIN = re.compile(r"\b(?:\w*kod(?!eks)|parol|pin)[a-zʻʼ]{0,9}(?:\s+raqami?)?(?:\s*[:\-–—]\s*| *)\Z", re.IGNORECASE)
+_KOD_OLDIN = re.compile(
+    r"\b(?:(?:promo|sms|pin|qr|shtrix|bar)?-?kod|parol|pin)(?:i|im|imiz|ing|ingiz|lar|lari)?(?:ni)?(?:\s+raqami?)?(?:\s*[:\-–—]\s*| *)\Z",
+    re.IGNORECASE)
 _KOD_YAQIN = re.compile(r"\b(?:\w*kod(?!eks)|parol)[a-zʻʼ]{0,9}[^\n\d:.]{1,40}:\s*\Z", re.IGNORECASE)  # "Kodni hech kimga bermang: 4821"
 _KOD_EMAS = (r"(?!\d|[.,:/]\d|(?: \d{3}){0,3} ?(?:soʻm|som\b|sum\b|uzs|usd|dollar|yevro|rubl|ming|mln|mlrd|ta\b|dona|kg\b|foiz"
-             r"|gers|hz\b|gts\b|k\b|[$€₽%]))")
+             r"|gers|hz\b|gts\b|k\b|marta|karra|kishi|nafar|odam|daqiqa|soniya|soat|kun\b|metr|[$€₽%]))")
 _KOD = re.compile(rf"\d{{3,4}}(?: \d{{3,4}}){{1,2}}{_KOD_EMAS}|\d{{3,8}}{_KOD_EMAS}", re.IGNORECASE)  # 1234; 123 456
 _NOLLI = re.compile(r"0\d+(?![.,:/]?\d)(?!\s?-\s?[^\W\d_])")
 _UZUN_KOD_OLDIN = re.compile(
     r"(?:\b(?:STIR|INN|JSHSHIR|JShShIR|PINFL|ID|x/r|h/r|hisob\s*raqam\w*|pasport\w*|litsenziya\w*|guvohnoma\w*|shartnoma\w*"
     r"|buyurtma\w*(?:\s+raqami?)?)\s*[:#№\-–—]*|№)\s*$|(?<![^\W_])[A-Z]{2} *\Z")
 _UZUN_KOD = re.compile(r"\d{7,20}(?![\d%]|[.,]\d)|\d{3} \d{3} \d{3}(?! ?\d)")
-_QISQA_RAQAM = re.compile(r"(\d\d)(\d\d)(?:(?=(\s+(?:qisqa |telefon )?raqam(?:i|iga|ini|ida)?\b))|(?!\d|[ .,:/\-]\d| ?-? ?[^\W_]))",
-                         re.IGNORECASE)
+_QISQA_RAQAM = re.compile(
+    r"(\d\d)(\d\d)(?:(?=(\s+(?:qisqa |telefon )?raqam(?:i|iga|ini|ida)?\b| ?-?ga\s+(?:qoʻngʻiroq|telefon|sms|xabar)))"
+    r"|(?!\d|[ .,:/\-]\d| ?-? ?[^\W_]))", re.IGNORECASE)
 
 
 def _uzun_kod(raqamlar: str) -> str:
@@ -727,8 +745,11 @@ def _q_kod(t: str, i: int):
         joy, qosh = _kelishik(t, m.end())
         return joy, _ula(", ".join(_raqamma_raqam(q) for q in m[0].split()), qosh), "kod"
     m = _QISQA_RAQAM.match(t, i)
-    if m and m[1][0] != "0" and (_oldida(t, i, _TEL_OLDIN) or m[3]):
-        return m.end(), f"{_guruh(m[1])} {_guruh(m[2])}", "kod"  # qisqa raqam: 1055
+    if m and m[1][0] != "0" and (m[3] or _oldida(t, i, _TEL_OLDIN) and (
+            m[1] not in ("19", "20") or t[max(0, i - 3):i].rstrip().endswith(":"))):
+        joy, qosh = _kelishik(t, m.end())
+        soz = num_to_words(int(m[0])) if m[2] == "00" else f"{_guruh(m[1])} {_guruh(m[2])}"
+        return joy, _ula(soz, qosh), "kod"  # qisqa raqam: 1055
     m = _NOLLI.match(t, i)
     if m:
         return _birlikli(t, m.end(), _butun_soz(m[0]), "kod")
@@ -987,8 +1008,8 @@ _BIRLIK_NUQTA = re.compile(rf"\.(?=(?:{_KEL}|lik|li)(?![^\W_]))")  # 10 kg.dan
 _KVT_SOAT = re.compile(r"\s?([km]?)(?:[Vv]t ?[·*/⋅•-]? ?(?:soat|s\b|ch\b)|wh\b)", re.IGNORECASE)
 _BIRLIK = re.compile(r"(\s?)([A-Za-z]{1,4})(?=$|[^\w]|(?<=[A-Za-z]{2})\d|(?:gacha|ga|dagi|dan|da|ning|ni|lik|li)(?![^\W_]))")
 _GRADUS = re.compile(rf" ?°(?: ?(?:[CcS](?=(?:(?:{_KEL}|lik|li))?(?![^\W_]))|(F)(?![^\W_])))?")  # kirillcha °С -> °S
-_GEKTAR = re.compile(r"\s?ga\s+(?=yer|maydon|paxta|bugʻdoy|dala|ekin|hudud|oʻrmon|bogʻ|suv)", re.IGNORECASE)
-_GEKTAR_KASR = re.compile(r"\s?ga(?![^\W_])", re.IGNORECASE)
+_GEKTAR = re.compile(r"\s?ga\s+(?=yer(?!l)|maydon|paxta|bugʻdoy|dala|ekin|hudud|oʻrmon|bogʻ(?!l)|suv(?!n))", re.IGNORECASE)
+_GEKTAR_KASR = re.compile(r"\s?ga(?=\s*(?:[.,;:!?)\n]|\Z))", re.IGNORECASE)
 
 
 def _bosh_harfli(t: str, i: int) -> bool:
@@ -1097,7 +1118,7 @@ _PULLAR = [  # (yozilishi, nomi, maydasi)
     (r"₿|btc", "bitkoin", "satoshi"),
 ]
 _PUL = re.compile(
-    r"(?!\s[$€£₽₸¥₺₩₿]\d)\s?(?:" + "|".join(f"({p[0]})" for p in _PULLAR) + r"|(u\.ye\.?|y\.e\.))"
+    r"(?!\s[$€£₽₸¥₺₩₿]\d)\s?(?:" + "|".join(f"({p[0]})" for p in _PULLAR) + r"|([uy]\.?ye\.?(?![^\W_])|[uy]\.e\.?))"
     rf"(?:\s?-?\s?({_KEL}|lik|li|lar(?:{_KEL})?)(?![^\W_])|(?<=\W)|(?![^\W_]))", re.IGNORECASE)
 _BELGI_PUL = {"$": 1, "€": 2, "£": 3, "₽": 4, "₸": 5, "¥": 6, "₺": 7, "₩": 8, "₿": 9}
 
@@ -1147,7 +1168,7 @@ _DONALI = re.compile(
     r"|oʻquvchi|xodim|aholi|buyurtma|yil|tomosh)", re.IGNORECASE)
 _NCHI = re.compile(rf"(?:(?: ?-\s?|\s)?(?:i?nchi|chi)((?:si)?(?:{_KEL})?|si|lar(?:{_KEL})?|lari)|-(si(?:{_KEL})?))(?![^\W_])",
                    re.IGNORECASE)
-_CHIZIQ_SOZ = re.compile(r"-(?=([^\W\d_]+)|[\"«“„”'‘(])")
+_CHIZIQ_SOZ = re.compile(r"(?!(?:(?<=[A-Z]\d)|(?<=[A-Z]\d\d))-[A-Z]{1,3}\d)-(?=([^\W\d_]+)|[\"«“„”'‘(])")
 _OLCHOV_OTI = (r"(?:litr|(?:kilo|santi|milli)?metr|foiz|kilo(?:gramm)?|gramm|tonna|gektar|sotix|soʻm|dollar|yevro|rubl|volt|vatt"
                r"|gigabayt|megapiksel|dyuym|barobar|baravar|karra|yosh|dona|nafar|ming|million|milliard|mln|mlrd)")
 _OLCHOVLI = re.compile(  # 3-xonali, 35-yilligi, 5-litr: miqdor, tartib emas ("3-xonada", "15-daqiqada" - tartib)
@@ -1172,12 +1193,13 @@ _TENG_PUL = re.compile(r"\s?=\s?(?=[$€£₽]?\s?\d[\d ., ]{0,20}\s?(?:soʻm|so
 
 class _Son:
     """Matndagi bitta son: butun qismi, kasri va tugash joyi."""
-    __slots__ = ("butun", "kasr", "ajratgich", "joy", "guruhli")
+    __slots__ = ("butun", "kasr", "ajratgich", "joy", "guruhli", "nuqtali")
 
     def __init__(self, m: re.Match):
         self.butun = re.sub(r"\D", "", m[1])
         self.guruhli = len(self.butun) != len(m[1])
         self.ajratgich, self.kasr, self.joy = m[2] or "", m[3] or "", m.end()
+        self.nuqtali = self.guruhli and bool(re.fullmatch(r"\d{1,3}\.\d{3}", m[0]))          # 1.299
 
     def minglik(self) -> None:
         """125,000 - bitta vergulli guruh kasr emas, minglik."""
@@ -1262,6 +1284,9 @@ def _miqdor(t: str, i: int, belgi: str = ""):
     daraja, nomi, nollar = _DARAJA.match(t, joy), "", 0
     if daraja:
         nomi = _DARAJALAR.get(daraja[1].lower(), daraja[1])
+        for s in (a, b):
+            if s and s.nuqtali and nomi.lower() != "ming":            # 1.299 mln - 1299 mln emas
+                s.butun, s.kasr, s.ajratgich, s.guruhli = s.butun[:-3], s.butun[-3:], ".", False
         joy = daraja.end()
     else:
         m = _KM_SOZ.match(t, joy)
@@ -1269,7 +1294,9 @@ def _miqdor(t: str, i: int, belgi: str = ""):
             nollar, joy = 3 if m[1] else 6, m.end()
         elif m := _KM.match(t, joy):
             keyin = _pul(t, m.end())
-            if m[1] and (m[1] == "k" or belgi or keyin or oxirgi.butun not in ("2", "4", "5", "8")) or m[2] == "M":
+            if len(oxirgi.butun) > 4 and not (belgi or keyin):
+                pass                                                    # i7-13700K: protsessor nomi
+            elif m[1] and (m[1] == "k" or belgi or keyin or oxirgi.butun not in ("2", "4", "5", "8")) or m[2] == "M":
                 nollar, joy = 3 if m[1] else 6, m.end()
 
     # pul: soʻz tartibi - miqdor, ming/million, pul nomi, qoʻshimcha
@@ -1312,6 +1339,11 @@ def _miqdor(t: str, i: int, belgi: str = ""):
             return m.end(), soz + " — ", "pul"
         return joy, soz + (_nuqta_kerak(t, joy) if t[joy - 1] == "." and not qosh else ""), "pul"  # "500 y.e. Yangi"
 
+    m = _BIRI.match(t, joy) if nomi or nollar or a.guruhli else None                 # 25 000/kg, 5 mln/oy
+    if m and re.sub(r"\s", "", m[1].lower()) in {*_HAR_BIRI, *_DAVR}:
+        soz = (f"{a.kopaytir(nollar)}-{b.kopaytir(nollar)}" if b else a.kopaytir(nollar)) if nollar else (
+            f"{a.soz(True, True)}-{b.soz(True, True)}" if b else a.soz(True, True)) + (f" {nomi}" if nomi else "")
+        return m.end(), f"{_har_biri(m[1])} {_ula(soz, m[2] or '')}", "miqdor"
     if nollar:
         soz = f"{a.kopaytir(nollar)}-{b.kopaytir(nollar)}" if b else a.kopaytir(nollar)
         joy, qosh = _qoshimcha(t, joy)
@@ -1329,6 +1361,9 @@ def _miqdor_dumi(t: str, i: int, a: _Son, b: _Son | None):
     """Son (yoki oraliq) dan keyin foiz va pul boʻlmagan holat: birlik, qoʻshimcha, tartib son."""
     if _DUM_YOQ.match(t, i):  # tez yoʻl: sondan keyin yana son, tinish belgisi yoki matn oxiri
         return _dumsiz(t, i, a, b)
+    for s in (a, b):
+        if s and s.ajratgich == "," and s.kasr == "000":
+            s.minglik()                                     # 5,000 mAh, 125,000 km
     oxirgi = b or a
     kasrli = bool(oxirgi.kasr.strip("0"))
 
@@ -1405,8 +1440,19 @@ def _miqdor_dumi(t: str, i: int, a: _Son, b: _Son | None):
     return _dumsiz(t, i, a, b)
 
 
+_MUDDAT = r"(?![a-zʻʼ]*\s+(?:oldin|avval|ilgari|muqaddam|burun|davomida|ichida|mobaynida|yasha|keyin|soʻng|oʻt(?:gan|ib|di|sa)))"
+_ASR = re.compile(rf"\s(?=asr{_MUDDAT})", re.IGNORECASE)                 # 21 asr
+_ON_YILLIK = re.compile(rf"\s(?=yillar{_MUDDAT})", re.IGNORECASE)        # 90 yillarda
+_SONGGI = re.compile(r"\b(?:soʻnggi|oxirgi|keyingi|oʻtgan|yaqin|dastlabki|shu) \Z", re.IGNORECASE)
+
+
 def _dumsiz(t: str, i: int, a: _Son, b: _Son | None):
     """Sondan keyin birlik ham, qoʻshimcha ham yoʻq."""
+    if not a.kasr and not b:
+        son, boshi = int(a.butun[:6]), i - len(a.butun)
+        if (10 <= son <= 21 and _ASR.match(t, i) or 20 <= son <= 90 and son % 10 == 0 and _ON_YILLIK.match(t, i)) and not (
+                _oldida(t, boshi, _SONGGI, 12)):
+            return i + 1, ordinal(a.soz()) + " ", "tartib"
     yarim = bool(_YARIM.match(t, i))
     for s in (a, b):  # 10,000 kishi - minglik; 3,125 kg - kasr
         if s and s.ajratgich == "," and not yarim and (s.kasr == "000" or _DONALI.match(t, i)):
@@ -1707,6 +1753,17 @@ def _ayirma(t: str, i: int) -> bool:
         _TENG_CHAP.search(chap) or _TENG_ONG.match(t, i + 1)))
 
 
+_YALANG_KV = re.compile(rf"(km|sm|mm|dm|m)(²|³|2(?=\s+(?:narx|uchun|ga\b|baho)))(?:\s?-?({_KEL})(?![^\W_]))?")
+
+
+def _q_yalang_kv(t: str, i: int):
+    """Oldida soni yoʻq birlik: "m² narxi 1 200 $"."""
+    m = _YALANG_KV.match(t, i)
+    if not m or m[1] not in _BIRLIK_KV or i and (t[i - 1].isalnum() or t[i - 1] in "/²³"):
+        return None
+    return m.end(), _ula(f"{'kub' if m[2] == '³' else 'kvadrat'} {_BIRLIK_KV[m[1]]}", m[3] or ""), "birlik"
+
+
 def _q_belgi(t: str, i: int):
     c, oldin, keyin = t[i], t[i - 1:i] if i else "", t[i + 1:i + 2]
     keyingi = t[i + 1:i + 4].lstrip(" ")[:1]  # boʻshliqdan keyingi belgi
@@ -1835,6 +1892,8 @@ def _q_belgi(t: str, i: int):
     if c in _STRELKA:
         boshida = t[max(0, i - 4):i].rstrip(" ")[-1:] in ("", *"\n([«“\".,;:!?")
         return i + 1, " — " if keyingi.isalnum() and not boshida else "", "belgi"
+    if c in "•·●▪◦‣⁃" and re.search(r"[^\W_][)»”\"]? $", t[max(0, i - 3):i]) and re.match(r" [^\W_]", t[i + 1:i + 3]):
+        return i + 1, ", ", "belgi"                                      # Osh • Somsa • Manti
     if c in "_^`<>{}\\•·●▪◦‣⁃\u20e3":
         return i + 1, "", "belgi"
     if ord(c) > 0x7F and unicodedata.category(c) in ("So", "Sk", "Sm", "Sc"):
@@ -1865,11 +1924,18 @@ _RUS_KUCHLI = frozenset(
     " января февраля апреля июня июля августа сентября октября ноября декабря процентов процента штук человек"
     " добро пожаловать спасибо привет здравствуйте пожалуйста новый новая новое новые купить куплю продам заказать"
     " живёт живет живём работает работаем звоните наш наша наше наши ваш ваша ваше ваши все всё всем всех только"
-    " мы вы они он не за к с об со".split())
+    " мы вы они он не за к с со меня мне тебя тебе себя вас вам него неё ней них зовут ждём ждем квартир продажа утро ночь"
+    " друзья одежда одежды обувь обуви цветы цветов цветами двери отдых подарок подарки подарков праздник праздника"
+    " праздников праздники круглосуточно недорого срочно очень вкусно быстро дёшево дешево город города городе игрушки"
+    " игрушек зубов детей дети людей домой дома стоит стоимость адресу ремонта сумок лучше".split())
 _RUS_KUCHSIZ = frozenset(
     "я на по до те тот там так оно моя мои мая доставка скидка скидки скидку товары заказ заказа бесплатно время"
     " работа работы".split())
-_RUS_OXIRI = re.compile(r"(?:ть|ого|его|ому|ему|ая|яя|ое|ые|ых|ешь|ишь|ете|ите|ость|ции)$")
+# oʻzbekcha soʻzda uchramaydigan oxirlar: "детская", "лучшие", "качества", "приглашаем", "ставьте", "красоты"
+_RUS_OXIRI_ANIQ = re.compile(
+    r"(?:ая|яя|ое|ее|ые|ие|ого|его|ому|ему|[ую]ю|ы[йхм]|ыми|ск(?:ий|их|им|ой)|цк(?:ий|их|ой)|ств[аоуе]|ством|ость|ений"
+    r"|[её]шь|ишь|[иеёйь]те|тесь|л(?:ся|ась|ись|ось)|[аяуе]ют|[аяуе]ем|ции|ций|ы)$")
+_RUS_OXIRI = re.compile(r"(?:ть|ник(?:ов|ам))$")
 _RUS_SON = re.compile(r"\d-(?:й(?=\s+[а-яё])|х|я|е|го|му|ти|ый|ой|ий|ая|ое|ые|ого|ому|ую|(?:лет|комнатн|этажн|местн|дневн|часов)\w*)(?!\w)",
                       re.IGNORECASE)
 _RUS_EMAS = re.compile(r"музык|выстав|крылов|цыган|рыцар|борщ")  # oʻzbekcha matnda ham uchraydi
@@ -1908,7 +1974,9 @@ def _rus_ball(gap: str) -> int:
         if len(soz) == 1 and (not _KEYIN_SOZ.match(gap, m.end()) or boshi and (gap[boshi - 1].strip() or m[0] != soz)):
             continue  # "км/с", "а)", "30 с", "7 В синф" - soʻz emas
         korilgan.add(soz)
-        if soz in _RUS_KUCHLI or soz in _RUS_SONLAR or soz.endswith(("тся", "ться")) or _RUS_SONLI.match(soz):
+        ism = m[0][0].isupper() and m[0] != m[0].upper() and boshi and not gap[:boshi].isspace()   # gap ichidagi ism: "Достоевский"
+        if soz in _RUS_KUCHLI or soz in _RUS_SONLAR or soz.endswith(("тся", "ться")) or _RUS_SONLI.match(soz) or (
+                len(soz) > 4 and not ism and not _RUS_EMAS.match(soz) and _RUS_OXIRI_ANIQ.search(soz)):
             ball += 2
         elif soz in _UZB_SOZ:
             ball -= 2
@@ -2133,13 +2201,13 @@ _RUS_TEL = re.compile(r"(?:тел|телефон\w*|звоните|номер\w*
 _NUQTA = re.compile(r"[^\W\d_²³¼-¾⅐-⅞]+|\d|[^\w\s]|[_²³¼-¾⅐-⅞]")
 _RAQAM_QOIDALARI = (_q_keycap, _q_srt, _q_havola, _q_harorat, _q_sana, _q_yil_oy, _q_vaqt, _q_telefon, _q_kod, _q_royxat,
                     _q_nuqtali, _q_qiya, _q_karra, _q_hisob, _q_versiya, _q_miqdor)
-_HARF_QOIDALARI = (_q_havola, _q_rim, _q_qisqartma)
+_HARF_QOIDALARI = (_q_havola, _q_rim, _q_yalang_kv, _q_qisqartma)
 _BELGI_QOIDALARI = (_q_qiya, _q_harorat, _q_belgi)
 _RUS_QOIDALARI = (_q_rus,)
 _KERAK = {  # qoida ishlashi uchun matnda albatta boʻlishi kerak belgilar: boʻlmasa qoida sinalmaydi
     _q_keycap: "\u20e3", _q_srt: "-->", _q_havola: r"@|://|\.[^\W\d_]", _q_harorat: r"°|(?i:daraja)", _q_sana: r"[./\-]",
     _q_vaqt: r"[:.\-]", _q_nuqtali: r"[.,]", _q_royxat: r"[.,\-]", _q_qiya: r"[/+¼-¾⅐-⅞]", _q_karra: r"[xX×*]", _q_hisob: r"[:<>^]",
-    _q_versiya: r"\.", _q_rim: r"[XVI]",
+    _q_versiya: r"\.", _q_rim: r"[XVI]", _q_yalang_kv: r"m[²³23]",
 }
 _KERAK = {qoida: re.compile(naqsh) for qoida, naqsh in _KERAK.items()}
 _LUGAT_BOSHI = 0xF0000  # foydalanuvchi lugʻatidagi soʻz oʻrnida turadigan maxsus belgi

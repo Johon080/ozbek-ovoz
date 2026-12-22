@@ -3,7 +3,8 @@
 Namunalar tests/data/oqish_namunalari.json faylida: {"input", "expected", "tur", "manba"}. "manba":
 asosiy - tahlildagi 90 ta holat, qoshimcha - ularning izohidagi boshqa misollar, togri_edi - avval ham toʻgʻri
 oʻqilgan va buzilmasligi kerak boʻlganlar, izohlar - qoidalar izohidagi misollar, tanlov - tahlilda aniq
-javob boʻlmagan, shu yerda tanlangan oʻqilishlar (ona tilida soʻzlashuvchi koʻrib chiqsa yaxshi).
+javob boʻlmagan, shu yerda tanlangan oʻqilishlar (ona tilida soʻzlashuvchi koʻrib chiqsa yaxshi), tekshiruv -
+2026-yil dekabrdagi mustaqil tekshiruvda topilgan xatolar.
 """
 import json
 import random
@@ -241,6 +242,10 @@ def test_changes_oqilishga_mos(namuna):
     ("Он родился в 1990 году.", "Он родился в тысяча девятьсот девяностом году."),
     ("Ассалому алайкум! Сегодня скидка 10%.", "Assalomu alaykum! Сегодня скидка десять процентов."),
     ("Bugun 5 ta mehmon keldi. Добро пожаловать!", "Bugun beshta mehmon keldi. Добро пожаловать!"),
+    ("Детская одежда от 50 000 сум", "Детская одежда от пятидесяти тысяч сум"),
+    ("Мебель на заказ, рассрочка 12 месяцев", "Мебель на заказ, рассрочка двенадцать месяцев"),
+    *((t, t) for t in ("Лучшие цены в городе", "Ремонт квартир", "Салон красоты", "Приглашаем на работу", "Свадебные платья",
+                       "Ставьте лайки", "Гарантия качества", "Продажа автомобилей", "Шиномонтаж круглосуточно", "Детский сад")),
 ])
 def test_ruscha_gaplar(matn, kutilgan):
     assert normalize(matn) == kutilgan
@@ -250,6 +255,9 @@ def test_ruscha_gaplar(matn, kutilgan):
 @pytest.mark.parametrize("matn, kutilgan", [
     ("Она меҳрибон. Она келди.", "Ona mehribon. Ona keldi."), ("Салом, дунё!", "Salom, dunyo!"),
     ("Мен магазинда 5 марта бўлдим", "Men magazinda besh marta boʻldim"), ("Рыбаков музыка мактаби", "Ribakov muzika maktabi"),
+    ("Об хаво маълумоти", "Ob xavo maʼlumoti"), ("Маданий тадбир", "Madaniy tadbir"), ("Срочно сотилади", "Srochno sotiladi"),
+    ("Тиш техники керак", "Tish texniki kerak"), ("Бу машина меники", "Bu mashina meniki"), ("Янги коллекция", "Yangi kolleksiya"),
+    ("Концерт программаси", "Konsert programmasi"), ("Миллий таомлар, 25 000 сум", "Milliy taomlar, yigirma besh ming soʻm"),
     ("7 В синф", "yettinchi V sinf"), ("СКИДКА 50%", "SKIDKA ellik foiz"), ("Чой, кофе, сут", "Choy, kofe, sut"),
 ])
 def test_ozbekcha_kirill_ruscha_deb_olinmaydi(matn, kutilgan):

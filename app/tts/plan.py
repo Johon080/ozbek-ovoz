@@ -5,8 +5,8 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 
-from ..emotions import EVENTS, Segment, fold, parse_script, speaker_of
-from ..names import gender, role
+from ..emotions import EVENTS, Segment, fold, name_alone, parse_script, speaker_of
+from ..names import gender, is_person, role
 from ..normalize import changes, normalize
 from .base import TTSError, Unit, Voice, chunk_text, sentences
 
@@ -37,20 +37,30 @@ class Plan:
         return sum(len(u.text) for u in self.units)
 
 
+_SPEECH = re.compile(r"^(?!\W*\d).*[.!?\u2026][^\w]*$")
+
+
 def find_dialog(text: str) -> list[str]:
     """Matn dialogga o'xshasa, so'zlovchilar ro'yxati: kamida ikki qator va ikki xil ism (yoki takrorlangan ism)."""
     seen: dict[str, str] = {}
-    hits = lines = 0
-    for line in text.splitlines():
-        if not line.strip():
+    hits = lines = speech = 0
+    rows = [line for line in text.splitlines() if line.strip()]
+    for i, line in enumerate(rows):
+        alone = name_alone(line)
+        if alone and i + 1 < len(rows) and is_person(alone) and not name_alone(rows[i + 1]):      # "ALI:" va gapi keyingi qatorda
+            hits += 1
+            seen.setdefault(fold(alone), alone)
             continue
         lines += 1
         found = speaker_of(line)
         if found:
             hits += 1
+            said = re.sub(r"\[[^\[\]]*\]", "", found[1]).strip()
+            speech += bool(_SPEECH.search(said))             # "Rangi: oq", "Osh: 25 000 so'm" - gap emas, qiymat
             seen.setdefault(fold(found[0]), found[0])
-    certain = sum(1 for n in seen.values() if gender(n) or role(n))
-    if hits >= 2 and (len(seen) >= 2 or hits > len(seen)) and (certain or hits >= 0.6 * lines):
+    persons = sum(1 for n in seen.values() if is_person(n))
+    if hits >= 2 and (len(seen) >= 2 or hits > len(seen)) and (
+            persons >= 2 or speech > 0.5 * hits and (persons or hits >= 0.6 * lines)):
         return list(seen.values())
     return []
 
@@ -143,8 +153,9 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
               lexicon: dict[str, str] | None = None, salt: str = "") -> Plan:
     """dialog: True/False - foydalanuvchi aytgan, None - matnga qarab aniqlanadi. style - butun matn ohangi."""
     text = (text or "").replace("\r\n", "\n").replace("\r", "\n")
-    on = bool(find_dialog(text)) if dialog is None else dialog
-    script = parse_script(text, on)          # ovozi tanlanmagan so'zlovchi ham topiladi: ismi o'qilib ketmaydi
+    names = find_dialog(text)
+    on = bool(names) if dialog is None else dialog
+    script = parse_script(text, on, set(names))          # ovozi tanlanmagan so'zlovchi ham topiladi: ismi o'qilib ketmaydi
     plan = Plan(unknown=script.unknown, voice=default, dialog=on)
     plan.roles = cast(script.speakers, speakers or {}, default, voices) if on else []
     voice_of = {r.name: r.voice for r in plan.roles}
@@ -154,7 +165,7 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
         mood = next((s.emotion for s in group if s.emotion), None) or style
         raw = [Segment(s.kind, s.text, mood, who, line=s.line, source=s.source) for s in group]
         spoken = _spoken(raw, read_numbers, lexicon)
-        if not spoken:
+        if not re.search(r"\w", spoken):                         # yolg'iz "—", "..." qatori: o'qiladigan narsa yo'q
             return
         source = re.sub(r"\s+", " ", " ".join(s.source for s in raw if s.source)).strip()
         plan.units.append(Unit(raw, spoken, source, voice_of.get(who, default) if who else default, mood, who,
@@ -218,7 +229,8 @@ def _attach_sounds(units: list[Unit]) -> None:
 
 def reading_changes(text: str, read_numbers: bool = True, lexicon: dict | None = None) -> list[dict]:
     """Foydalanuvchiga ko'rsatish uchun: qaysi yozuv qanday o'qiladi ("50%" -> "ellik foiz")."""
-    script = parse_script(text, bool(find_dialog(text)))
+    names = find_dialog(text)
+    script = parse_script(text, bool(names), set(names))
     out: list[dict] = []
     seen = set()
     for seg in script.segments:

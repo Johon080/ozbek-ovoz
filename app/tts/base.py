@@ -183,7 +183,7 @@ async def close_http() -> None:
 
 
 # Nuqtadan keyin gap tugamaydigan qisqartmalar va ism bosh harflari: "A. Navoiy", "Toshkent sh. Chilonzor"
-_NOT_END = re.compile(r"(?:^|[\s(])(?:[^\W\d_]|sh|sm|sht|ko\W?ch|prof|dots|akad|st|mt|vil|tum|tel|dr|janob|yo|va b|va h\.k|mas|qar)\.$",
+_NOT_END = re.compile(r"(?:^|[\s(])(?:[^\W\d_]|sh|sm|sht|kv|mkr|ko\W?ch|prof|dots|akad|st|mt|vil|tum|tel|dr|janob|yo|va b|va h\.k|mas|qar)\.$",
                       re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.!?\u2026])[\"\u00bb\u201d)]*\s+(?=[\"\u00ab\u201c(\-\u2013\u2014]*[^\W_])")
 
@@ -201,9 +201,11 @@ def sentences(text: str) -> list[str]:
     out, at = [], 0
     for m in _SENTENCE.finditer(text):
         head = text[at:m.start()].rstrip()
-        if head.endswith(".") and not head.endswith("..") and _NOT_END.search(head):
+        if head.endswith(".") and not head.endswith("..") and _NOT_END.search(head[-16:]):
             continue
         after = text[m.end():m.end() + 1]
+        if after.isdigit() and re.search(r"\b(?:mln|mlrd|trln)\.$", head[-8:], re.I):   # "2 mln. 300 ming"
+            continue
         if head.endswith(".") and after.islower():                   # "va h.k. ertaga": gap davom etmoqda
             continue
         piece = text[at:m.end()].strip()

@@ -26,6 +26,7 @@ def plan(text, voice="Kore", **k):
 def test_names():
     assert [gender(n) for n in ("Ali", "Malika", "Dilnozaxon", "Azizbek", "Karimova", "Сардор", "Gulbahor", "Do\u02bbst")] == \
         ["erkak", "ayol", "ayol", "erkak", "ayol", "erkak", "ayol", None]
+    assert {gender(n) for n in ("Hasanboy", "Muzaffarxon", "Hamza", "Akbar", "Azamat", "Bahodir", "2-erkak")} == {"erkak"}
     assert (role("Bobo"), role("Buvi"), role("Kichkina bola"), role("Ali")) == ("@bobo", "@buvi", "@bola", None)
 
 
@@ -43,11 +44,38 @@ def test_dialog_is_found_and_cast_by_name():
     assert all("Malika" not in u.text for u in p.units)
 
 
-@pytest.mark.parametrize("text", ["Aksiya: hamma narsa arzon\nManzil: Chilonzor tumani\nTelefon: 90 123 45 67",
-                                  "Diqqat: yangi taklif!", "Vaqt: soat 10:00 da\nJoy: Amir Temur xiyoboni",
-                                  "Oddiy matn.\nIkkinchi qator."])
+@pytest.mark.parametrize("text", [
+    "Aksiya: hamma narsa arzon\nManzil: Chilonzor tumani\nTelefon: 90 123 45 67", "Diqqat: yangi taklif!",
+    "Vaqt: soat 10:00 da\nJoy: Amir Temur xiyoboni", "Oddiy matn.\nIkkinchi qator.",
+    # roʻyxat, menyu, eʼlon: sarlavhalar oʻqilmay qolmasin
+    "Cobalt sotiladi\nYili: 2023\nProbeg: 45 000 km\nRangi: oq", "Bugungi menyu:\nOsh: 25 000 so'm\nManti: 30 000 so'm",
+    "Filiallarimiz:\nToshkent: 71 200-00-00\nSamarqand: 66 233-00-00", "Toshkent: quyoshli.\nSamarqand: yomg'irli.",
+    "Tarkibi: suv, shakar, limon.\nSaqlash: salqin joyda saqlang.", "Ustunlik: arzon.\nKamchilik: sekin.",
+    "Birinchi qadam: hisobingizga kiring.\nIkkinchi qadam: kartani ulang.", "Birinchidan: arzon!\nIkkinchidan: sifatli!",
+    "Savol: Yetkazib berish bormi?\nJavob: Ha, bepul!", "Yetkazib berish: bepul!\nTo'lov: naqd yoki karta!", "Ona:\nSut\nNon",
+    "Bir kuni qiz o'rmonga boribdi.\nBo'ri undan so'radi: \"Qayerga?\"\nQizaloq javob berdi: \"Buvimnikiga.\"\nBo'ri ketibdi."])
 def test_ordinary_text_is_not_a_dialog(text):
-    assert not plan(text).dialog
+    p = plan(text)
+    assert not p.dialog and len({u.voice for u in p.units}) == 1
+    assert sum(u.text.count(":") for u in p.units) >= text.count(": ")          # hech bir sarlavha tushib qolmadi
+
+
+@pytest.mark.parametrize("text", [
+    "**Ali:** Salom!\n\n**Malika:** Voy, salom!", "Ali:Salom!\nMalika:Voy, salom!", "Ali (kulib): Salom!\nMalika: Voy, salom!",
+    "- Ali: Salom!\n- Malika: Voy, salom!", "Ali [xursand]: Salom!\nMalika: Voy, salom!", "ALI:\nSalom!\n\nMALIKA:\nVoy, salom!",
+    "1-erkak: Salom!\n2-ayol: Voy, salom!", "\U0001F468 Ota: Salom!\n\U0001F469 Ona: Voy, salom!", "Akbar: Salom\nNodira: Voy, salom"])
+def test_dialogs_in_every_spelling(text):
+    p = plan(text)
+    sex = {v.id: v.gender for v in VOICES}
+    assert p.dialog and [sex[r.voice] for r in p.roles] == ["erkak", "ayol"]
+    assert [u.text.rstrip("!") for u in p.units] == ["Salom", "Voy, salom"]
+
+
+def test_reading_time_stays_linear():
+    for text in ("A. B. Karimov, " * 1400, "T. " * 7000, "Salom.\n" + "...\n" * 5000, "Ha " + "**" * 10000, "Ali: ha\n" * 2500):
+        start = time.process_time()
+        plan(text[:20000])
+        assert time.process_time() - start < 2, text[:12]
 
 
 def test_plan_units_pauses_and_sounds():
