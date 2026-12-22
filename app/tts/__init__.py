@@ -30,6 +30,8 @@ ALL_ENGINES: dict[str, TTSEngine] = {
 _enabled = [n.strip() for n in settings.ENABLED_ENGINES.split(",") if n.strip() in ALL_ENGINES]
 ENGINES: dict[str, TTSEngine] = {n: ALL_ENGINES[n] for n in _enabled} or dict(ALL_ENGINES)
 DEFAULT_ENGINE = next(iter(ENGINES)) if "edge" not in ENGINES else "edge"
+if settings.CALL_TTS_ENGINE not in ENGINES:            # agent o'chirib qo'yilgan xizmat ovozida qolib ketmasin
+    settings.CALL_TTS_ENGINE, settings.CALL_TTS_VOICE = DEFAULT_ENGINE, ""
 
 __all__ = ["ENGINES", "ALL_ENGINES", "DEFAULT_ENGINE", "get_engine", "render", "render_script", "speak_pcm", "TTSError",
            "Voice", "AudioChunk", "SynthOptions", "Clip", "Unit", "Plan", "Render", "close_http", "make_srt", "make_plan",

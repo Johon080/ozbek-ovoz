@@ -65,9 +65,9 @@
         <details class="more-set">
           <summary>Boshqa ovoz tanlash</summary>
           <div class="field" style="margin-top:10px">
-            <label for="c-engine">Ovoz xizmati</label>
-            <select id="c-engine"></select>
-            <select id="c-voice" aria-label="Ovoz"></select>
+            <label for="c-voice">Agent ovozi</label>
+            <select id="c-engine" aria-label="Ovoz xizmati" hidden></select>
+            <select id="c-voice"></select>
           </div>
         </details>
         <div class="row" style="margin-top:14px">
@@ -104,22 +104,22 @@
     </section>
 
     <section class="panel" aria-label="Natijalar">
-      <div class="tabs" role="tablist">
-        <button role="tab" type="button" data-tab="calls" aria-selected="true">Soʻnggi qoʻngʻiroqlar</button>
-        <button role="tab" type="button" data-tab="tasks" aria-selected="false" tabindex="-1">Operator vazifalari <span class="badge" id="tasks-count" hidden></span></button>
-        <button role="tab" type="button" data-tab="appointments" aria-selected="false" tabindex="-1">Yozilganlar</button>
-        <button role="tab" type="button" data-tab="promises" aria-selected="false" tabindex="-1">Toʻlov vaʼdalari</button>
-        <button role="tab" type="button" data-tab="optouts" aria-selected="false" tabindex="-1">Qoʻngʻiroq qilinmaydi</button>
+      <div class="tabs" role="tablist" aria-label="Natijalar">
+        <button role="tab" type="button" id="tab-calls" aria-controls="panel-calls" data-tab="calls" aria-selected="true">Soʻnggi qoʻngʻiroqlar</button>
+        <button role="tab" type="button" id="tab-tasks" aria-controls="panel-tasks" data-tab="tasks" aria-selected="false" tabindex="-1">Operator vazifalari <span class="badge" id="tasks-count" hidden></span></button>
+        <button role="tab" type="button" id="tab-appointments" aria-controls="panel-appointments" data-tab="appointments" aria-selected="false" tabindex="-1">Yozilganlar</button>
+        <button role="tab" type="button" id="tab-promises" aria-controls="panel-promises" data-tab="promises" aria-selected="false" tabindex="-1">Toʻlov vaʼdalari</button>
+        <button role="tab" type="button" id="tab-optouts" aria-controls="panel-optouts" data-tab="optouts" aria-selected="false" tabindex="-1">Qoʻngʻiroq qilinmaydi</button>
       </div>
 
-      <div data-panel="calls">
+      <div role="tabpanel" id="panel-calls" aria-labelledby="tab-calls" data-panel="calls">
         <div class="table-wrap"><table>
           <thead><tr><th>Vaqt</th><th>Mijoz</th><th>Ssenariy</th><th>Holat</th><th>Natija</th><th>Xulosa</th></tr></thead>
           <tbody id="calls"></tbody>
         </table></div>
       </div>
 
-      <div data-panel="tasks" hidden>
+      <div role="tabpanel" id="panel-tasks" aria-labelledby="tab-tasks" data-panel="tasks" hidden>
         <p class="panel-note" style="margin-top:0">Mijoz operator bilan gaplashmoqchi yoki agent javob bera olmagan holatlar. Qoʻngʻiroq qilib boʻlgach, «Bajarildi» ni bosing.</p>
         <div class="table-wrap"><table>
           <thead><tr><th>Qachon</th><th>Mijoz</th><th>Sabab</th><th></th></tr></thead>
@@ -127,7 +127,7 @@
         </table></div>
       </div>
 
-      <div data-panel="appointments" hidden>
+      <div role="tabpanel" id="panel-appointments" aria-labelledby="tab-appointments" data-panel="appointments" hidden>
         <div class="inline-form" style="margin-bottom:14px">
           <div class="field" style="margin:0"><label for="a-date">Sana</label><input type="date" id="a-date"></div>
           <button class="btn secondary small" type="button" id="a-all">Hammasi</button>
@@ -138,14 +138,14 @@
         </table></div>
       </div>
 
-      <div data-panel="promises" hidden>
+      <div role="tabpanel" id="panel-promises" aria-labelledby="tab-promises" data-panel="promises" hidden>
         <div class="table-wrap"><table>
           <thead><tr><th>Toʻlov sanasi</th><th>Summa</th><th>Mijoz</th><th>Izoh</th><th>Yozilgan</th></tr></thead>
           <tbody id="promises"></tbody>
         </table></div>
       </div>
 
-      <div data-panel="optouts" hidden>
+      <div role="tabpanel" id="panel-optouts" aria-labelledby="tab-optouts" data-panel="optouts" hidden>
         <p class="panel-note" style="margin-top:0">Bu raqamlarga hech qachon avtomatik qoʻngʻiroq qilinmaydi. Mijoz soʻrasa, agent raqamni oʻzi shu roʻyxatga qoʻshadi.</p>
         <form class="inline-form" id="optout-form" style="margin-bottom:14px">
           <label class="sr-only" for="o-phone">Telefon</label>

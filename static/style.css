@@ -205,7 +205,7 @@ dialog::backdrop { background: rgba(14, 22, 48, .45); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
 .transcript { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
 
-details.panel > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+details.panel > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; }
 details.panel > summary::-webkit-details-marker { display: none; }
 details.panel > summary::after { content: "+"; font-size: 22px; color: var(--muted); }
 details.panel[open] > summary::after { content: "−"; }
@@ -237,6 +237,8 @@ details.panel[open] > summary { margin-bottom: 16px; }
   .bubble { max-width: 90%; }
 }
 @media (max-width: 560px) {
+  .chat-head { flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; }
+  .chat-head .grow { flex: 1 1 100%; }
   .topbar:has(.nav:not([hidden])) .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }  /* menyu sig'sin: belgi qoladi */
   .nav { flex: 1; justify-content: space-between; min-width: 0; }
   .nav a { padding: 0 9px; font-size: 15px; }

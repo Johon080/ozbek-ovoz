@@ -39,7 +39,7 @@ function renderFacts() {
     ["Avtomatik terish", t.dialer ? "Yoqilgan" : "Oʻchirilgan"],
     ["Operator raqami", t.operator ? "Bor" : "Yoʻq"],
     ["Mijozni eshitish", STATUS.stt.available ? "Ishlaydi" : "Kalit kerak"],
-    ["Agent ovozi", `${STATUS.call_tts.engine}${STATUS.call_tts.voice ? `, ${STATUS.call_tts.voice}` : ""}`],
+    ["Agent ovozi", [STATUS.call_tts.voice, (STATUS.engines.find((e) => e.name === STATUS.call_tts.engine) || {}).label].filter(Boolean).join(", ")],
   ];
   $("#facts").innerHTML = facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("");
 
@@ -341,10 +341,12 @@ async function init() {
   });
   $$(".tabs [role=tab]").forEach((t) => t.addEventListener("click", () => selectTab(t.dataset.tab)));
   $(".tabs").addEventListener("keydown", (e) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-    if (!step) return;
     const all = $$(".tabs [role=tab]");
-    const next = all[(all.findIndex((t) => t.dataset.tab === activeTab) + step + all.length) % all.length];
+    const now = all.findIndex((t) => t.dataset.tab === activeTab);
+    const to = { ArrowRight: now + 1, ArrowLeft: now - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = all[(to + all.length) % all.length];
     selectTab(next.dataset.tab);
     next.focus();
   });

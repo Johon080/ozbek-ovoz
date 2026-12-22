@@ -122,15 +122,18 @@ function uzText(text) {
 function engineOptions(select, { selected, includeDefault = false } = {}) {
   const opts = STATUS.engines.map((e) =>
     `<option value="${e.name}" ${e.available ? "" : "disabled"} ${e.name === selected ? "selected" : ""}>${esc(e.label)}${e.available ? "" : " (kalit kerak)"}</option>`);
-  if (includeDefault) opts.unshift(`<option value="">Standart (${esc(STATUS.call_tts.engine)})</option>`);
+  // Bitta xizmat yoqilgan boʻlsa (odatda shunday), tanlaydigan narsa yoʻq: faqat ovozlar roʻyxati qoladi.
+  select.hidden = opts.length === 1;
+  if (includeDefault && opts.length > 1) opts.unshift(`<option value="">Odatdagi xizmat</option>`);
   select.innerHTML = opts.join("");
 }
 
 async function voiceOptions(select, engine, selected) {
-  if (!engine) { select.innerHTML = `<option value="">Standart</option>`; return []; }
+  if (!engine) { select.innerHTML = `<option value="">Odatdagi ovoz</option>`; return []; }
   const data = await api(`/api/voices?engine=${encodeURIComponent(engine)}`);
-  const pick = selected && data.voices.some((v) => v.id === selected) ? selected : data.default;
-  select.innerHTML = voiceOptionsHtml(data.voices, pick);
+  const usual = (engine === STATUS.call_tts.engine && STATUS.call_tts.voice) || data.default;
+  const name = (data.voices.find((v) => v.id === usual) || { name: usual }).name;
+  select.innerHTML = `<option value="">Odatdagi ovoz (${esc(name)})</option>` + voiceOptionsHtml(data.voices, selected);
   return data.voices;
 }
 
