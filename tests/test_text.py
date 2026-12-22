@@ -32,12 +32,12 @@ def test_normalize_dates_times_money():
     assert normalize("5-dekabr") == "beshinchi dekabr"
     assert normalize("2026-12-20") == "ikki ming yigirma oltinchi yil yigirmanchi dekabr"
     assert normalize("20.12.2026") == "ikki ming yigirma oltinchi yil yigirmanchi dekabr"
-    assert normalize("soat 14:30 da") == "soat oʻn toʻrt oʻttiz da"
+    assert normalize("soat 14:30 da") == "soat oʻn toʻrt oʻttizda"  # qoʻshimcha songa qoʻshiladi
     assert normalize("soat 9:05") == "soat toʻqqiz nol besh"
     assert normalize("Narxi 125 000 so'm") == "Narxi yuz yigirma besh ming soʻm"
     assert normalize("1.500.000 so'm") == "bir million besh yuz ming soʻm"
     assert normalize("15% chegirma") == "oʻn besh foiz chegirma"
-    assert normalize("3,5 kg") == "uch butun oʻndan besh kg"
+    assert normalize("3,5 kg") == "uch yarim kilogramm"
     assert normalize("$20") == "yigirma dollar"
 
 
@@ -48,7 +48,7 @@ def test_amounts_are_not_phone_numbers():
 
 def test_phone_numbers():
     out = normalize("Tel: +998 90 123 45 67")
-    assert out.startswith("Tel: plyus toʻqqiz yuz toʻqson sakkiz, toʻqson, yuz yigirma uch, qirq besh, oltmish yetti")
+    assert out.startswith("Telefon: plyus toʻqqiz yuz toʻqson sakkiz, toʻqson, yuz yigirma uch, qirq besh, oltmish yetti")
     assert normalize("90 005 12 34").startswith("toʻqson, nol nol besh")
 
 
