@@ -28,6 +28,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -111,7 +112,7 @@ QUALITIES = {q.key: q for q in (
     Quality("yengil", "Yengil", "edge", "int8", "Edge: kuchsiz kompyuterlar uchun, ovozi soddaroq", 4.9, 330, title="Gapiring Edge V2"))}
 SAIDA = Quality("saida", "Saida ovozi", "silero", "", "Silero: alohida ayol ovozi, juda yengil va tez", 22, 200,
                 saida.REPO, saida.REVISION, "silero", "saida", "Silero v5")
-EAR = Quality("quloq", "Quloq", "asr", "", "Har bir gapni eshitib tekshiradi: so\u02bbz tushib qolsa yoki buzilsa, qayta o\u02bbqitadi", 27, 850,
+EAR = Quality("quloq", "Quloq", "asr", "", "Har bir gapni eshitib tekshiradi: so\u02bbz buzilsa yoki son boshqacha chiqsa, qayta o\u02bbqitadi", 27, 850,
               ear.REPO, ear.REVISION, "quloq", title="FastConformer", tool=True)
 MODELS = QUALITIES | {SAIDA.key: SAIDA, EAR.key: EAR}
 DEFAULT_QUALITY = "tez"
@@ -146,6 +147,7 @@ def length(text: str, style: str, pace: str | None = None) -> float:
     letters = sum(len(w) for w in re.findall(r"\b[A-Z]{2,6}\b", breath.stress(text)))              # qisqartma: har harfi bitta bo'g'in
     rests = len(re.findall(r"[,;:.!?\u2026](?=[\"\u201d\u00bb)]*\s)|\s[\u2014\u2013-]\s", text))
     usual = (SECONDS * (weight(text) + letters) + REST * rests + HEAD) * PACE.get(style, 1.0)
+    usual *= 1 + 0.2 * min(1.0, listen.counting(text) / 0.4)                                       # sonlarni model shoshilmay, bo'lib-bo'lib o'qiydi
     return usual * (1.0 if not pace else NATIVE[pace] if native_pace(style, pace) else 1 / STRETCH[pace])
 
 
@@ -380,8 +382,8 @@ class Speaker:
         marks = {"serious": m.mark == "serious", "hesitant": m.mark == "hesitant"}
         if native_pace(style, pace):
             marks["pace"] = {"tez": "fast", "sekin": "slow"}[pace]
-        started, texts = time.perf_counter(), breath.pieces(text, m.role)
-        usual, parts = length(text, style, pace) if breath.brief(text) else 0.0, []
+        started, texts = time.perf_counter(), [breath.sums(part) for part in breath.pieces(text, m.role)]
+        usual, parts = length(texts[0], style, pace) if len(texts) == 1 and breath.brief(text) else 0.0, []
         for part in texts:
             sound: list[np.ndarray] = []
             self.signs.clear()
@@ -389,7 +391,7 @@ class Speaker:
                 if stop.is_set():
                     raise Stopped
                 sound.append(piece)
-                if usual and (end := breath.said(so_far := np.concatenate(sound), text, usual, self.signs, PACE.get(style, 1) > 1.55)):
+                if usual and (end := breath.said(so_far := np.concatenate(sound), part, usual, self.signs, PACE.get(style, 1) > 1.55)):
                     x = so_far[:int((end + 0.06) * RATE)].copy()
                     x[-240:] *= np.linspace(1, 0, 240, dtype=np.float32)[-len(x[-240:]):]
                     sound = [x, np.zeros(int(0.35 * RATE), np.float32)]
@@ -644,7 +646,7 @@ class GapiringEngine(TTSEngine):
         self.speaker.load(folder, quality)
         return next((v.base for v in VOICES if v.id == unit.voice and v.base), "") or ("m1" if unit.voice == "m1" else "f1")
 
-    def _read(self, unit: Unit, check: bool, stop: threading.Event) -> Clip:
+    def _read(self, unit: Unit, check: bool, stop: threading.Event, tries: int = 6) -> Clip:
         """Bitta gap: o'qiydi, o'lchab tekshiradi, nuqsonlisini boshqa urinishda qayta o'qiydi, eng yaxshisini oladi."""
         if stop.is_set():
             raise Stopped
@@ -658,7 +660,9 @@ class GapiringEngine(TTSEngine):
         most = 1.6 * usual + 0.1 if short else 1.8 * usual + 0.5 + 1.5 * unit.text.count("[")      # bundan uzuni: o'zidan so'z qo'shgan
         drawn = re.search(r"([^\W\d_])\1\1", unit.text)         # "Vooooy": bu yerda uzun tovush matnning o'zida bor
         listener, notes = self.store.folder("quloq") if check and "quloq" in offered() else None, set()
-        for n in range((6 if short else 3) if check else 1):
+        for n in range(tries if check else 1):
+            if n > 2 and not short and listen.NUMBER not in best.faults:                               # summa noto'g'ri bo'lsa, ko'proq urinadi
+                break
             seed = unit.take + 7919 * n
             x = (self.speaker.say_saida(folder, unit.text, unit.pace, seed) if folder
                  else self.speaker.say(unit.text, voice, style, unit.pace, seed, stop))
@@ -694,8 +698,16 @@ class GapiringEngine(TTSEngine):
         notes.add(same)
         clip.faults += [f for f in got.faults if f not in clip.faults]
         clip.missing = got.missing if listen.LOST in got.faults else []
-        clip.score += 10 * len(got.faults) + 40 * got.wrong / got.total
+        clip.score += 10 * len(got.faults) + 20 * (listen.NUMBER in got.faults) + 40 * got.wrong / got.total
         return doubt
+
+    def remarks(self, units: list[Unit]) -> list[dict]:
+        """Katta summani model baribir ba'zan adashtiradi. Gaplarni "quloq" eshitmagan bo'lsa, egasi o'zi eshitishi kerak."""
+        if "quloq" in offered() and self.store.folder("quloq") and not self.speaker.deaf:
+            return []
+        if not any(u.voice != "saida" and re.search(r"\b(?:million|milliard|trillion)", u.text, re.I) for u in units):
+            return []
+        return [{"code": "sum", "text": "Matnda katta summa bor, model bunday sonlarni ba\u02bbzan adashtiradi. Yuborishdan oldin eshitib ko\u02bbring."}]
 
     async def finish(self, units: list[Unit], clips: list[Clip], pitch: float = 0.0, timbre: float = 0.0) -> list[Clip]:
         """Sur'atni model o'zi bajara olmaydigan uslublarda tezlik shu yerda beriladi."""
@@ -711,7 +723,8 @@ class GapiringEngine(TTSEngine):
             if not text:
                 continue
             style = TONES.get(seg.emotion, seg.emotion) if seg.emotion else None
-            clip = await self._turn(self._read, Unit([], text, text, voice, style or self.default_style), False)
+            amounts = listen.counting(text) > 0           # kutdirmaslik uchun gaplar tekshirilmaydi, summa bundan mustasno: u noto'g'ri aytilmasin
+            clip = await self._turn(partial(self._read, tries=3), Unit([], text, text, voice, style or self.default_style), amounts)
             out.append(AudioChunk(clip.pcm.tobytes(), f"pcm_s16le_{RATE}"))
         return out
 

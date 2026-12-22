@@ -111,6 +111,9 @@ def signs(seconds, *peaks, low=-14.0):
     ("Mahsulot omborda mavjud, shoshiling!", (-0.1, 1.25, -0.45), [(1.5, -6.0)], None),         # vergulda jim turibdi: yana so'z bor
     ("Mahsulot omborda mavjud, shoshiling!", (-0.1, 1.25, -0.4, 0.55, -0.4), [(1.5, -6.0), (2.4, -6.0)], 2.3),
     ("U uyga ketib qolibdi.", (-0.1, 1.05, -0.15), [(1.25, -8.0)], None),              # "-ibdi" oldida og'iz yumuq: bu oxiri emas
+    ("Umumiy summa ellik ikki ming to'rt yuz so'm.", (-0.1, 3.1, -0.25), [], None),              # "ming"dan keyin nafas: summa kesilmasin
+    ("Umumiy summa ellik ikki ming to'rt yuz so'm.", (-0.1, 1.5, -0.45), [(1.7, -6.5)], None),
+    ("Umumiy summa ellik ikki ming to'rt yuz so'm.", (-0.1, 3.8, -0.25), [(4.0, -6.0)], 3.9),
 ])
 def test_end_of_a_short_sentence_is_found(text, parts, peaks, end):
     x = tone(*parts)
@@ -194,6 +197,77 @@ def test_best_of_the_heard_takes_is_kept(monkeypatch):
     clip, count = read(text, takes, monkeypatch, ["Bugun havo", "Bugun havo juda yaxshi", "havo", "Bugun", "yaxshi", "juda"])
     assert count == 6 and clip.model.endswith(":7919") and listen.shown(clip.missing, text) == ["bo\u02bbladi"]
     assert listen.shown(["b\u00f6ladi", "\u011fisht", "tamir"], "Ta\u02bcmir, bo\u02bbladi!") == ["bo\u02bbladi", "g\u02bbisht", "Ta\u02bcmir"]
+
+
+@pytest.mark.parametrize("text, heard, right", [
+    ("Loyiha qiymati besh milliard so\u02bbm.", "Loyiha qiymati besh million so'm", False),
+    ("Loyiha qiymati besh milliard so\u02bbm.", "Loyiha qiymati besh milliyard so'm", True),                       # bitta harfi boshqacha yozilgan
+    ("Bir milliard ikki yuz million so\u02bbm ajratildi.", "bir milliard sakkiz yuz million so'm ajratildi", False),
+    ("Bir milliard ikki yuz million so\u02bbm ajratildi.", "bir milliard ikki yuz million so'm ajratildi", True),
+    ("Yetti yuz sakson to\u02bbqqiz ming so\u02bbm.", "yetti yuz sakson to'qqizing so'm", True),                       # tinglovchi qo'shib yozadi
+    ("Uch milliard to\u02bbrt yuz ellik olti million.", "uch milliardto'rt yuz ellik olti million", True),
+    ("Uch milliard to\u02bbrt yuz ellik olti million.", "uch milliard olti million", False),                          # bir qismi tushib qolgan
+    ("Mahsulot yigirma besh yarim yetti foizga oshdi.", "mahsulot yigirma besh yarim yettioizga oshdi", True),
+    ("Yigirma oltinchi dekabr kuni.", "yigirma olti-dekabr kuni", True),
+    ("Yigirma oltinchi dekabr kuni.", "yigirma yetti-dekabr kuni", False),
+    ("Bir kuni uchrashamiz, oltin uzuk sizga.", "bi kuni uchrashamiz oltin uzuk sizga", True),                        # bular son emas
+    ("Sizga 527 000 so\u02bbm.", "Sizga besh yuz yigirma yetti ming so'm", True),
+    # tinglovchining odatlari: ikkinchi model bilan tekshirilgan, sonlar to'g'ri aytilgan
+    ("Narxi 49 700 so\u02bbm.", "Narxi qirq to'qqiz ming yetti so'm", True),
+    ("Jami 88 000 so\u02bbm to\u02bblandi.", "Jami sakson skiz ming so'm to'landi.", True),
+    ("Buyurtma raqami 4587.", "buyurtma raqami qir besh sakson yetti", True),
+    ("Bizning uy 12-xonadon.", "Bizning uy o'n ikkin xonadon", True),
+    ("Yigirma oltinchi dekabr.", "Yigirma ol-dekabr", False),                                                       # "ol" - olti ham, oltmish ham bo'ladi
+    ("To\u02bblov muddati 31-yanvar.", "To'lov muddati o'ttiz-yanvar", True),
+    ("Narxi 31 ming so\u02bbm.", "Narxi o'ttiz ming so'm", False),
+    ("Biz 1-sentabrda boshlaymiz.", "Biz birinchisentyabrda boshlaymiz", True),
+    ("Bu XXI asr texnologiyasi.", "Bu yigXI asr texnologiyasi", True),
+    # shularga o'xshash, lekin haqiqiy xatolar
+    ("Narxi 49 700 so\u02bbm.", "Narxi qirq to'qqiz yetti yuz so'm", False),                                          # "ming" yo'qolgan
+    ("Narxi 49 700 so\u02bbm.", "Narxi qirq to'qqiz ming so'm", False),
+    ("Qoldiq 70 million so\u02bbm.", "Qoldiq besh million so'm", False),
+    ("Qarz 78 million so\u02bbm.", "Qarz yetmish sakkiz ming so'm", False),
+    ("Jami 299 ming so\u02bbm.", "Jami ikki yuz to'qqiz to'qqiz ming so'm", False),
+    ("Jami 86 ming so\u02bbm.", "Jami sakson olti ming so'm sakson olti ming so'm", False),
+])
+def test_amounts_must_match_word_for_word(text, heard, right):
+    found = ear.judge(normalize(text), heard)
+    assert (listen.NUMBER not in found.faults) == right and (not right or not found.faults)
+
+
+def test_numbers_take_longer_to_read():
+    usual, sums = "Bugun ob-havo ochiq bo\u02bbladi.", "Narxi qirq to\u02bbqqiz ming yetti yuz so\u02bbm."
+    assert listen.counting(usual) == 0 == listen.counting("Kafolat ikki yil.") and 0.7 < listen.counting(sums) < 0.8
+    per = lambda t: g.length(t, "assistant-neutral") / g.weight(t)  # noqa: E731
+    assert 1.1 < per(sums) / per(usual) < 1.3
+
+
+@pytest.mark.parametrize("text, given", [
+    ("Loyiha qiymati besh milliard so\u02bbm.", "Loyiha qiymati besh miliard so\u02bbm."),
+    ("Uch milliard to\u02bbrt yuz ellik olti million so\u02bbm.", "Uch miliard, to\u02bbrt yuz ellik olti million so\u02bbm."),
+    ("Milliard yuz million.", "Miliard, yuz million."),
+    ("Bir milliard, ikki yuz million.", "Bir miliard, ikki yuz million."),
+    ("Ikki milliarddan uch milliardgacha.", "Ikki miliarddan uch miliardgacha."),
+    ("U milliarder, mol-mulki o\u02bbn million.", "U milliarder, mol-mulki o\u02bbn million."),
+])
+def test_billion_is_written_so_that_the_model_says_it(text, given):
+    """Model "milliard"ni ko'pincha "million" deydi. Foydalanuvchi esa o'z matnini odatdagidek ko'radi."""
+    asked = []
+    s = g.Speaker()
+    s.tts = SimpleNamespace(stream=lambda part, *a, **k: iter([asked.append(part) or tone(-0.1, 4.0, -0.5)]))
+    x = s.say(text, "f1", ENGINE.default_style, None, 1, threading.Event())
+    assert asked == [given] and len(x)
+    assert "miliard" not in " ".join(u.text for u in make_plan(text, asyncio.run(ENGINE.voices()), "f1", salt="gapiring", dialect=ENGINE.dialect).units)
+
+
+def test_wrong_amount_is_never_accepted_quietly(monkeypatch):
+    """Ikki marta bir xil eshitilsa ham summa kechirilmaydi, ko'proq urinadi, tuzalmasa egasi ogohlantiriladi."""
+    text, take = "Loyihaning umumiy qiymati besh milliard uch yuz ellik million so\u02bbmni tashkil etadi.", tone(-0.1, 4.6, -0.5)
+    wrong = text.replace("milliard", "million")
+    clip, count = read(text, [take] * 6, monkeypatch, [wrong] * 4 + [text])
+    assert count == 5 and not clip.faults
+    clip, count = read(text, [take] * 6, monkeypatch, [wrong] * 6)
+    assert count == 6 and clip.faults == [listen.NUMBER]
 
 
 def test_site_works_without_the_ear(monkeypatch, tmp_path):

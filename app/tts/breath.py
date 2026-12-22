@@ -15,6 +15,7 @@ from functools import lru_cache
 import numpy as np
 
 from ..cutter import activity, weight
+from ..listen import NUMBERS, counting
 from .base import RATE
 
 PIECE = {"narrator": (280, 340)}                      # bir nafasda: (gaplar shu uzunlikkacha birlashadi, bitta gap shundan uzun bo'lsa bo'linadi)
@@ -26,9 +27,7 @@ STEP = 0.08                                           # model bir qadamda shunch
 
 _SENTENCE = re.compile(r"(?<=[.!?\u2026])[\"\u201d\u00bb)]*\s+")
 _CLAUSE = re.compile(r"(?<=[,;:])\s+|\s+[\u2014\u2013-]\s+")
-_NUMBERS = ("nol", "bir", "ikki", "uch", "to'rt", "besh", "olti", "yetti", "sakkiz", "to'qqiz", "o'n", "yigirma", "o'ttiz", "qirq", "ellik",
-            "oltmish", "yetmish", "sakson", "to'qson", "yuz", "ming", "million", "milliard", "trillion", "butun", "yarim")
-_NUMERIC = re.compile(rf"(?:{'|'.join(_NUMBERS)})(?:i?nchi|ta|tadan|dan|lab|lik)?")
+_NUMERIC = re.compile(rf"(?:{'|'.join(NUMBERS)})(?:i?nchi|ta|tadan|dan|lab|lik)?")
 _OPENS = {"va", "hamda", "lekin", "ammo", "biroq", "chunki", "yoki", "balki", "agar", "shuningdek", "negaki", "ya'ni", "garchi"}
 _INNER = re.compile(r"[,;:.!?\u2026](?=[\"\u201d\u00bb)]*\s+\S)|\s[\u2014\u2013-]\s")
 _SHUT = re.compile(r"[bdgkpqt]['\u02bb\u02bc\u2018\u2019`]?(?:(?:ch|[bdgkpqt])[aeiou]['\u02bb\u02bc\u2018\u2019`]?)?\W*$", re.I)
@@ -71,6 +70,16 @@ def respell(text: str) -> str:
     for old, new in _SPELL:
         text = old.sub(new, text)
     return text
+
+
+# "Milliard"ni model har ikki o'qishning birida "million" deydi (144 o'qishdan 69 tasida). Shunday yozilsa va summa davomidan oldin
+# vergul qo'yilsa, 144 dan 133 tasi to'g'ri chiqadi (o'nta yozilish sinalgan)
+_BILLION = re.compile(r"\b(mil)liard(?!er)(\w*)(?=(\s+(?:%s))?\b)" % "|".join(NUMBERS).replace("'", "['\u02bb\u02bc\u2018\u2019`]"), re.I)
+
+
+def sums(text: str) -> str:
+    """Summa modelga shu ko'rinishda beriladi: "uch milliard to'rt yuz" -> "uch miliard, to'rt yuz"."""
+    return _BILLION.sub(lambda m: f"{m[1]}iard{m[2]}{',' if m[3] and not m[2] else ''}", text)
 
 
 def stress(text: str) -> str:
@@ -213,7 +222,7 @@ def said(x: np.ndarray, text: str, seconds: float, signs: list[float], slow: boo
     on = np.flatnonzero(activity(x, RATE))
     if not len(on):
         return None
-    total, inner, pauses = len(x) / RATE, bool(_marks(text)[0]), []
+    total, inner, pauses, amounts = len(x) / RATE, bool(_marks(text)[0]), [], counting(text) > 0.25
     shut = bool(_SHUT.search(text))                   # oxiri "-ibdi", "-yapti", "kerak": og'iz yumilib, 0,17 soniyagacha jim turadi
     for i in [*np.flatnonzero(np.diff(on) * 0.01 > 0.1), len(on) - 1]:
         end = float(on[i] + 1) * 0.01
@@ -225,6 +234,10 @@ def said(x: np.ndarray, text: str, seconds: float, signs: list[float], slow: boo
         comma = inner and (sign > -4 or _past(share, pauses, text) + min(3.0, max(-3.0, (sign + 8.5) / 1.5)) < 0.5)
         pauses.append(share)
         if comma:
+            continue
+        if amounts:                                   # "ellik ikki ming ... to'rt yuz so'm": "ming"dan keyin ham uzoq jim turadi, summa yarmida kesilmasin
+            if quiet > 0.17 and (sign > -7.5 and share > 0.7 or share > 1.25 and quiet > 0.35):
+                return end
             continue
         done = (sign > -7 and share > 0.55 or sign > -8.5 and share > 0.6 or share > 0.95 and quiet > 0.2 and sign > -10.3
                 or share > (1.0 if slow else 0.8) and quiet > 0.35)      # model davom etmoqchi, lekin matn tugagan: gap ichida bunday pauza yo'q

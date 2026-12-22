@@ -209,6 +209,19 @@ def test_stubborn_fault_becomes_a_warning_not_a_failure(studio):
     assert r.notes[0]["code"] == "check" and "katta" in r.notes[0]["text"] and r.duration > 3
 
 
+def test_wrong_amount_is_read_again(studio):
+    """Bitta son boshqacha aytilsa ham summa noto'g'ri: shu gap qayta o'qitiladi, tuzalmasa egasi ogohlantiriladi."""
+    text = "Assalomu alaykum, aziz mijozlar!\nLoyiha qiymati 5 milliard so\u02bbm.\nSizni ertaga kutamiz!"
+    studio.swap[0] = ("milliard", "million")
+    r = run(render(text, "gemini", "Kore"))
+    assert len(studio.bodies) == 2 and not r.notes
+    assert [p["text"] for p in studio.bodies[1]["contents"][0]["parts"]] == ["Loyiha qiymati besh milliard so\u02bbm."]
+    studio.swap = {n: ("milliard", "million") for n in range(2, 9)}
+    r = run(render(text, "gemini", "Charon"))
+    assert 4 <= len(studio.bodies) <= 5 and [c.faults for c in r.clips] == [[], [listen.NUMBER], []]
+    assert "son yoki summa boshqacha eshitildi" in r.notes[0]["text"]
+
+
 def test_unchanged_sentences_are_reused(studio):
     first = run(render(TEXT, "gemini", "Kore"))
     changed = TEXT.replace("Sizni kutamiz!", "Tezroq keling!")
@@ -479,6 +492,21 @@ def test_compare_ignores_spelling_but_not_lost_words():
     assert listen.compare("Diqqat, diqqat! O\u02bbttiz foiz chegirma", words("Dekat dekat 30 foiz chekirma"))[2] == 1
     assert listen.compare("Bu yerda besh kilo olma bor", words("Bu yerda olma bor"))[0] == ["besh", "kilo"]
     assert listen.compare("Salom dunyo", words("Salom salom salom dunyo"))[1] == ["salom", "salom"]
+
+
+@pytest.mark.parametrize("text, heard, right", [
+    ("Narxi besh yuz yigirma yetti ming so\u02bbm.", "Narxi 527 000 so'm.", True),
+    ("Narxi besh yuz yigirma yetti ming so\u02bbm.", "Narxi 527 so'm.", False),
+    ("Yigirma oltinchi dekabr kuni soat o\u02bbn to\u02bbrt o\u02bbttizda.", "26-dekabr kuni soat 14:30 da.", True),
+    ("Yigirma oltinchi dekabr kuni soat o\u02bbn to\u02bbrt o\u02bbttizda.", "26-dekabr kuni soat 14:20 da.", False),
+    ("Bir ming yetti yuz oltmish yettinchi yil.", "1767-yil", True),
+    ("Uch yarim foiz.", "3,5 foiz", True),
+    ("Uchta olma, ikkita nok.", "3 ta olma, 2 ta nok", True),
+    ("Bir kuni uchib keldi, oltin uzuk topdi.", "bir kuni uchib keldi oltin uzuk topdi", True),
+    ("Milliy dars besh yuz so\u02bbm.", "milliy dars 500 so'm", True),
+])
+def test_numbers_are_compared_word_for_word(text, heard, right):
+    assert listen.miscounted(text, [listen.Word(w, i * 0.4) for i, w in enumerate(heard.split())]) != right
 
 
 def test_cutter_on_silences():

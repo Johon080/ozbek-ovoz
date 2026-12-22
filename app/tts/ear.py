@@ -26,6 +26,9 @@ FILES = {
     "vocab.txt": (9759, "e742d3497df7ae6a82caa92d4bb5a72bdc564f9b718ac1e3914145344ee22c72"),
 }
 EXTRA, BROKEN = "ortiqcha yoki takror so\u02bbz", "so\u02bbz buzilgan bo\u02bblishi mumkin"
+_LAST_DAY = re.compile(r"\b(\u00f6ttiz) bir (?=yanvar|mart|may|iyul|avgust|oktabr|dekabr)")
+_CENTURY = re.compile(r"\b[A-Za-z\u02bb\u02bc']*[IVX](?=[- ]asr)")          # "yigirma birinchi asr"ni "yigXI asr", "YI asr" deb yozadi
+_JOINED = re.compile(r"(?<=inchi)(?=yanvar|fevral|mart|aprel|may|iyu[nl]|avgust|sent|okt|noyabr|dekabr)", re.I)      # "birinchisentabr"
 HEARING, SIZE, WINDOW, HOP = 16000, 512, 400, 160       # model shu chastotada eshitadi; 25 ms oyna, 10 ms qadam
 PADS = (0.5, 1.0, 0.8)                                  # gap chetiga qo'shiladigan jimlik: ba'zan bittasida hech narsa eshitmaydi
 
@@ -73,25 +76,49 @@ class Heard:
         return self.wrong > max(1, 0.05 * self.total)
 
 
+_ORDINAL = re.compile(r"(?<=\w)(?<!kk)(?<!lt)(?<!tt)inchi\b|(?<=kki|lti|tti|rma)nchi\b", re.I)          # "beshinchi" - "besh", "oltinchi" - "olti"
+
+
 def words(text: str) -> list[str]:
     """Solishtiriladigan ko'rinish: brendlar aytilishicha, "-inchi"siz ("26-dekabr"ni model "yigirma olti-dekabr" deb yozadi)."""
     text = re.sub(r"\[[^\]]*\]|<[^>]*>", " ", text)
-    found = (listen.letters(re.sub(r"(?<=\w)i?nchi\b", "", w, flags=re.I)) for w in re.split(r"[\s\-\u2013\u2014/]+", respell(text)))
+    found = (listen.letters(_ORDINAL.sub("", w)) for w in re.split(r"[\s\-\u2013\u2014/]+", _JOINED.sub(" ", respell(text))))
     return [w for w in found if w]
 
 
-def _distance(a: str, b: str) -> int:
-    row, other, at = np.arange(len(b) + 1), np.array([ord(c) for c in b]), np.arange(len(b) + 1)
-    for i, c in enumerate(a, 1):
-        row = np.concatenate([[i], np.minimum(row[1:] + 1, row[:-1] + (other != ord(c)))])
-        row = np.minimum.accumulate(row - at) + at                # qo'shilgan harf: chapdan bittalab
-    return int(row[-1])
+def _misheard(want: list[str], got: list[str]) -> bool:
+    """Sonlardagi farq tinglovchining o'z odatimi: "qirq"ni "qir", "sakkiz"ni "skiz", "besh yuz so'm"ni "besh so'm" deb yozadi.
+
+    Boshqa son eshitilgan, son qo'shilgan yoki "ming", "million", "milliard" yo'qolgan bo'lsa - odat emas, xato.
+    (Shunday 38 ta yozuvni ikkinchi, mustaqil model ham eshitgan: 29 tasida son to'g'ri aytilgan edi.)"""
+    for op, a, b, c, d in difflib.SequenceMatcher(None, want, got, autojunk=False).get_opcodes():
+        left, right = want[a:b], got[c:d]
+        lost, new = listen.counts(left), listen.counts(right)
+        if op == "equal" or lost == new or "bir" not in lost + new and listen.numbers(left) == listen.numbers(right, set(want)):
+            continue
+        if set(new) - set(lost) or listen.LARGE & set(lost):
+            return False
+        for w in left:
+            if not listen.counts([w]) or any(listen.distance(w, x) <= 0.4 * len(w) or len(x) > 1 and listen.begins(x) == [w] for x in right):
+                continue
+            if not (w == "yuz" and want[b:b + 1] == ["s\u00f6m"] and left[-1] == w):
+                return False
+    return True
 
 
 def judge(text: str, heard: str) -> Heard:
-    """Eshitilganini matn bilan solishtiradi."""
-    want, got = words(text), words(normalize(heard))
-    out, extra = Heard(heard, _distance("".join(want), "".join(got)), max(1, len("".join(want)))), []
+    """Eshitilganini matn bilan solishtiradi. Son va summa so'zma-so'z to'g'ri kelishi shart: "milliard" o'rniga "million" bo'lmaydi."""
+    want = words(text)
+    if century := re.search(r"((?:\S+ ){1,2})asr", " ".join(want)):
+        said = _CENTURY.sub(" ".join(listen.counts(century[1].split())), heard)
+    else:
+        said = heard
+    got = words(normalize(said))
+    if _LAST_DAY.search(" ".join(want)) and "\u00f6ttiz bir" not in " ".join(got):          # "31-yanvar"ni doim "o'ttiz-yanvar" deb yozadi, aytilishi to'g'ri
+        want = _LAST_DAY.sub(r"\1 ", " ".join(want)).split()
+    out, extra = Heard(heard, listen.distance("".join(want), "".join(got)), max(1, len("".join(want)))), []
+    if listen.numbers(want) != listen.numbers(got, set(want)) and not _misheard(want, got):
+        out.faults.append(listen.NUMBER)
     if not out.doubt:
         return out
     for op, a, b, c, d in difflib.SequenceMatcher(None, want, got, autojunk=False).get_opcodes():
@@ -106,7 +133,7 @@ def judge(text: str, heard: str) -> Heard:
         out.faults.append(listen.LOST)
     if sum(map(len, extra)) >= 4:
         out.faults.append(EXTRA)
-    if not out.faults and out.wrong > max(3, 0.15 * out.total):
+    if not set(out.faults) - {listen.NUMBER} and out.wrong > max(3, 0.15 * out.total):
         out.faults.append(BROKEN)
     return out
 
@@ -137,8 +164,8 @@ class Ear:
         for pad in PADS:
             quiet = np.zeros(int(pad * RATE), np.float32)
             now = judge(text, self.write(np.concatenate([quiet, x, quiet])))
-            if best is None or now.wrong < best.wrong:
+            if best is None or (listen.NUMBER in now.faults, now.wrong) < (listen.NUMBER in best.faults, best.wrong):
                 best = now
-            if not best.doubt:
+            if not best.doubt and not best.faults:
                 break
         return best

@@ -969,22 +969,31 @@ async function go() {
   await run(null, again ? ["*"] : [], again ? S.result.id : S.partial || (S.result && !S.result.demo ? S.result.id : null));
 }
 
+/* Toʻxtatib, darhol qayta bosilsa, server xuddi oʻsha ishni qaytaradi: birinchi soʻrovning kechikkan javobi uni oʻchirib yubormasin */
+function dropLate(ids) {
+  if (S.job && !S.job.id) { S.job.late = [...(S.job.late || []), ...ids]; return; }
+  for (const id of ids) if (!S.job || S.job.id !== id) api(`/api/jobs/${id}`, { method: "DELETE" }).catch(() => {});
+}
+/* Ish ketayotganda matn yoki sozlama oʻzgardimi: suhbat rollari tekshiruvdan keyin oʻzi toʻladi, shuning uchun hisobga olinmaydi */
+const stamp = () => JSON.stringify({ ...request(), speakers: 0 });
+
 async function run(req, redo, base) {
   fault("");
   closeTray(); closeSheet();
   $("#text").blur();
   $("#preview").pause(); $("#audio").pause();
-  const mine = S.job = { state: "starting", seen: Date.now(), elapsed: 0, eta: 10, title: headline(req && req.text ? req.text : text()) };
+  const mine = S.job = { state: "starting", seen: Date.now(), elapsed: 0, eta: 10, title: headline(req && req.text ? req.text : text()), sent: req ? "" : stamp() };
   weave();
   try {
     if (S.uploading) await S.uploading;
     if (mine.stopped) return;
     const job = await api("/api/jobs", { json: { ...(req || request()), base, redo } });
-    if (mine.stopped) { api(`/api/jobs/${job.id}`, { method: "DELETE" }).catch(() => {}); return; }
-    follow(job);
+    if (!mine.stopped) follow(job);
+    dropLate([...(mine.late || []), ...(mine.stopped ? [job.id] : [])]);
   } catch (e) {
-    if (mine.stopped) return;
+    if (mine.stopped) { dropLate(mine.late || []); return; }
     S.job = null;
+    dropLate(mine.late || []);
     restoreResult();
     fault(e.code === "offline" ? "Internet uzildi. Matningiz saqlangan. Ulanib, qayta bosing." : e.message);
     if (e.code === "model" && !$("#model-card").hidden) $("#model-card").scrollIntoView({ block: "center", behavior: calmMotion.matches ? "auto" : "smooth" });
@@ -993,7 +1002,7 @@ async function run(req, redo, base) {
 
 function follow(job) {
   const old = S.job || {};
-  S.job = { ...job, seen: Date.now(), shown: old.id === job.id ? old.shown : 0 };
+  S.job = { ...job, seen: Date.now(), shown: old.id === job.id ? old.shown : 0, sent: old.sent };
   store("ish", job.id);
   weave();
   clearTimeout(S.poll);
@@ -1014,7 +1023,7 @@ async function poll() {
     S.pollFails = 0;
     if (job.state === "done") { finish(job); return; }
     if (job.state === "error" || job.state === "stopped") { fail(job); return; }
-    S.job = { ...job, seen: Date.now(), shown: S.job.shown };
+    S.job = { ...job, seen: Date.now(), shown: S.job.shown, sent: S.job.sent };
     drawGo();
   } catch (e) {
     if (!S.job || S.job.id !== id) return;
@@ -1025,10 +1034,12 @@ async function poll() {
   S.poll = setTimeout(poll, S.pollFails ? Math.min(8000, 1500 * S.pollFails) : 900);
 }
 function finish(job) {
+  const sent = S.job && S.job.sent;
   S.job = null;
   S.partial = null;
   store("ish", "");
   if (!job.result) { restoreResult(); fault("Audio saqlanmadi. Qayta bosing."); return; }
+  if (sent && sent !== stamp()) S.matched = job.result.id;                 // kutib turganda oʻzgartirilgan: bu audio eskisi ekani aytiladi
   showResult(job.result);
   say(`Ovoz tayyor, ${duration(job.result.duration)}`);
   if (document.hidden) document.title = "Tayyor! Oʻzbek Ovoz";
@@ -1129,7 +1140,8 @@ function showResult(res, keep = false) {
     if (res.wav) { $(id).href = `${res.wav}?yuklash=1&trek=${key}`; $(id).download = `${res.name}_${end}.wav`; }
   }
   S.shareFile = null;
-  const notes = (res.notes || []).filter((n) => !n.key);
+  drawEar();
+  const notes = (res.notes || []).filter((n) => !n.key && !(n.code === "sum" && !$("#ear-offer").hidden));      // taklifning oʻzida ham shu gap bor
   $("#notes").hidden = !notes.length;
   $("#notes").innerHTML = notes.map((n) => `<p>${esc(n.text)}</p>`).join("");
   if (!res.demo) store("oxirgi", res.id);

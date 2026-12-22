@@ -504,7 +504,8 @@ def _clips(x: np.ndarray, run: list[Unit], spans, trust: list[float], words, rep
         spans, trust = [(0.0, total)] * count, [0.0] * (count - 1)
     heads = [0] + [n + 1 for n in range(count - 1) if trust[n] >= 0.35]
     sound = [f for f in report.faults if f in DEFECTS]
-    worded = [f for f in report.faults if f in listen.WORD_FAULTS]
+    worded = [f for f in report.faults if f in listen.WORD_FAULTS and f != listen.NUMBER]
+    counted = listen.NUMBER in report.faults
     clips: list[Clip] = []
     for h, first in enumerate(heads):
         after = heads[h + 1] if h + 1 < len(heads) else count
@@ -522,10 +523,12 @@ def _clips(x: np.ndarray, run: list[Unit], spans, trust: list[float], words, rep
             missing = lost if report.missing else []                # hamma so'z bor bo'lsa, faqat chegara surilgan
             if listen.serious(missing, text) or (worded and extra):
                 faults += worded or [listen.LOST]
+            if counted and listen.miscounted(text, near):
+                faults.append(listen.NUMBER)
         elif worded:
             faults += worded
         clip = Clip(to_int16(x[a:b]), end - a / RATE, faults=faults, missing=missing, model=model,
-                    score=10.0 * len([f for f in faults if f in DEFECTS or worded]) + len(missing) + 0.1 * len(report.notes))
+                    score=10.0 * len([f for f in faults if f in DEFECTS or worded or f == listen.NUMBER]) + len(missing) + 0.1 * len(report.notes))
         clip.marks = captions(run[first:after], [(start, end)] * (after - first), a / RATE, end, words)
         clips.append(clip)
         clips += [Clip(EMPTY, joined=True, model=model) for _ in range(after - first - 1)]

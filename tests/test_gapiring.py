@@ -13,13 +13,13 @@ from fastapi.testclient import TestClient
 import app.main as main
 from app import local_api, manners, studio
 from app.config import settings
-from app.emotions import EMOTIONS, EVENTS, fold, parse_script, tone_names
+from app.emotions import EMOTIONS, EVENTS, Segment, fold, parse_script, tone_names
 from app.listen import letters
 from app.scene import AMBIENCE, EFFECTS
 from app.tts import ALL_ENGINES, get_engine, make_plan, render
-from app.tts import cores, gapiring as g, saida
+from app.tts import cores, ear, gapiring as g, saida
 from app.tone import shape
-from app.tts.base import RATE, TTSError, close_http
+from app.tts.base import RATE, SynthOptions, TTSError, close_http
 
 ENGINE = ALL_ENGINES["gapiring"]
 
@@ -243,6 +243,28 @@ def test_broken_reading_is_tried_again_and_redo_takes_another_seed(local):
     assert again.fresh == 1 and local.calls[0]["seed"] not in (0, 7919)
     local.calls.clear()
     assert asyncio.run(_render(LONG, stock=again.stock(), pitch=2, timbre=0)).fresh == 0 and not local.calls
+
+
+def test_amount_on_the_phone_is_checked(local, monkeypatch, tmp_path):
+    """Telefonda gap kutilmaydi, lekin qarz summasi noto'g'ri aytilmasin: sonli gap eshitib tekshiriladi, ko'pi bilan 3 marta o'qiladi."""
+    heard = []
+    monkeypatch.setattr(ENGINE.store, "folder", lambda quality: tmp_path)
+    monkeypatch.setattr(ENGINE.speaker, "hear", lambda folder, x, text: heard.append(text) or ear.judge(text, text.replace("milliard", "million")))
+    say = lambda text: asyncio.run(ENGINE.synth_line([Segment("text", text)], "f1", SynthOptions()))  # noqa: E731
+    assert say("Assalomu alaykum, sizni bezovta qilyapmanmi?") and heard == []
+    assert say("Qarzingiz ikki milliard so\u02bbm.") and len(heard) == 3
+    heard.clear()
+    assert say("Qarzingiz ikki million so\u02bbm.") and len(heard) == 1
+
+
+def test_big_amount_comes_with_a_warning_until_the_ear_is_there(local, monkeypatch, tmp_path):
+    """Katta summani model adashtirishi mumkin: gaplarni quloq eshitmagan bo'lsa, egasi o'zi eshitishi kerakligi aytiladi."""
+    said = lambda text, **k: [n["code"] for n in asyncio.run(render(text, "gapiring", "f1", **k)).notes]  # noqa: E731
+    assert said("Loyiha qiymati 5 milliard so\u02bbm.") == ["sum"] and said("Qoldiq 2 500 000 so\u02bbm.") == ["sum"]
+    assert said("Narxi 527 000 so\u02bbm.") == [] and said("Bugun havo yaxshi.") == []
+    monkeypatch.setattr(ENGINE.store, "folder", lambda quality: tmp_path)
+    monkeypatch.setattr(ENGINE.speaker, "hear", lambda folder, x, text: ear.judge(text, text))
+    assert said("Loyiha qiymati 5 milliard so\u02bbm.") == []
 
 
 def test_speed_the_model_cannot_do_is_added_afterwards(local):

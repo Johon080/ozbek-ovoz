@@ -4,7 +4,7 @@
 /* ====================================================================== qatorlar
    Matnning oʻzi bitta: bu yerda har bir qator alohida karta boʻlib koʻrinadi, oʻzgargan narsa matnga yoziladi. */
 const PACES = [["", "Oddiy tezlik"], ["sekin", "Sekin"], ["tez", "Tez"], ["0.8", "0,8×"], ["0.9", "0,9×"], ["1.1", "1,1×"], ["1.25", "1,25×"], ["1.5", "1,5×"]];
-const GAINS = [["", "Oddiy balandlik"], ["baland", "Baland"], ["balandroq", "Balandroq"], ["pastroq", "Pastroq"], ["past", "Past"]];
+const GAINS = [["", "Balandlik"], ["baland", "Baland"], ["balandroq", "Balandroq"], ["pastroq", "Pastroq"], ["past", "Past"]];
 const R = { from: "", draft: null, playing: -1, order: () => 0 };
 /* Qatorlar shulardan chiziladi: biri oʻzgarsa, qayta chiziladi */
 const rowsKey = () => JSON.stringify([text(), engine(), S.set.voice, S.set.tone, S.set.dialog, ((S.check && S.check.roles) || []).map((r) => [r.name, roleVoice(r.name)])]);
@@ -28,8 +28,8 @@ function rowHtml(line, i) {
   const x = readLine(line), who = speakerOf(x);
   const role = S.set.dialog && who && ((S.check && S.check.roles) || []).some((r) => plain(r.name) === plain(who));
   const main = voiceOf(S.set.voice) || { name: "" }, own = role ? voiceOf(roleVoice(who)) : null;
-  const voices = [["", role ? `${who}: ${own ? own.name : ""}` : `Umumiy ovoz: ${main.name}`, "", role], ...S.voices.map((v) => [v.id, `${v.name}${v.real === false ? " (effekt)" : ""}`, v.group])];
-  const tones = [["", `Umumiy uslub: ${toneName(S.set.tone) || "oddiy"}`], ...S.tones.map((t) => [t.write, t.group ? cap(t.write) : t.label, t.group])];
+  const voices = [["", role ? `${who}: ${own ? own.name : ""}` : `Umumiy: ${main.name}`, "", role], ...S.voices.map((v) => [v.id, `${v.name}${v.real === false ? " (effekt)" : ""}`, v.group])];
+  const tones = [["", `Umumiy: ${toneName(S.set.tone) || "oddiy"}`], ...S.tones.map((t) => [t.write, t.group ? cap(t.write) : t.label, t.group])];
   const tone = x.tone && sameTone(x.tone);
   if (tone === "oddiy") tones.splice(1, 0, ["oddiy", "Oddiy"]);
   if (x.tone && !tone) tones.splice(1, 0, [x.tone, `${cap(x.tone)}: bu tizimda yoʻq`]);
@@ -308,7 +308,7 @@ const modelChosen = () => models().find((m) => m.key === (S.set.model || system(
 /* Alohida modelda turadigan ovoz (Saida) tanlangan-u, fayli hali yoʻq boʻlsa, avval oʻsha kerak */
 const modelNow = () => models().find((m) => m.voice && m.state !== "ready" && (m.voice === S.set.voice || ((S.check && S.check.needs) || []).includes(m.key))) || modelChosen();
 function drawModels() {
-  const list = models(), box = $("#models");
+  const list = models().filter((m) => !m.tool || STATUS.personal), box = $("#models");
   $("#models-set").hidden = !list.length || (!STATUS.personal && list.filter((m) => !m.voice && !m.tool).length < 2);      // mehmon faqat tanlaydi
   const at = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.model || document.activeElement.value : "";
   box.innerHTML = list.map((m) => {
@@ -323,6 +323,19 @@ function drawModels() {
   if (at) { const again = $$("button, input", box).find((b) => b.dataset.model === at || b.value === at); if (again) again.focus({ preventScroll: true }); }
   drawModelCard();
 }
+/* Quloq (gaplarni eshitib tekshiradigan model) oʻz kompyuterida, tayyor audioning gaplari ostida bir marta taklif qilinadi; matnda summa boʻlsa, yana bir marta */
+const SUM = /\d{1,3}(?:[\s.,]\d{3})+(?!\d)|\d{5,}|(?:^|\P{L})(?:ming|million|milliard)/iu;
+const hasSum = () => Boolean(S.result && !S.result.demo && SUM.test(S.result.request.text));
+function drawEar() {
+  const m = models().find((x) => x.tool), box = $("#ear-offer"), sum = hasSum(), later = store("quloq");
+  box.hidden = !m || !STATUS.personal || m.state === "ready" || !S.result || Boolean(S.result.demo) || (m.state === "absent" && Boolean(later) && (!sum || later === "summa"));
+  if (box.hidden) return;
+  const pct = Math.round(m.progress * 100), get = (name) => `<button type="button" class="btn" data-model="${m.key}">${name}</button><button type="button" class="btn secondary" data-ear-later>Keyin</button>`;
+  const html = m.state === "loading" ? `<p><b>Quloq yuklab olinyapti: ${pct}%</b> Tugagach, har bir gap eshitib tekshiriladi.</p><progress max="100" value="${pct}">${pct}%</progress>`
+    : m.state === "error" ? `<p><b>Quloq yuklanmadi.</b> ${esc(m.error)}</p>${get("Qayta urinish")}`
+    : `<p><b>${sum ? "Matnda summa yoki muhim son bor." : "Xato soʻzlarni sayt oʻzi topsinmi?"}</b> ${sum ? "Model ularni ham baʼzan adashtiradi. " : ""}«Quloq» har bir gapni eshitib tekshiradi: soʻz buzilsa yoki son boshqacha chiqsa, qayta oʻqitadi. Bir marta yuklanadi, ${fmtNum(m.mb)} MB.</p>${get("Yuklab olish")}`;
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
 /* Model hali yuklanmagan boʻlsa, sahifaning eng yuqorisida aytiladi */
 function drawModelCard() {
   const m = modelNow(), box = $("#model-card");
@@ -334,6 +347,7 @@ function drawModelCard() {
     const html = `${said}${m.state === "loading" ? `<progress max="100" value="${pct}">${pct}%</progress>` : STATUS.personal ? `<button type="button" class="btn" data-model="${m.key}">${m.state === "error" ? "Qayta urinish" : "Yuklab olish"}</button>` : ""}`;
     if (box.innerHTML !== html) box.innerHTML = html;
   }
+  drawEar();
   if (models().some((x) => x.state === "loading")) watchModels();
 }
 let modelTimer = 0;
@@ -473,10 +487,11 @@ function setupWorkshop() {
     changed(); drawVoices();
     if (STATUS.personal && (m.state === "absent" || m.state === "error")) toast(`Bu modelni bir marta yuklab olish kerak: ${fmtNum(m.mb)} MB.`, "info", 7000, { label: "Yuklab olish", run: () => modelDo(m.key, "POST") });
   });
-  for (const id of ["#models", "#model-card"]) $(id).addEventListener("click", (e) => {
+  for (const id of ["#models", "#model-card", "#ear-offer"]) $(id).addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (b && b.dataset.model) modelDo(b.dataset.model, "POST");
     if (b && b.dataset.modelDrop) modelDo(b.dataset.modelDrop, "DELETE");
+    if (b && b.dataset.earLater !== undefined) { store("quloq", hasSum() ? "summa" : "keyin"); drawEar(); toast("Keyin ham yuklab olsa boʻladi: Sozlamalar, «Ovoz modellari».", "info", 5000); }
   });
   const ask = $("#ask");
   $("form", ask).addEventListener("submit", (e) => { e.preventDefault(); if ($("#ask-name").value.trim()) ask.close("ha"); });

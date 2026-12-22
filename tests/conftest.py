@@ -137,6 +137,7 @@ class FakeStudio:
     def __init__(self):
         self.bodies, self.models = [], []
         self.drop: dict[int, str] = {}        # so'rov raqami -> shu so'rovda aytilmay qoladigan so'z
+        self.swap: dict[int, tuple[str, str]] = {}      # so'rov raqami -> (so'z, o'rniga aytiladigani)
         self.heard: dict[int, list] = {}
         self.gap = 0.35
         self.slow = 0.0                       # javobgacha kutish, soniya
@@ -162,7 +163,7 @@ class FakeStudio:
                 pitch = 2 * np.pi * (150 + 90 * rng.random()) * t
                 tone = (np.sin(pitch) + 0.5 * np.sin(2 * pitch + 1)) * np.hanning(len(t)) ** 0.5 * (0.2 + 0.1 * rng.random())
                 track.append(tone + rng.normal(0, 2e-4, len(t)))
-                words.append(listen.Word(w, at))
+                words.append(listen.Word(w.replace(*self.swap.get(n, ("", ""))) if n in self.swap else w, at))
                 at += len(t) / RATE
             pause = int(RATE * self.gap)
             track.append(rng.normal(0, 2e-4, pause))

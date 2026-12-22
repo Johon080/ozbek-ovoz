@@ -207,7 +207,7 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
     audio, length = await master(track.pcm, RATE, speed=speed, pitch=pitch, music=music, music_volume=music_volume, wav=wav,
                                  scene=Scene(ambience, ambience_volume, effects, effects_volume) if ambience or effects else None,
                                  only=None if plain else only, volume=0.0 if plain else voice_volume)
-    notes += _notes(units, clips)
+    notes += [*_notes(units, clips), *engine.remarks(units)]
     return Render(audio, length, plan, clips, track, [(a / speed, b / speed) for a, b in track.spans],
                   [(a / speed, b / speed, t) for a, b, t in track.captions], speed, len(need), notes)
 

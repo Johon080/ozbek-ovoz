@@ -136,6 +136,10 @@ class TTSEngine:
         """Yig'ishdan oldingi oxirgi ishlov: gap tezligi, ovoz effekti, umumiy ton va tembr. Asl yozuvlar o'zgarmaydi."""
         return await polish(units, clips, {v.id: v for v in await self.voices()}, pitch, timbre)
 
+    def remarks(self, units: list[Unit]) -> list[dict]:
+        """Tayyor audio yonida egasiga aytiladigan gaplar: {code, text}."""
+        return []
+
     def seconds(self, unit: Unit, weight: float) -> float:
         """Bo'lak taxminan necha soniya chiqadi (weight - cutter.weight)."""
         return 0.118 * weight / unit.rate

@@ -36,7 +36,7 @@ const Til = (() => {
     "Ovozlashtirish": "Озвучить", "Boshqacha oʻqish": "Озвучить иначе", "Toʻxtatish": "Остановить", "Boshlanyapti": "Начинаем", "Navbatda": "В очереди", "Yigʻilyapti": "Собираем аудио",
     "Xabarni yopish": "Закрыть сообщение", "Matn tozalandi.": "Текст очищен.", "Qaytarish": "Вернуть",
     /* qatorlar */
-    "Shu qatorning ovozi": "Голос строки", "Shu qatorning uslubi": "Стиль строки", "Shu qatorning tezligi": "Темп строки", "Oddiy tezlik": "Обычный", "Shu qatorning balandligi": "Громкость строки", "Oddiy balandlik": "Громкость", "Baland": "Громко", "Balandroq": "Громче", "Pastroq": "Тише", "Past": "Тихо", "Eshitish": "Послушать", "Oʻqilyapti…": "Читаем…",
+    "Shu qatorning ovozi": "Голос строки", "Shu qatorning uslubi": "Стиль строки", "Shu qatorning tezligi": "Темп строки", "Oddiy tezlik": "Обычный", "Shu qatorning balandligi": "Громкость строки", "Balandlik": "Громкость", "Baland": "Громко", "Balandroq": "Громче", "Pastroq": "Тише", "Past": "Тихо", "Eshitish": "Послушать", "Oʻqilyapti…": "Читаем…",
     "Yuqoriga surish": "Выше", "Pastga surish": "Ниже", "Pastiga qator qoʻshish": "Добавить строку ниже", "Qatorni oʻchirish": "Удалить строку", "Qator oʻchirildi.": "Строка удалена.",
     "Avval shu qatorga matn yozing.": "Сначала напишите текст в этой строке.", "Bu qator oʻqilmadi. Qayta bosing.": "Строку не удалось прочитать. Нажмите ещё раз.",
     /* natija */
@@ -115,7 +115,7 @@ const Til = (() => {
     "Server uni yuklab olyapti, birozdan keyin ochiladi.": "Сервер его загружает, скоро откроется.", "Hozircha boshqa ovozni tanlang.": "Пока выберите другой голос.",
     "Bu bir marta,": "Это один раз,", "Model yuklanmadi.": "Модель не загрузилась.", "Keyin internetsiz, bepul va cheksiz ishlaydi.": "Потом работает без интернета, бесплатно и без лимита.", "Qayta urinish": "Повторить", "Gapiring modeli tayyor. Endi internetsiz ham ishlaydi.": "Модель Gapiring готова. Теперь работает и без интернета.",
     "shovqin": "шум", "xirillash": "хрип", "uzilish": "обрывы", "uzun jimlik": "долгая тишина", "bir xil ohang": "монотонно", "davomiylik matnga mos emas": "длительность не соответствует тексту", "soʻz tushib qolgan": "пропущено слово", "ortiqcha yoki takror soʻz": "лишнее или повторённое слово", "gʻalati uzun tovush": "странный долгий звук", "soʻzsiz gʻoʻngʻirlash": "гудение без слов", "soʻz buzilgan boʻlishi mumkin": "возможно, слово искажено", "boʻsh audio": "пустое аудио",
-    "Quloq": "Слух", "Har bir gapni eshitib tekshiradi: soʻz tushib qolsa yoki buzilsa, qayta oʻqitadi": "Прослушивает каждую фразу: если слово пропало или искажено, перечитывает", "Quloq tayyor. Endi har bir gap eshitib tekshiriladi.": "Слух готов. Теперь каждая фраза проверяется на слух.", ". Quloq:": ". Слух:", ", MIT. Quloq:": ", MIT. Слух:",
+    "Quloq": "Слух", "Har bir gapni eshitib tekshiradi: soʻz buzilsa yoki son boshqacha chiqsa, qayta oʻqitadi": "Прослушивает каждую фразу: если слово искажено или число звучит иначе, перечитывает", "Matnda summa yoki muhim son bor.": "В тексте есть сумма или важное число.", "Matnda katta summa bor, model bunday sonlarni baʼzan adashtiradi. Yuborishdan oldin eshitib koʻring.": "В тексте крупная сумма, модель иногда путает такие числа. Прослушайте перед отправкой.", "son yoki summa boshqacha eshitildi": "число или сумма прозвучали иначе", "Quloq tayyor. Endi har bir gap eshitib tekshiriladi.": "Слух готов. Теперь каждая фраза проверяется на слух.", "Tugagach, har bir gap eshitib tekshiriladi.": "После загрузки каждая фраза будет проверяться на слух.", "Quloq yuklanmadi.": "Слух не загрузился.", "Xato soʻzlarni sayt oʻzi topsinmi?": "Пусть сайт сам находит ошибки в словах?", "Keyin": "Позже", "Keyin ham yuklab olsa boʻladi: Sozlamalar, «Ovoz modellari».": "Скачать можно и позже: Настройки, «Модели голоса».", ". Quloq:": ". Слух:", ", MIT. Quloq:": ", MIT. Слух:",
     "Saida ovozi tayyor. Endi internetsiz ham ishlaydi.": "Голос Saida готов. Теперь работает и без интернета.", "Saida ovozi": "Голос Saida", "Silero: alohida ayol ovozi, juda yengil va tez": "Silero: отдельный женский голос, очень лёгкий и быстрый",
     "aniq va ravon": "чётко и гладко", "uslubi bitta": "один стиль", "hali yuklanmagan": "ещё не загружен", ". Saida:": ". Saida:",
     "bitta uslubda oʻqiydi: tanlangan uslub va tovushlar bu ovozda ishlamaydi.": "читает в одном стиле: выбранные стили и звуки с этим голосом не работают.",
@@ -175,7 +175,7 @@ const Til = (() => {
     [/^(.+): boshqacha oʻqitish$/, (m) => `${m[1]}: читать иначе`], [/^(.+): ovozi (.+), almashtirish$/, (m, t) => `${m[1]}: голос ${t(m[2])}, сменить`], [/^(.+): bu tizimda yoʻq$/, (m, t) => `${t(m[1])}: нет в этой системе`],
     [/^(Operator|Yordamchi|Rasmiy) (\S+)$/, (m, t) => (MANNER[m[2]] ? `${t(m[1])}: ${MANNER[m[2]]}` : null)],
     [/^(.+) \(effekt\)$/, (m, t) => `${t(m[1])} (эффект)`], [/^(.+) \((\d+)\)$/, (m, t) => (RU[m[1]] ? `${t(m[1])} (${m[2]})` : null)],
-    [/^Umumiy uslub: (.+)$/, (m, t) => `Общий стиль: ${m[1] === "oddiy" ? "обычный" : t(m[1])}`], [/^Umumiy ovoz: (.+)$/, (m, t) => `Общий голос: ${t(m[1])}`],
+    [/^Umumiy: (.+)$/, (m, t) => `Общий: ${m[1] === "oddiy" ? "обычный" : t(m[1])}`],
     [/^Lotin yoki kirill, (.+) belgigacha$/, (m) => `Латиница или кириллица, до ${m[1]} символов`], [/^([\d\s]+) belgi\. Koʻpi bilan ([\d\s]+) belgi boʻlsin\.$/, (m) => `${chars(m[1])}. Можно не больше ${m[2]}.`],
     [/^([\d\s]+) belgi, taxminan (.+)$/, (m, t) => `${chars(m[1])}, примерно ${t(m[2])}`], [/^([\d\s]+) belgi, ([\d,.]+) soniyaga sigʻdiriladi$/, (m) => `${chars(m[1])}, уложим в ${m[2]} с`], [/^([\d\s]+) belgi$/, (m) => chars(m[1])],
     [/^(\d+) soniya$/, (m) => sec(m[1])], [/^(\d+) daqiqa$/, (m) => min(m[1])], [/^(\d+) daqiqa (\d+) soniya$/, (m) => `${min(m[1])} ${sec(m[2])}`],
@@ -197,6 +197,7 @@ const Til = (() => {
     [/^«(.+)» ochildi\.$/, (m) => `«${m[1]}» открыт.`],
     [/^«(.+)» loyihasi oʻchirilsinmi\? .+$/, (m) => `Удалить проект «${m[1]}»? Аудио из него останутся.`],
     [/^(.+)\. ([\d\s]+) MB, ishlaganda ([\d\s]+) MB xotira\.$/, (m, t) => `${t(m[1])}. ${m[2]} МБ, при работе ${m[3]} МБ памяти.`], [/^Yuklab olish, ([\d\s]+) MB$/, (m) => `Скачать, ${m[1]} МБ`],
+    [/^Quloq yuklab olinyapti: (\d+)%$/, (m) => `Слух загружается: ${m[1]}%`], [/^(Model .+ adashtiradi\. )?«Quloq» har bir gapni eshitib tekshiradi: .+, ([\d\s]+) MB\.$/, (m) => `${m[1] ? "Модель иногда ошибается и в них. " : ""}«Слух» прослушивает каждую фразу: если слово искажено или число звучит иначе, перечитывает её. Скачивается один раз, ${m[2]} МБ.`],
     [/^Gapiring modeli yuklab olinyapti: (\d+)%$/, (m) => `Модель Gapiring загружается: ${m[1]}%`], [/^Saida ovozi yuklab olinyapti: (\d+)%$/, (m) => `Голос Saida загружается: ${m[1]}%`], [/^Bu bir marta, ([\d\s]+) MB\. .+$/, (m) => `Это один раз, ${m[1]} МБ. Потом работает и без интернета, ваш текст не уходит с компьютера.`],
     [/^Gapiring modelini bir marta yuklab olish kerak: ([\d\s]+) MB\.$/, (m) => `Модель Gapiring нужно один раз скачать: ${m[1]} МБ.`], [/^Bu modelni bir marta yuklab olish kerak: ([\d\s]+) MB\.$/, (m) => `Эту модель нужно один раз скачать: ${m[1]} МБ.`],
     [/^Saida ovozini bir marta yuklab olish kerak: ([\d\s]+) MB\.$/, (m) => `Голос Saida нужно один раз скачать: ${m[1]} МБ.`], [/^Bu ovozni bir marta yuklab olish kerak: ([\d\s]+) MB\.$/, (m) => `Этот голос нужно один раз скачать: ${m[1]} МБ.`],
@@ -227,7 +228,7 @@ const Til = (() => {
     return null;
   }
   /* Nomlar, raqamlar va belgilar tarjima talab qilmaydi */
-  function note(s) { if (/\p{L}{2,}/u.test(s) && !/^(?:[A-Z][a-z]*(?: [A-Z][a-z0-9]*)*|[A-Z]\d|[A-Z ]+\d*|CC BY.*|an adaptation of|, MIT\.|Silero v5|Gapiring .*|Kyutai .*|Gemini TTS|\[.*\]|.*\.(?:md|mp3|docx))$/.test(s)) missing.add(s); }
+  function note(s) { if (/\p{L}{2,}/u.test(s) && !/^(?:[A-Z][a-z]*(?: [A-Z][a-z0-9]*)*|[A-Z]\d|[A-Z ]+\d*|CC BY.*|an adaptation of|, (?:MIT|Apache-2\.0)\.|Silero v5|uzinfocom-edu-ai .*|Gapiring .*|Kyutai .*|Gemini TTS|\[.*\]|.*\.(?:md|mp3|docx))$/.test(s)) missing.add(s); }
   function say(uz) {
     if (lang === "uz" || !uz) return uz;
     const s = uz.replace(/\s+/g, " ").trim();

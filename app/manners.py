@@ -142,7 +142,7 @@ GROUPS = [OPERATOR, HELPER, FORMAL, READER, FEELING]
 
 # Saytdagi umumiy ohang -> Gapiring uslubi. None: modelda yo'q, soxtasi yasalmaydi.
 TONES: dict[str, str | None] = {
-    "reklama": "operator-persuasive", "xursand": "assistant-cheerful", "hayajon": "operator-cheerful",
+    "reklama": "operator-persuasive", "xursand": "assistant-cheerful", "hayajon": "assistant-cheerful",
     "mehribon": "assistant-warm", "kulib": "emotional-joking", "hikoya": "narrator-tale", "jiddiy": "operator-serious",
     "sokin": "assistant-calm", "gamgin": "emotional-upset", "jahl": "emotional-angry", "qorqib": "emotional-worried",
     "kinoya": "emotional-sceptical", "charchab": "emotional-tired",
@@ -175,7 +175,8 @@ class Preset:
 _NO_NATIVE = "Gapiring modelida bunday ohang yo\u02bbq, soxta effekt qo\u02bbyilmadi. Google ovozlarida bor."
 PRESETS = [
     Preset("reklama", "Reklama", "ishontiruvchi, baland kayfiyat", {"style": "operator-persuasive"}, {"style": "reklama"}),
-    Preset("quvnoq-reklama", "Quvnoq reklama", "bayram va aksiya uchun", {"style": "operator-cheerful"}, {"style": "xursand"}),
+    # operator-cheerful emas: u har 6-8 gapdan bittasining boshiga ortiqcha tovush qo'shadi (sinovda 48 gapda 7 ta), bu uslubda 24 gapda 0
+    Preset("quvnoq-reklama", "Quvnoq reklama", "bayram va aksiya uchun", {"style": "assistant_formal-cheerful"}, {"style": "xursand"}),
     Preset("youtube", "YouTube", "video uchun jonli suhbat", {"style": "assistant-cheerful"}, {"style": "xursand"}),
     Preset("podkast", "Podkast", "o\u02bbylab, tabiiy gapiradi", {"style": "assistant-neutral-hesitant"}, {"style": ""}),
     Preset("yangiliklar", "Yangiliklar", "diktor o\u02bbqishi", {"style": "narrator-news"}, {"style": "jiddiy"}),

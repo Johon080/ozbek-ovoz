@@ -78,11 +78,11 @@ Serverga 512 MB xotira yetadi: 20 000 belgilik matnda sayt 350 MB gacha oladi. X
 
 \* Server protsessorining 2 ta oqimida (Xeon 2,3 GGs): 1 soniyada necha soniya ovoz tayyor boʻladi. \*\* 28 ta qiyin gap, ikki ovoz; nutqni tanish modeli shunday eshitgan, uning oʻzi ham haqiqiy odam yozuvlarida 4,6% xato qiladi. Toʻliq model aniqroq chiqmadi, shuning uchun odatda «Tez» tanlangan.
 
-**«Quloq» nima qiladi.** Tayyor boʻlgan har bir gapni nutqni tanish modeli eshitadi va matn bilan solishtiradi. Soʻz tushib qolgan, ortiqcha soʻz qoʻshilgan yoki soʻz buzilgan boʻlsa, gap boshqa urinishda qayta oʻqiladi va eng toʻgʻrisi olinadi; baribir toʻgʻrilanmasa, sahifada oʻsha gap yonida ogohlantirish chiqadi. Hammasi shu kompyuterning oʻzida. Uni «Ovoz modeli» sozlamasidan bir marta yuklab olasiz, xohlasangiz oʻchirasiz: usiz ham hamma ovoz ishlaydi. Talaffuzning chiroyi va aksentini bilmaydi, ularni quloq bilan oʻzingiz baholaysiz.
+**«Quloq» nima qiladi.** Tayyor boʻlgan har bir gapni nutqni tanish modeli eshitadi va matn bilan solishtiradi. Soʻz tushib qolgan, ortiqcha soʻz qoʻshilgan yoki soʻz buzilgan boʻlsa, gap boshqa urinishda qayta oʻqiladi va eng toʻgʻrisi olinadi. Son va summalar soʻzma-soʻz solishtiriladi: bitta son boshqacha chiqsa ham gap qayta oʻqiladi; baribir toʻgʻrilanmasa, sahifada oʻsha gap yonida ogohlantirish chiqadi. Hammasi shu kompyuterning oʻzida. Uni «Ovoz modellari» sozlamasidan bir marta yuklab olasiz, xohlasangiz oʻchirasiz: usiz ham hamma ovoz ishlaydi. Talaffuzning chiroyi va aksentini bilmaydi, ularni quloq bilan oʻzingiz baholaysiz.
 
 **Kichik serverda (Railway va shunga oʻxshash).** Lokal ovozni onlayn saytning oʻzida ham ochsa boʻladi, faqat yengil modellar bilan. Oʻzgaruvchilar: `ENABLED_ENGINES=gapiring,gemini`, `GAPIRING_MODELS=yengil,saida` (ikkalasi 207 MB, birinchi ochilishda oʻzi yuklanadi), `MODEL_IDLE_MINUTES=10` (bekor turgan model xotirani boʻshatadi), 500 MB diskda `RENDER_STORE_MB=140`. Bunday serverda har bir mehmonga bitta matnda 20 000, bir kunda 60 000 belgi beriladi: bitta odam serverni band qilib qoʻymasin. Yadrosi 4 tadan kam serverda model bitta oqimda ishlaydi, bu ikki barobar tezroq.
 
-Hech bir model 100% xatosiz emas. Raqam, sana va summalar «Qanday oʻqiladi» qatorida oldindan koʻrinadi, notoʻgʻri oʻqilgan soʻz talaffuz lugʻatiga yoziladi, bitta gap qayta oʻqitiladi.
+Hech bir model 100% xatosiz emas. Raqam, sana va summalar «Qanday oʻqiladi» qatorida oldindan koʻrinadi, notoʻgʻri oʻqilgan soʻz talaffuz lugʻatiga yoziladi, bitta gap qayta oʻqitiladi. F1 va M1 katta summalarni (million, milliard) baʼzan adashtiradi: «Quloq» yoqilmagan boʻlsa, sayt bunday audio ostida eslatma chiqaradi, yuborishdan oldin eshitib koʻring.
 
 **Gapiring nimani qila olmaydi:** pichirlash, baqirish, yigʻlash va hayronlik unda yoʻq, sayt buni aytadi va soxta effekt qoʻymaydi. Haqiqiy bola, bobo yoki buvi ovozi ham yoʻq: ton va tembr oʻzgartirilgan presetlarga «effekt» deb yozilgan. Yangi haqiqiy ovoz qoʻshish: [OVOZ_QOSHISH.md](OVOZ_QOSHISH.md).
 
@@ -123,7 +123,7 @@ Tegni gap oldiga qoʻying yoki studiyada «Ohang» tugmasidan tanlang (har birin
 | `[jiddiy]` | jiddiy, rasmiy | `[charchab]` | charchagan |
 | `[oddiy]` | oddiy ohangga qaytish | | |
 
-Bir lahzalik tovushlar: `[kulgi]`, `[yengil kulgi]`, `[qiqirlash]`, `[xorsinib]`, `[entikish]`, `[hiqillash]`, `[nafas]`, `[yotal]`, `[tomoq qirish]`, `[esnash]`. Pauza: `[pauza 1s]`, `[pauza 500ms]`. KATTA HARFLAR bilan yozilgan soʻz urgʻu bilan oʻqiladi.
+Bir lahzalik tovushlar: `[kulgi]`, `[yengil kulgi]`, `[qiqirlash]`, `[xorsinib]`, `[entikish]`, `[hiqillash]`, `[nafas]`, `[yotal]`, `[tomoq qirish]`, `[esnash]`. Pauza: `[pauza 1s]`, `[pauza 500ms]`. KATTA HARFLAR bilan yozilgan soʻz urgʻu bilan oʻqiladi. Bitta qatorning balandligi: `[balandlik +3]` yoki `[balandlik -3]` (detsibel), soʻz bilan ham boʻladi: `[balandlik past]`, `[balandlik baland]`. Butun ovozniki «Ovoz balandligi» surgichida, musiqa va fonga tegmaydi.
 
 ```text
 [reklama] Diqqat! Faqat shu hafta barcha kiyimlarga 30 foiz chegirma!
@@ -135,7 +135,9 @@ Raqamlar, sanalar, summalar va telefon raqamlari avtomatik soʻz bilan oʻqiladi
 
 **Dialog.** Qatorlarni `Ism: gap` koʻrinishida yozing: sayt suhbat ekanini oʻzi taniydi va har bir ismga mos ovoz tanlaydi (Malikaga ayol, Aliga erkak, Boboga keksa ovoz). Ovozni almashtirish uchun ism ustiga bosing. Sozlamalarda oʻchirib qoʻyish ham mumkin.
 
-**Video uchun.** «Ovozlashtirish» dan keyin MP3 yoki WAV va SRT subtitrni yuklab oling. Fon musiqasini yuklasangiz, u ovoz ostiga qoʻshiladi va gapirilayotganda pasayadi. «Davomiylik» da kerakli soniyani yozsangiz, nutq shunga sigʻdiriladi. Tayyor audio 14 kun saqlanadi (`RENDER_KEEP_DAYS`) va faqat shu brauzerda koʻrinadi. Ish serverda bajariladi: sahifani yopsangiz ham toʻxtamaydi.
+**Video uchun.** «Ovozlashtirish» dan keyin MP3 yoki WAV va SRT subtitrni yuklab oling. Fon musiqasini yuklasangiz, u ovoz ostiga qoʻshiladi va gapirilayotganda pasayadi. «Davomiylik» da kerakli soniyani yozsangiz, nutq shunga sigʻdiriladi. Ish serverda bajariladi: sahifani yopsangiz ham toʻxtamaydi.
+
+**Qancha saqlanadi, chegarasi qancha.** Oʻz kompyuteringizda son, belgi va soat boʻyicha chegara yoʻq: uzun matn boʻlaklab oʻqiladi, yangi matnlar navbatga turadi. Audiolar 5 GB gacha saqlanadi (`RENDER_STORE_MB`), toʻlsa eng eskisi oʻchadi. Internetdagi saytda audio 14 kun turadi (`RENDER_KEEP_DAYS`), har bir mehmon faqat oʻzinikini koʻradi, loyihalari esa oʻz brauzerida saqlanadi.
 
 **Google limiti.** Bepul kalitda har bir model kuniga 10 ta soʻrov beradi (bitta soʻrovga taxminan 1 500 belgi sigʻadi). Asosiy modelning limiti tugasa, sayt zaxira modelga oʻtadi va buni yozib qoʻyadi. Koʻp ishlatilsa, toʻlovli kalit oling. Bepul kalitga yuborilgan matnni Google oʻz mahsulotlarini yaxshilash uchun ishlatishi mumkin: maxfiy matn yubormang.
 

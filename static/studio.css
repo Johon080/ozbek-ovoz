@@ -28,6 +28,7 @@ progress::-webkit-progress-bar { background: var(--line); }
 progress::-webkit-progress-value { background: var(--ishkor); }
 progress::-moz-progress-bar { background: var(--ishkor); }
 .model-card progress { flex: 1 0 100%; background: var(--paper); }
+.model-card.ear { margin: 16px 0 0; background: var(--cobalt-soft); }
 .model-card progress::-webkit-progress-bar { background: var(--paper); }
 .badge.real, .badge.effect { display: inline-block; margin-left: 8px; padding: 2px 7px; border-radius: 6px; font: 500 13px/1.35 var(--font-body); vertical-align: 1px; white-space: nowrap; }
 .badge.real { background: var(--ishkor-soft); color: var(--ishkor-text); }
@@ -209,7 +210,7 @@ progress::-moz-progress-bar { background: var(--ishkor); }
 .lines .say .warn { color: var(--zafar-text); }
 .lines .now .say { background: var(--porcelain); }
 .lines .icon { align-self: center; }
-.result.weaving .stale, .result.weaving .caption, .result.weaving .lines, .result.weaving .result-actions, .result.weaving .notes, .result.weaving .more-list, .result.weaving #all-lines { display: none; }
+.result.weaving .stale, .result.weaving .caption, .result.weaving .lines, .result.weaving .result-actions, .result.weaving .notes, .result.weaving .more-list, .result.weaving #all-lines, .result.weaving .ear { display: none; }
 .result.demo .result-actions, .result.demo .lines .icon { display: none; }
 
 /* ------------------------------------------------------------------ ovozlarim */

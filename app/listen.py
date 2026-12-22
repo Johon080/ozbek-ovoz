@@ -181,6 +181,92 @@ def shown(words: list[str], text: str) -> list[str]:
     return [own.get(w) or w.replace("\u00f6", "o\u02bb").replace("\u011f", "g\u02bb") for w in words]
 
 
+def distance(a: str, b: str) -> int:
+    """Nechta harf farq qiladi (almashgan, tushgan, qo'shilgan)."""
+    row, other, at = np.arange(len(b) + 1), np.array([ord(c) for c in b]), np.arange(len(b) + 1)
+    for i, c in enumerate(a, 1):
+        row = np.concatenate([[i], np.minimum(row[1:] + 1, row[:-1] + (other != ord(c)))])
+        row = np.minimum.accumulate(row - at) + at                # qo'shilgan harf: chapdan bittalab
+    return int(row[-1])
+
+
+# ---------------------------------------------------------------------- sonlar: summa so'zma-so'z to'g'ri aytilishi shart
+NUMBERS = ("nol", "bir", "ikki", "uch", "to'rt", "besh", "olti", "yetti", "sakkiz", "to'qqiz", "o'n", "yigirma", "o'ttiz", "qirq", "ellik",
+           "oltmish", "yetmish", "sakson", "to'qson", "yuz", "ming", "million", "milliard", "trillion", "butun", "yarim")
+_COUNT = sorted(map(letters, NUMBERS), key=len, reverse=True)
+_TAIL = re.compile(r"(?:ta(?:si|dan|cha|lik|ga|ni)?|lab|lik|lar|ga|ka|ni|ning|dan|da|i(?:ga|ni|ning|dan|da)|ovi?|gacha|dagi|i?n(?:ch?)?|i?nchi\w*"
+                   r"|(?:f?oiz|s\u00f6m|dollar)\w*)?")
+LARGE = {"ming", "million", "milliard", "trillion"}
+_SHORT = {"t\u00f6qq": "t\u00f6qqiz", "\u00f6tt": "\u00f6ttiz", "sakk": "sakkiz"}             # tez aytilganda oxiri yutiladi: "to'qq yuz", "o'tt sakkiz"
+
+
+def _count(word: str) -> list[str]:
+    """So'zdagi sonlar. Tinglovchi ularni ba'zan qo'shib yozadi: "to'qqizing" - to'qqiz ming, "elligolti" - ellik olti."""
+    word = _SHORT.get(word) or re.sub(r"^ellig(?:i$)?", "ellik", word)
+    for n in _COUNT:
+        if word.startswith(n):
+            rest = word[len(n):]
+            if _TAIL.fullmatch(rest):
+                return [n]
+            if rest == "ing":
+                return [n, "ming"]
+            if more := _count(rest):
+                return [n, *more]
+    if len(word) >= 5:                                             # "milliyard", "oltmsh": bitta harfi boshqacha yozilgan
+        return next(([n] for n in _COUNT if len(n) >= 5 and n[0] == word[0] and abs(len(n) - len(word)) < 2 and distance(n, word) < 2), [])
+    return []
+
+
+def counts(words: list[str]) -> list[str]:
+    """So'zlardagi hamma sonlar, tartib bilan."""
+    return [n for w in words for n in _count(w)]
+
+
+def begins(part: str) -> list[str]:
+    """Shu harflar bilan boshlanadigan son so'zlari: "ik" - ikki."""
+    return [n for n in _COUNT if n.startswith(part)]
+
+
+def numbers(words: list[str], own: set[str] | None = None) -> list[str]:
+    """Matndagi sonlar ketma-ketligi. "Bir ming" bilan "ming", "ikki yarim" bilan "ikki butun o'ndan besh" bir xil, yolg'iz "bir" son emas.
+
+    "Milliard"ni lokal tinglovchi turlicha yozadi: "milli dard", "milli ard", "milard", "millia" ("million" bunday yozilmaydi).
+    own - eshitilganini tekshirishda matnning o'z so'zlari: "milliy dars" son emas."""
+    out: list[str] = []
+    run: list[str] = []
+    rest = [*words, ""]
+    while rest:
+        n, w = _count(rest[0]), rest.pop(0)
+        if not n and own is not None and w not in own and (m := re.fullmatch(r"mil+(?!ion)(\w{0,6})", w)):
+            if re.search("[ard]", m[1]):
+                n = ["milliard"]
+            elif m[1][:1] == "i" and rest and len(rest[0]) <= 5 and re.search("[rd]", rest[0]) and rest[0] not in own and not _count(rest[0]):
+                n = ["milliard"]
+                rest.pop(0)
+        if n:
+            run += n
+            continue
+        if run != ["bir"]:
+            run = " ".join(run).replace("butun \u00f6n besh", "yarim").replace("nol yarim", "yarim").split()
+            out += [x for i, x in enumerate(run)
+                    if not (x == "bir" and run[i + 1:i + 2] in (["ming"], ["yuz"]) and (not i or run[i - 1] in LARGE))]
+        run = []
+    return out
+
+
+def counting(text: str) -> float:
+    """Matn harflarining qancha qismi son so'zlarida: "narxi olti ming so'm" - 0,5. Bitta so'zli son ("ikki yil") hisobga olinmaydi - 0."""
+    words = _words(text)
+    sizes = [len(w) for w in words if _count(w)]
+    return sum(sizes) / sum(map(len, words)) if len(sizes) > 1 else 0.0
+
+
+def miscounted(text: str, heard: list[Word]) -> bool:
+    """Sonlar matndagidan boshqacha eshitildimi."""
+    want = _words(text)
+    return numbers(want) != numbers(_words(_heard_text(heard)), set(want))
+
+
 def _heard_text(words: list[Word]) -> str:
     """Tanish modeli sonlarni raqam bilan yozadi (40, 30%): ularni ham biz o'qigandek so'zga aylantiramiz."""
     return normalize(" ".join(w.text for w in words))
@@ -280,6 +366,8 @@ def check(x: np.ndarray, rate: int, texts: list[str], words: list[Word] | None, 
         r.faults.append("ortiqcha yoki takror soʻz")
     elif r.extra:
         r.notes.append("ortiqcha soʻz boʻlishi mumkin")
+    if miscounted(" ".join(texts), words):
+        r.faults.append(NUMBER)
     if words and not any("<" in t for t in texts):                 # bitta so'zga juda uzun ovoz: g'o'ldirash yoki takror
         act = np.concatenate([[0.0], np.cumsum(activity(x, rate)) * 0.01])
         marks = [w.start for w in words] + [dur]
@@ -290,6 +378,7 @@ def check(x: np.ndarray, rate: int, texts: list[str], words: list[Word] | None, 
 
 
 LOST = "soʻz tushib qolgan"
+NUMBER = "son yoki summa boshqacha eshitildi"
 
 
 def serious(missing: list[str], text: str) -> bool:
@@ -297,7 +386,7 @@ def serious(missing: list[str], text: str) -> bool:
     return len(missing) >= 2 or sum(map(len, missing)) >= 4 or (bool(missing) and len(_words(text)) <= len(missing))
 
 
-WORD_FAULTS = {LOST, "ortiqcha yoki takror soʻz"}
+WORD_FAULTS = {LOST, "ortiqcha yoki takror soʻz", NUMBER}
 
 
 async def inspect(x: np.ndarray, rate: int, texts: list[str], *, quiet_style: bool = False, loud_style: bool = False,
