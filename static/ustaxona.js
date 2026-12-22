@@ -316,6 +316,7 @@ function watchModels() {
 async function modelDo(name, method) {
   try {
     await api(`/api/models/${name}`, { method });
+    if (method === "POST") fault("");
     const mine = STATUS.engines.find((e) => e.local);
     mine.models = (await api("/api/models")).models;
     drawModels();

@@ -544,6 +544,23 @@ def test_personal_computer_shows_one_library_everywhere(client, monkeypatch):
     assert client.delete(f"/api/projects/{project['id']}").json() == {"ok": True}
 
 
+def test_own_computer_queues_new_jobs(client, local, monkeypatch):
+    """Shaxsiy kompyuterda «kutib turing» yo'q: yangi matnlar navbatga turadi va hammasi tayyor bo'ladi."""
+    local.slow = 0.02
+    texts = [f"Bu {w} matn, uni navbat bilan o'qiydi." for w in ("birinchi", "ikkinchi", "uchinchi", "to'rtinchi", "beshinchi", "oltinchi")]
+    start = lambda: [client.post("/api/jobs", json={"text": t, "engine": "gapiring"}) for t in texts]
+    assert {r.status_code for r in start()} == {202, 429}                                    # umumiy saytda bittaga ikkitadan
+    while any(j.active for j in studio.jobs.values()):
+        time.sleep(0.05)
+    monkeypatch.setattr(settings, "PERSONAL", True)
+    made = start()
+    assert {r.status_code for r in made} == {202} and any(r.json()["ahead"] for r in made)
+    end, ids = time.time() + 30, [r.json()["id"] for r in made]
+    while time.time() < end and any(client.get(f"/api/jobs/{i}").json()["state"] != "done" for i in ids):
+        time.sleep(0.1)
+    assert [client.get(f"/api/jobs/{i}").json()["state"] for i in ids] == ["done"] * 6
+
+
 def test_short_rest_paths(client):
     h = client.get("/api/v1/health").json()
     assert h["ok"] and h["engines"]["gapiring"]["local"] and set(h["engines"]["gapiring"]["models"]) == {"tez", "toliq", "yengil"}

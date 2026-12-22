@@ -68,7 +68,7 @@ Malika: [yordamchi samimiy] Unda bugun choyga kel, maza qilib gaplashamiz.` },
 const starts = () => (local() ? LOCAL_STARTS : STARTS);
 const CHIPS = [
   ["Hammasi", () => true], ["Sevimli", (v) => S.stars.has(v.id)],
-  ["Ayol", (v) => v.gender === "ayol"], ["Erkak", (v) => v.gender === "erkak"], ["Bola", (v) => v.gender === "bola"],
+  ["Ayol", (v) => v.gender === "ayol"], ["Erkak", (v) => v.gender === "erkak"], ["Bolalar", (v) => v.gender === "bola"],
 ];
 /* Yosh toifalari toʻliq turadi: bunday ovoz boʻlmasa, sahifa buni yashirmaydi va nima qilish mumkinligini aytadi */
 const AGES = [["ogil", "Oʻgʻil bola"], ["qiz", "Qiz bola"], ["osmir", "Oʻsmir"], ["yosh", "Yosh"], ["orta", "Oʻrta yosh"], ["katta", "Katta yosh"], ["bobo", "Bobo"], ["buvi", "Buvi"]];
@@ -937,6 +937,7 @@ async function run(req, redo, base) {
     S.job = null;
     restoreResult();
     fault(e.code === "offline" ? "Internet uzildi. Matningiz saqlangan. Ulanib, qayta bosing." : e.message);
+    if (e.code === "model" && !$("#model-card").hidden) $("#model-card").scrollIntoView({ block: "center", behavior: calmMotion.matches ? "auto" : "smooth" });
   }
 }
 

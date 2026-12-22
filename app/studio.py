@@ -132,6 +132,7 @@ MAX_PAUSES = 300_000                             # bitta matndagi pauzalar jami,
 
 # ====================================================================== ish (fonda)
 RUNNING, WAITING, EACH = 2, 8, 2                 # bir vaqtda ishlaydi, navbatda turadi, bitta mehmonga
+OWN_QUEUE = 100                                  # o'z kompyuterida (PERSONAL): hammasi navbatga turadi
 SMALL = 700                                      # MB: shundan kichik serverda ishlar bittadan bajariladi
 
 
@@ -487,6 +488,10 @@ def _place(owner: str, address: str, req: JobRequest) -> Job | None:
     for j in active:
         if j.owner == owner and j.req == req:
             return j
+    if settings.PERSONAL:
+        if len(active) >= OWN_QUEUE:
+            raise HTTPException(503, "Hozir navbat to\u02bbla. Bir daqiqadan keyin qayta bosing.")
+        return None
     if sum(j.owner == owner for j in active) >= EACH or sum(j.address == address for j in active) >= 2 * EACH:
         raise HTTPException(429, "Oldingi audio hali tayyorlanyapti. Tugashini kuting yoki to\u02bbxtating.")
     if len(active) >= RUNNING + WAITING:
