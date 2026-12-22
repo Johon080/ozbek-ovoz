@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import gc
 import hashlib
 import importlib.metadata
 import importlib.util
@@ -38,9 +37,11 @@ from ..audio import to_int16
 from ..config import settings
 from ..cutter import activity
 from ..emotions import EMOTIONS, EVENTS, Dialect, Segment, fold
+from ..memory import give_back
 from ..manners import GROUPS, HEARD, MANNERS, SOUNDS, TONES, WEAK, preset_list
 from . import saida
 from .base import EMPTY, RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, http
+from .cores import threads, tune
 
 log = logging.getLogger("ozbek-ovoz.gapiring")
 VERSION = "0.2.1"                                    # shu versiyada sinalgan: boshqasining buyruqlari farq qilishi mumkin
@@ -107,6 +108,20 @@ SAIDA = Quality("saida", "Saida ovozi", "silero", "", "Silero: alohida ayol ovoz
                 saida.REPO, saida.REVISION, "silero", "saida")
 MODELS = QUALITIES | {SAIDA.key: SAIDA}
 DEFAULT_QUALITY = "tez"
+
+
+def offered() -> list[str]:
+    """Saytda taklif qilinadigan modellar: GAPIRING_MODELS (kichik serverda «yengil,saida»), bo'sh bo'lsa hammasi."""
+    some = [k for k in MODELS if k in settings.GAPIRING_MODELS]
+    return some if any(k in QUALITIES for k in some) else list(MODELS)
+
+
+def usual() -> str:
+    """Odatdagi model: «tez», u taklif qilinmasa birinchisi."""
+    some = [k for k in offered() if k in QUALITIES]
+    return DEFAULT_QUALITY if DEFAULT_QUALITY in some else some[0]
+
+
 # Sur'at belgisi faqat shu uslublarda modelning o'zida bor; qolganida tayyor ovoz ozgina tezlatiladi yoki sekinlatiladi
 _PACED = {"operator": ("neutral", "warm", "cheerful", "calm", "persuasive"), "assistant": ("neutral", "warm", "cheerful", "calm"),
           "assistant_formal": ("neutral", "warm", "cheerful", "calm")}
@@ -307,26 +322,27 @@ class Speaker:
         self.quality = ""
         self.saida: saida.Saida | None = None         # yengil: asosiy model bilan birga turaveradi (dialogda almashib o'qiladi)
         self.rate: dict[str, float] = {}              # sifat -> o'lchangan tezlik
+        self.used = time.monotonic()
 
     def load(self, folder: Path, q: Quality, own: bool = False):
-        key = (str(folder), q.precision)
+        key, self.used = (str(folder), q.precision), time.monotonic()
         if self.key == key:
             return self.tts
         self.tts, self.key, self.quality = None, None, ""
-        gc.collect()                                  # eskisi xotiradan ketgandan keyingina yangisi yuklanadi
+        give_back()                                   # eskisi xotiradan ketgandan keyingina yangisi yuklanadi
         started = time.perf_counter()
         os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
         os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
         from gapiring import Gapiring, engine
         ort = engine.ort
-        if not isinstance(ort, SimpleNamespace):      # xotira zaxirasi o'chiriladi: 110 MB kam, tezligi o'sha
+        if not isinstance(ort, SimpleNamespace):      # paket sozlamasini tashqaridan qabul qilmaydi
 
             def session(path, options, **kw):
-                options.enable_cpu_mem_arena = False
+                tune(options)
                 return ort.InferenceSession(path, options, **kw)
             engine.ort = SimpleNamespace(InferenceSession=session, SessionOptions=ort.SessionOptions,
                                          GraphOptimizationLevel=ort.GraphOptimizationLevel)
-        self.tts = Gapiring(q.model, precision=q.precision, threads=settings.GAPIRING_THREADS, normalize=None, path=folder)
+        self.tts = Gapiring(q.model, precision=q.precision, threads=threads(), normalize=None, path=folder)
         self.key, self.quality = key, "" if own else q.key
         log.info("Gapiring xotirada: %s, %.1f soniyada yuklandi", q.key if not own else folder.name, time.perf_counter() - started)
         return self.tts
@@ -342,7 +358,7 @@ class Speaker:
             if stop.is_set():
                 raise Stopped
             out.append(piece)
-        x = np.concatenate(out) if out else np.zeros(0, np.float32)
+        x, self.used = np.concatenate(out) if out else np.zeros(0, np.float32), time.monotonic()
         if self.quality and len(x) > RATE:
             now = len(x) / RATE / max(1e-3, time.perf_counter() - started)
             self.rate[self.quality] = 0.8 * self.rate.get(self.quality, now) + 0.2 * now
@@ -350,12 +366,19 @@ class Speaker:
 
     def say_saida(self, folder: Path, text: str, pace: str | None, seed: int) -> np.ndarray:
         if self.saida is None or self.saida.folder != folder:
-            self.saida = saida.Saida(folder, settings.GAPIRING_THREADS)
+            self.saida = saida.Saida(folder)
+        self.used = time.monotonic()
         return self.saida.say(text, pace, seed)
+
+    def rest(self, seconds: float) -> None:
+        """Shuncha vaqt ishlatilmagan modelni xotiradan bo'shatadi: keyingi ovozda bir-ikki soniyada qaytadi."""
+        if (self.tts or self.saida) and time.monotonic() - self.used >= seconds:
+            self.forget()
+            log.info("Gapiring xotiradan bo'shatildi")
 
     def forget(self) -> None:
         self.tts, self.key, self.quality, self.saida = None, None, "", None
-        gc.collect()
+        give_back()
 
 
 # ====================================================================== dvigatel
@@ -403,7 +426,7 @@ class GapiringEngine(TTSEngine):
     credit = CREDIT
     model_name = "Gapiring Large V2"
     license_url = "https://creativecommons.org/licenses/by/4.0/"
-    description = "Haqiqiy o\u02bbzbekcha ovoz, shu kompyuterda ishlaydi: bepul, limitsiz, internetsiz."
+    description = "Haqiqiy o\u02bbzbekcha ovoz. Saytning o\u02bbzida ishlaydi: kalit, to\u02bblov va tashqi xizmat kerak emas."
     default_style = "assistant-neutral"
     dialect = Dialect(styles={fold(m.write): k for k, m in MANNERS.items()}, write={k: m.write for k, m in MANNERS.items()},
                       tones=TONES, sounds=SOUNDS, weak=WEAK, usual=default_style, paces=True)
@@ -415,7 +438,7 @@ class GapiringEngine(TTSEngine):
     # ------------------------------------------------------------------ holati
     @property
     def max_chars(self) -> int:
-        return settings.LOCAL_MAX_CHARS
+        return settings.LOCAL_MAX_CHARS if settings.PERSONAL else settings.MAX_TTS_CHARS
 
     def trouble(self) -> str:
         if self._trouble is None:
@@ -426,16 +449,16 @@ class GapiringEngine(TTSEngine):
         return not self.trouble()
 
     def models(self) -> list[dict]:
-        return [self.store.status(k) | {"loaded": self.speaker.quality == k or k == "saida" and self.speaker.saida is not None} for k in MODELS]
+        return [self.store.status(k) | {"loaded": self.speaker.quality == k or k == "saida" and self.speaker.saida is not None} for k in offered()]
 
     def info(self) -> dict:
-        return super().info() | {"trouble": self.trouble(), "models": self.models(), "version": VERSION, "default_model": DEFAULT_QUALITY,
+        return super().info() | {"trouble": self.trouble(), "models": self.models(), "version": VERSION, "default_model": usual(),
                                  "source": f"https://huggingface.co/{REPO}"}
 
     def quality(self, name: str | None) -> str:
         if not name:
-            return DEFAULT_QUALITY
-        if name not in QUALITIES:
+            return usual()
+        if name not in QUALITIES or name not in offered():
             raise TTSError(f"\u00ab{name}\u00bb degan model yo\u02bbq.", "text")
         return name
 
@@ -449,6 +472,8 @@ class GapiringEngine(TTSEngine):
         state = self.store.status(quality)
         if state["state"] == "loading":
             raise TTSError(f"Model yuklab olinyapti: {round(100 * state['progress'])}%. Tugashi bilan ovozlashtirish mumkin.", "model")
+        if not settings.PERSONAL:                     # umumiy serverda mehmon modelni o'zi yuklay olmaydi
+            raise TTSError("Bu ovoz serverda hali tayyor emas. Hozircha boshqa ovozni tanlang.", "model")
         raise TTSError(f"\u00ab{state['label']}\u00bb modeli hali yuklab olinmagan ({state['mb']} MB). Uni bir marta yuklab oling.", "model")
 
     def lacking(self, voices: set[str], model: str | None) -> list[str]:
@@ -460,14 +485,21 @@ class GapiringEngine(TTSEngine):
         """Server yoqilganda: model bor bo'lsa xotiraga olinadi, yo'q bo'lsa fonda yuklab olinadi."""
         if self.trouble():
             return
-        if not self.store.folder(DEFAULT_QUALITY):
-            if not settings.GAPIRING_AUTO_DOWNLOAD:
-                return
-            self.store.start(DEFAULT_QUALITY)
-            await self.store.wait(DEFAULT_QUALITY)
-        if folder := self.store.folder(DEFAULT_QUALITY):
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(self.speaker.pool, self.speaker.load, folder, QUALITIES[DEFAULT_QUALITY])
+        first, loop = usual(), asyncio.get_running_loop()
+        if settings.GAPIRING_AUTO_DOWNLOAD:                 # ro'yxat aniq berilgan bo'lsa hammasi, aks holda faqat odatdagisi
+            for k in [first, *(k for k in offered() if settings.GAPIRING_MODELS and k != first)]:
+                if not self.store.folder(k):
+                    self.store.start(k)
+                    await self.store.wait(k)
+        if folder := self.store.folder(first):
+            await loop.run_in_executor(self.speaker.pool, self.speaker.load, folder, QUALITIES[first])
+        while limit := settings.MODEL_IDLE_MINUTES * 60:
+            await asyncio.sleep(min(60, limit))
+            await loop.run_in_executor(self.speaker.pool, self.speaker.rest, limit)
+
+    async def rest(self) -> None:
+        if self.speaker.tts or self.speaker.saida:
+            await asyncio.get_running_loop().run_in_executor(self.speaker.pool, self.speaker.forget)
 
     async def release(self, quality: str) -> None:
         """Shu model xotirada bo'lsa, bo'shatadi (fayli o'chirilishidan oldin)."""
@@ -481,7 +513,7 @@ class GapiringEngine(TTSEngine):
 
     # ------------------------------------------------------------------ ovozlar va uslublar
     async def voices(self) -> list[Voice]:
-        ours = [replace(v, here=bool(self.store.folder("saida"))) if v.id == "saida" else v for v in VOICES]
+        ours = [replace(v, here=bool(self.store.folder("saida"))) if v.id == "saida" else v for v in VOICES if v.id != "saida" or "saida" in offered()]
         return [*(v for v in ours if v.real), *(o.voice for o in own_voices().values()), *(v for v in ours if not v.real)]
 
     async def default_voice(self) -> str:
@@ -529,7 +561,7 @@ class GapiringEngine(TTSEngine):
 
     def estimate(self, seconds: float, units: int, model: str) -> float:
         """Shuncha gapli, shuncha soniyalik ovozni tayyorlash vaqti."""
-        q = QUALITIES[model or DEFAULT_QUALITY]
+        q = QUALITIES[model or usual()]
         return (seconds + TAIL * units) / self.speaker.rate.get(q.key, q.speed) + (0 if self.speaker.quality == q.key else 4)
 
     # ------------------------------------------------------------------ o'qish
@@ -628,7 +660,7 @@ PACE = {"operator-neutral": 1.15, "operator-warm": 1.24, "operator-cheerful": 1.
 def _clip(x: np.ndarray, unit: Unit, seed: int) -> Clip:
     """Model bergan ovoz -> bo'lak: boshidagi ortiqcha jimlik kesiladi, oxiridagisi tabiiy pauza bo'lib qoladi."""
     from .render import captions
-    model = f"{unit.model or DEFAULT_QUALITY}:{seed}"
+    model = f"{unit.model or usual()}:{seed}"
     if not len(x):
         return Clip(EMPTY, model=model, faults=["bo\u02bbsh audio"], score=100.0)
     peak = float(np.abs(x).max())

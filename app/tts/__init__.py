@@ -50,6 +50,7 @@ def get_engine(name: str) -> TTSEngine:
     return eng
 
 
+LONG = 240                                           # soniya: kam xotirali serverda shundan uzun audioni yig'ishga joy bo'shatiladi
 Stock = list[tuple[tuple[str, ...], list[Clip]]]     # oldingi audiodagi gaplar: (kalitlar, ovozi)
 
 
@@ -174,6 +175,9 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
             clips[i] = clip
     if on_progress:
         on_progress(total, total, "yigish")
+    if settings.TIGHT and sum(len(c.pcm) for c in clips) > LONG * RATE:
+        for e in ENGINES.values():
+            await e.rest()
     plain = only == "asl"
     if plain:
         music, ambience = None, None

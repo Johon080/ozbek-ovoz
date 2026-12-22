@@ -4,6 +4,8 @@
 # uv pip'dan bir necha barobar tez; ishlamay qolsa, oddiy pip oʻrnatadi.
 set -e
 LIBS="-r requirements.lock imageio-ffmpeg==0.8.2"
+# Saytning oʻz serverida ishlaydigan ovoz soʻralgan boʻlsa (masalan GAPIRING_MODELS=yengil,saida), uning kutubxonalari ham
+if [ -n "$GAPIRING_MODELS" ]; then LIBS="-r requirements-lokal.lock"; fi
 PIP="pip install -q --no-cache-dir --root-user-action=ignore --disable-pip-version-check"
 { $PIP uv==0.11.32 && uv pip install -q --system --no-cache $LIBS; } || $PIP $LIBS || $PIP -r requirements.txt imageio-ffmpeg
 FFMPEG_BIN=$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')

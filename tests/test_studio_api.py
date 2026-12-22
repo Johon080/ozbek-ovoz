@@ -406,7 +406,7 @@ def test_small_server_works_one_by_one(google, tmp_path, monkeypatch):
         assert [wait(c, k)["state"] for k in ids] == ["done", "done"]
     monkeypatch.setattr(studio, "memory_mb", lambda: 1000)
     with TestClient(main.app):
-        assert studio.RUNNING == 2
+        assert studio.RUNNING == 2 and settings.TIGHT is False
 
 
 def test_music(client, google):

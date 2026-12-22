@@ -277,7 +277,7 @@ const modelChosen = () => models().find((m) => m.key === (S.set.model || system(
 const modelNow = () => models().find((m) => m.voice && m.state !== "ready" && (m.voice === S.set.voice || ((S.check && S.check.needs) || []).includes(m.key))) || modelChosen();
 function drawModels() {
   const list = models(), box = $("#models");
-  $("#models-set").hidden = !list.length;
+  $("#models-set").hidden = !list.length || (!STATUS.personal && list.filter((m) => !m.voice).length < 2);      // mehmon faqat tanlaydi
   const at = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.model || document.activeElement.value : "";
   box.innerHTML = list.map((m) => {
     const on = m === modelChosen(), pct = Math.round(m.progress * 100);
@@ -297,7 +297,7 @@ function drawModelCard() {
   box.hidden = !m || m.state === "ready";
   if (!box.hidden) {
     const pct = Math.round(m.progress * 100);
-    const said = m.state === "loading" ? `<p><b>${m.voice ? "Saida ovozi" : "Gapiring modeli"} yuklab olinyapti: ${pct}%</b> Bu bir marta, ${fmtNum(m.mb)} MB. Keyin internetsiz ham ishlaydi, matningiz kompyuterdan chiqmaydi.</p>`
+    const said = !STATUS.personal ? `<p><b>${m.voice ? "Saida ovozi" : "Gapiring"} hali tayyor emas.</b> ${m.state === "loading" ? "Server uni yuklab olyapti, birozdan keyin ochiladi." : "Hozircha boshqa ovozni tanlang."}</p>` : m.state === "loading" ? `<p><b>${m.voice ? "Saida ovozi" : "Gapiring modeli"} yuklab olinyapti: ${pct}%</b> Bu bir marta, ${fmtNum(m.mb)} MB. Keyin internetsiz ham ishlaydi, matningiz kompyuterdan chiqmaydi.</p>`
       : m.state === "error" ? `<p><b>Model yuklanmadi.</b> ${esc(m.error)}</p>` : `<p><b>${m.voice ? "Saida ovozini" : "Gapiring modelini"} bir marta yuklab olish kerak: ${fmtNum(m.mb)} MB.</b> Keyin internetsiz, bepul va cheksiz ishlaydi.</p>`;
     const html = `${said}${m.state === "loading" ? `<progress max="100" value="${pct}">${pct}%</progress>` : STATUS.personal ? `<button type="button" class="btn" data-model="${m.key}">${m.state === "error" ? "Qayta urinish" : "Yuklab olish"}</button>` : ""}`;
     if (box.innerHTML !== html) box.innerHTML = html;
@@ -315,7 +315,7 @@ function watchModels() {
       for (const m of ready) for (const v of S.voices) if (v.id === m.voice) v.here = true;
       if (ready.length) { if (S.check) S.check.needs = []; drawVoices(); check(); }
       drawModels();
-      if (ready.length) toast(ready[0].voice ? "Saida ovozi tayyor. Endi internetsiz ham ishlaydi." : "Gapiring modeli tayyor. Endi internetsiz ham ishlaydi.", "info", 6000);
+      if (ready.length) toast(!STATUS.personal ? "Ovoz tayyor." : ready[0].voice ? "Saida ovozi tayyor. Endi internetsiz ham ishlaydi." : "Gapiring modeli tayyor. Endi internetsiz ham ishlaydi.", "info", 6000);
     } catch (e) { watchModels(); }
   }, 1000);
 }
@@ -439,7 +439,7 @@ function setupWorkshop() {
     const m = models().find((x) => x.key === e.target.value);
     S.set.model = m.key === system().default_model ? "" : m.key;
     changed();
-    if (m.state === "absent" || m.state === "error") toast(`Bu modelni bir marta yuklab olish kerak: ${fmtNum(m.mb)} MB.`, "info", 7000, { label: "Yuklab olish", run: () => modelDo(m.key, "POST") });
+    if (STATUS.personal && (m.state === "absent" || m.state === "error")) toast(`Bu modelni bir marta yuklab olish kerak: ${fmtNum(m.mb)} MB.`, "info", 7000, { label: "Yuklab olish", run: () => modelDo(m.key, "POST") });
   });
   for (const id of ["#models", "#model-card"]) $(id).addEventListener("click", (e) => {
     const b = e.target.closest("button");

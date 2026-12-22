@@ -13,6 +13,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .cores import threads, tune
+
 REPO, REVISION = "LeCogito/tts-silero-v5-cis-base", "7b3ff43adae1223c4feb135e428a9fc23e267ddc"       # shu modelning ONNX nusxasi
 FILES = {
     "acoustic.opt.onnx": (30324992, "5f06be65f465ebe4eea53ca36a045fb05970fcb3796cf98e876bf5c10338d265"),
@@ -80,10 +82,11 @@ _HALF = np.sinc(0.48 * (np.arange(95) - 47)) * 0.48 * np.kaiser(95, 7)          
 class Saida:
     """Xotiradagi model (200 MB atrofida)."""
 
-    def __init__(self, folder: Path, threads: int):
+    def __init__(self, folder: Path):
         import onnxruntime as ort
         options = ort.SessionOptions()
-        options.intra_op_num_threads, options.inter_op_num_threads, options.enable_cpu_mem_arena = threads, 1, False
+        options.intra_op_num_threads, options.inter_op_num_threads = threads(), 1
+        tune(options)
         self.folder = folder
         front = json.loads((folder / "frontend.json").read_text(encoding="utf-8"))
         self.ids: dict[str, int] = front["symbol_to_id"]

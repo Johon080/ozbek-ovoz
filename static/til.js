@@ -108,6 +108,8 @@ const Til = (() => {
     "Tuzatish": "Исправить", "tushunarsiz.": "— непонятная метка. Может быть,", "boʻlsa kerak.": "?", "tushunarsiz, oʻqilmaydi.": "— непонятная метка, прочитана не будет.",
     "Gapiring modelida yoʻq: shu joy oddiy oʻqiladi, soxta effekt qoʻyilmaydi.": "нет в модели Gapiring: это место прочитается обычно, без поддельного эффекта.", "Gapiringda koʻpincha eshitilmaydi.": "в Gapiring чаще всего не слышно.",
     /* model */
+    "saytning oʻz serverida": "на сервере сайта", "bepul, saytning oʻz serverida": "бесплатно, на сервере сайта", "Saida ovozi hali tayyor emas.": "Голос Saida ещё не готов.", "Gapiring hali tayyor emas.": "Gapiring ещё не готов.", "Ovoz tayyor.": "Голос готов.", "Bu ovoz serverda hali tayyor emas. Hozircha boshqa ovozni tanlang.": "Этот голос на сервере ещё не готов. Пока выберите другой.",
+    "Server uni yuklab olyapti, birozdan keyin ochiladi.": "Сервер его загружает, скоро откроется.", "Hozircha boshqa ovozni tanlang.": "Пока выберите другой голос.",
     "Bu bir marta,": "Это один раз,", "Model yuklanmadi.": "Модель не загрузилась.", "Keyin internetsiz, bepul va cheksiz ishlaydi.": "Потом работает без интернета, бесплатно и без лимита.", "Qayta urinish": "Повторить", "Gapiring modeli tayyor. Endi internetsiz ham ishlaydi.": "Модель Gapiring готова. Теперь работает и без интернета.",
     "Saida ovozi tayyor. Endi internetsiz ham ishlaydi.": "Голос Saida готов. Теперь работает и без интернета.", "Saida ovozi": "Голос Saida", "Silero: alohida ayol ovozi, juda yengil va tez": "Silero: отдельный женский голос, очень лёгкий и быстрый",
     "aniq va ravon": "чётко и гладко", "uslubi bitta": "один стиль", "hali yuklanmagan": "ещё не загружен", ". Saida:": ". Saida:",

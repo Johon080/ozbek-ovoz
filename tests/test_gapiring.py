@@ -17,7 +17,7 @@ from app.emotions import EMOTIONS, EVENTS, fold, parse_script, tone_names
 from app.listen import letters
 from app.scene import AMBIENCE, EFFECTS
 from app.tts import ALL_ENGINES, get_engine, make_plan, render
-from app.tts import gapiring as g, saida
+from app.tts import cores, gapiring as g, saida
 from app.tone import shape
 from app.tts.base import RATE, TTSError, close_http
 
@@ -164,6 +164,7 @@ def test_saida_reads_plainly_and_says_so(local):
 
 
 def test_saida_needs_its_own_model(local, monkeypatch):
+    monkeypatch.setattr(settings, "PERSONAL", True)
     monkeypatch.setattr(ENGINE.store, "folder", lambda q: None if q == "saida" else "shu yerda")
     ENGINE.ready("tez", "f1")
     with pytest.raises(TTSError, match="Saida ovozi.*yuklab olinmagan"):
@@ -274,6 +275,9 @@ def test_tracks_are_separate(local, tmp_path):
 
 def test_model_not_ready_is_explained(local, monkeypatch):
     monkeypatch.setattr(ENGINE.store, "folder", lambda q: None)
+    with pytest.raises(TTSError, match="serverda hali tayyor emas"):                    # umumiy serverda mehmon uni yuklay olmaydi
+        ENGINE.ready("tez")
+    monkeypatch.setattr(settings, "PERSONAL", True)
     with pytest.raises(TTSError, match="yuklab olinmagan") as e:
         asyncio.run(_render("Salom."))
     assert e.value.code == "model"
@@ -468,6 +472,8 @@ def make(client, text="Salom. Bugun havo yaxshi.", **k):
 
 def test_local_voice_has_no_limits(client, local, monkeypatch):
     monkeypatch.setenv("RAILWAY_ENVIRONMENT", "sinov")
+    monkeypatch.setattr(settings, "PERSONAL", True)
+    client.base_url = "http://localhost"
     monkeypatch.setattr(studio.day_limiter, "limit", 10)
     text = "Bugun havo juda yaxshi. " * 1000
     assert len(text) > settings.MAX_TTS_CHARS
@@ -479,7 +485,7 @@ def test_local_voice_has_no_limits(client, local, monkeypatch):
 def test_no_silent_switch_to_paid_service(client, local, monkeypatch):
     monkeypatch.setattr(ENGINE.store, "folder", lambda q: None)
     r = client.post("/api/jobs", json={"text": "Salom.", "engine": "gapiring"})
-    assert r.status_code == 409 and r.json()["code"] == "model" and "yuklab oling" in r.json()["detail"]
+    assert r.status_code == 409 and r.json()["code"] == "model" and "hali tayyor emas" in r.json()["detail"]
     assert client.post("/api/check", json={"text": "Salom.", "engine": "gapiring"}).json()["problem"] == ""
     assert client.post("/api/jobs", json={"text": "Salom.", "engine": "gemini"}).status_code == 503
 
@@ -557,6 +563,107 @@ def test_models_can_be_managed(client, monkeypatch):
     monkeypatch.setattr(ENGINE.store, "remove", busy)
     r = client.delete("/api/models/toliq")
     assert r.status_code == 409 and "band" in r.json()["detail"]
+
+
+def test_public_server_shares_the_local_voice_fairly(client, monkeypatch):
+    """Umumiy serverda bitta mehmon protsessorni band qilib qo'ymasin; lokal ovoz Google limitidan yemaydi."""
+    monkeypatch.setattr(studio.day_limiter, "limit", 40)
+    ask = lambda text, **kw: client.post("/api/jobs", json={"text": text, "engine": "gapiring", **kw})
+    assert ask("a" * (settings.MAX_TTS_CHARS + 1)).status_code == 400
+    assert ask("Bu matn yigirma belgidan uzun.").status_code == 202
+    r = ask("Yana bitta uzun matn yozildi.")
+    assert r.status_code == 429 and "kunda" in r.json()["detail"]
+    studio.day_limiter.check("testclient", 40)                                          # Google hisobi alohida
+
+
+def test_small_server_offers_only_the_light_models(client, monkeypatch):
+    monkeypatch.setattr(settings, "GAPIRING_MODELS", ["yengil", "saida"])
+    m = client.get("/api/models").json()
+    assert m["default"] == "yengil" and [x["key"] for x in m["models"]] == ["yengil", "saida"]
+    engine = next(e for e in client.get("/api/status").json()["engines"] if e["name"] == "gapiring")
+    assert engine["default_model"] == "yengil" and ENGINE.quality(None) == "yengil"
+    with pytest.raises(TTSError):
+        ENGINE.quality("tez")
+    assert client.delete("/api/models/tez").status_code in (403, 404)
+    monkeypatch.setattr(settings, "GAPIRING_MODELS", ["yengil"])
+    assert "saida" not in [v["id"] for v in client.get("/api/voices?engine=gapiring").json()["voices"]]
+    for wrong in ([], ["yo'q"], ["saida"]):                                             # xato yozilsa sayt ovozsiz qolmaydi
+        monkeypatch.setattr(settings, "GAPIRING_MODELS", wrong)
+        assert g.usual() == "tez" and g.offered() == ["tez", "toliq", "yengil", "saida"]
+
+
+def test_listed_models_are_fetched_at_start(monkeypatch):
+    """GAPIRING_MODELS yozilgan serverda hammasi o'zi yuklanadi, yozilmagan kompyuterda faqat odatdagisi."""
+    import asyncio
+    started = []
+    monkeypatch.setattr(settings, "GAPIRING_AUTO_DOWNLOAD", True)
+    monkeypatch.setattr(ENGINE, "_trouble", "")
+    monkeypatch.setattr(ENGINE.store, "folder", lambda q: None)
+    monkeypatch.setattr(ENGINE.store, "start", started.append)
+
+    async def wait(q):
+        return None
+    monkeypatch.setattr(ENGINE.store, "wait", wait)
+    asyncio.run(ENGINE.warm())
+    monkeypatch.setattr(settings, "GAPIRING_MODELS", ["saida", "yengil"])
+    asyncio.run(ENGINE.warm())
+    assert started == ["tez", "yengil", "saida"]
+
+
+def test_few_cores_use_one_thread(tmp_path, monkeypatch):
+    """Konteynerda kompyuterning hamma yadrosi ko'rinadi, lekin berilgani kam: chegara faylidan o'qiladi."""
+    monkeypatch.setattr(cores.os, "sched_getaffinity", lambda _: set(range(8)), raising=False)
+    assert cores.cores(tmp_path) == 8
+    for text, n in (("max 100000\n", 8), ("200000 100000\n", 2), ("bo'sh", 8)):
+        (tmp_path / "cpu.max").write_text(text)
+        assert cores.cores(tmp_path) == n
+    (tmp_path / "cpu.max").unlink()
+    (tmp_path / "cpu").mkdir()
+    (tmp_path / "cpu" / "cpu.cfs_period_us").write_text("100000\n")
+    for quota, n in (("-1\n", 8), ("50000\n", 0.5)):
+        (tmp_path / "cpu" / "cpu.cfs_quota_us").write_text(quota)
+        assert cores.cores(tmp_path) == n
+
+    class Options:
+        def __init__(self):
+            self.said = {}
+
+        def add_session_config_entry(self, key, value):
+            self.said[key] = value
+    for n, count, spin in ((8, 2, False), (4, 2, False), (2, 1, True), (0.5, 1, True)):
+        monkeypatch.setattr(cores, "cores", lambda n=n: n)
+        o = Options()
+        cores.tune(o)
+        assert cores.threads() == count and o.enable_cpu_mem_arena is False
+        assert ("session.intra_op.allow_spinning" in o.said) == spin
+    monkeypatch.setattr(settings, "GAPIRING_THREADS", 3)
+    assert cores.threads() == 3
+
+
+def test_small_server_frees_the_model_before_mixing_a_long_audio(local, monkeypatch):
+    import app.tts as tts
+    freed = []
+
+    async def rest():
+        freed.append(1)
+    monkeypatch.setattr(ENGINE, "rest", rest)
+    asyncio.run(_render("Salom. Yaxshimisiz?"))
+    monkeypatch.setattr(settings, "TIGHT", True)
+    asyncio.run(_render("Salom. Yaxshimisiz?"))
+    assert not freed                                                                    # qisqa audio: model qayta yuklanib o'tirmaydi
+    monkeypatch.setattr(tts, "LONG", 0.1)
+    asyncio.run(_render("Salom. Yaxshimisiz?"))
+    assert freed == [1]
+
+
+def test_idle_model_leaves_the_memory(monkeypatch):
+    s = g.Speaker()
+    s.tts, s.key, s.quality = object(), ("x", "int8"), "yengil"
+    s.rest(60)
+    assert s.tts is not None
+    s.used -= 61
+    s.rest(60)
+    assert s.tts is None and s.key is None
 
 
 def test_projects_are_saved_and_private(client):

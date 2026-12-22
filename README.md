@@ -76,6 +76,8 @@ Serverga 512 MB xotira yetadi: 20 000 belgilik matnda sayt 350 MB gacha oladi. X
 
 \* Server protsessorining 2 ta oqimida (Xeon 2,3 GGs): 1 soniyada necha soniya ovoz tayyor boʻladi. \*\* 28 ta qiyin gap, ikki ovoz; nutqni tanish modeli shunday eshitgan, uning oʻzi ham haqiqiy odam yozuvlarida 4,6% xato qiladi. Toʻliq model aniqroq chiqmadi, shuning uchun odatda «Tez» tanlangan.
 
+**Kichik serverda (Railway va shunga oʻxshash).** Lokal ovozni onlayn saytning oʻzida ham ochsa boʻladi, faqat yengil modellar bilan. Oʻzgaruvchilar: `ENABLED_ENGINES=gapiring,gemini`, `GAPIRING_MODELS=yengil,saida` (ikkalasi 207 MB, birinchi ochilishda oʻzi yuklanadi), `MODEL_IDLE_MINUTES=10` (bekor turgan model xotirani boʻshatadi), 500 MB diskda `RENDER_STORE_MB=140`. Bunday serverda har bir mehmonga bitta matnda 20 000, bir kunda 60 000 belgi beriladi: bitta odam serverni band qilib qoʻymasin. Yadrosi 4 tadan kam serverda model bitta oqimda ishlaydi, bu ikki barobar tezroq.
+
 Hech bir model 100% xatosiz emas. Raqam, sana va summalar «Qanday oʻqiladi» qatorida oldindan koʻrinadi, notoʻgʻri oʻqilgan soʻz talaffuz lugʻatiga yoziladi, bitta gap qayta oʻqitiladi.
 
 **Gapiring nimani qila olmaydi:** pichirlash, baqirish, yigʻlash va hayronlik unda yoʻq, sayt buni aytadi va soxta effekt qoʻymaydi. Haqiqiy bola, bobo yoki buvi ovozi ham yoʻq: ton va tembr oʻzgartirilgan presetlarga «effekt» deb yozilgan. Yangi haqiqiy ovoz qoʻshish: [OVOZ_QOSHISH.md](OVOZ_QOSHISH.md).

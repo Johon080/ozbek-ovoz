@@ -17,7 +17,7 @@ from .config import settings
 from .guard import RateLimiter, admin, admin_strict
 from .library import ID, library, new_id, public_id
 from .tts import DEFAULT_ENGINE, ENGINES, TTSError
-from .tts.gapiring import DEFAULT_QUALITY, MODELS, GapiringEngine
+from .tts.gapiring import GapiringEngine, offered, usual
 
 log = logging.getLogger("ozbek-ovoz.lokal")
 router = APIRouter(dependencies=[Depends(admin)])
@@ -38,7 +38,7 @@ async def keeper(request: Request) -> None:
 
 
 def _known(name: str) -> str:
-    if name not in MODELS:
+    if name not in offered():
         raise HTTPException(404, "Bunday model yo\u02bbq.")
     return name
 
@@ -47,7 +47,7 @@ def _known(name: str) -> str:
 async def api_models():
     """Har bir modelning hajmi, holati (absent | loading | ready | error) va yuklanish foizi."""
     engine = _local()
-    return {"available": engine.available(), "trouble": engine.trouble(), "default": DEFAULT_QUALITY, "models": engine.models()}
+    return {"available": engine.available(), "trouble": engine.trouble(), "default": usual(), "models": engine.models()}
 
 
 @router.post("/api/models/{name}", status_code=202, dependencies=[Depends(keeper)])

@@ -551,7 +551,7 @@ function drawVoices() {
   const list = matching();
   $("#for-role").hidden = !S.role;
   $("#for-role").innerHTML = S.role ? `<b translate="no">${esc(S.role)}</b> uchun ovoz tanlang` : "";
-  const meta = (v) => [v.model || sys.model_name, sys.local ? "shu kompyuterda" : "internet orqali", v.here === false ? "hali yuklanmagan" : "", v.license];
+  const meta = (v) => [v.model || sys.model_name, sys.local ? (STATUS.personal ? "shu kompyuterda" : "saytning oʻz serverida") : "internet orqali", v.here === false ? "hali yuklanmagan" : "", v.license];
   let group = "";
   $("#voices").innerHTML = list.length ? list.map((v) => {
     const head = v.group && v.group !== group ? `<li class="voice-group">${esc(group = v.group)}</li>` : "";
@@ -600,7 +600,8 @@ function pickVoice(id) {
   if ($("#sheet").open) closeSheet();
   else if (S.role) { S.role = ""; drawVoices(); }
   const lack = models().find((m) => m.voice === id && ["absent", "error"].includes(m.state));
-  if (lack) toast(`Bu ovozni bir marta yuklab olish kerak: ${fmtNum(lack.mb)} MB.`, "info", 7000, { label: "Yuklab olish", run: () => modelDo(lack.key, "POST") });
+  if (lack && !STATUS.personal) toast("Saida ovozi hali tayyor emas.", "error");
+  else if (lack) toast(`Bu ovozni bir marta yuklab olish kerak: ${fmtNum(lack.mb)} MB.`, "info", 7000, { label: "Yuklab olish", run: () => modelDo(lack.key, "POST") });
   drawModelCard();
   if (role && document.activeElement === document.body) focusRole(role);
 }
@@ -1382,7 +1383,7 @@ function drawSystems() {
   const box = $("#systems"), list = STATUS.engines;
   box.hidden = list.length < 2;
   if (box.hidden) return;
-  const about = (e) => (e.local ? ["Haqiqiy oʻzbekcha ovoz", e.available ? "bepul, cheksiz, shu kompyuterda" : "hali oʻrnatilmagan"]
+  const about = (e) => (e.local ? ["Haqiqiy oʻzbekcha ovoz", !e.available ? "hali oʻrnatilmagan" : STATUS.personal ? "bepul, cheksiz, shu kompyuterda" : "bepul, saytning oʻz serverida"]
     : ["30 ta ovoz va 10 ta personaj", e.available ? "internet orqali, kunlik limiti bor" : "kalit kiritilmagan"]);
   box.innerHTML = list.map((e) => {
     const on = e.name === engine(), [what, how] = about(e);

@@ -221,6 +221,9 @@ class TTSEngine:
     async def warm(self) -> None:
         """Server yoqilganda bir marta: og'ir tayyorgarlik (modelni xotiraga olish)."""
 
+    async def rest(self) -> None:
+        """Kam xotirali serverda uzun audio yig'ilishidan oldin: modelni xotiradan bo'shatadi."""
+
     async def close(self) -> None:
         """Server o'chayotganda."""
 

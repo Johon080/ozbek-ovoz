@@ -37,6 +37,7 @@ from .cutter import weight
 from .emotions import catalog, strip_tags, tone_names
 from .guard import RateLimiter, admin
 from .library import ID, library, new_id, public_id
+from .memory import give_back, memory_mb
 from .normalize import cyr_to_lat, normalize
 from .scene import AMBIENCE
 from .tts import (DEFAULT_ENGINE, ENGINES, Plan, Render, Stock, TTSError, get_engine, make_plan, reading_changes, render,
@@ -127,6 +128,16 @@ day_limiter = RateLimiter(settings.MAX_DAY_CHARS, 86400,
 
 # Belgilar kam bo'lsa ham so'rov ko'p ketishi mumkin (har qatorda boshqa ovoz): bitta manzil kunlik limitni tugatmasin
 day_requests = RateLimiter(200, 86400, "Bugun juda ko\u02bbp audio tayyorlandi: bir kunlik limit tugadi. Ertaga davom eting.")
+
+
+def spend(engine: TTSEngine, address: str, chars: int) -> None:
+    """Bir kunlik belgilar. O'z kompyuteridagi modelda chegara yo'q; umumiy serverda lokal model alohida hisoblanadi (Google limitiga tegmaydi)."""
+    if not engine.local:
+        day_limiter.check(address, chars)
+    elif not settings.PERSONAL:
+        day_limiter.check(f"lokal {address}", chars)
+
+
 MAX_PAUSES = 300_000                             # bitta matndagi pauzalar jami, ms
 
 
@@ -134,17 +145,6 @@ MAX_PAUSES = 300_000                             # bitta matndagi pauzalar jami,
 RUNNING, WAITING, EACH = 2, 8, 2                 # bir vaqtda ishlaydi, navbatda turadi, bitta mehmonga
 OWN_QUEUE = 100                                  # o'z kompyuterida (PERSONAL): hammasi navbatga turadi
 SMALL = 700                                      # MB: shundan kichik serverda ishlar bittadan bajariladi
-
-
-def memory_mb(files=("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")) -> int | None:
-    """Konteynerga (Railway, Docker) berilgan xotira, MB. Chegara qo'yilmagan bo'lsa None."""
-    for path in files:
-        try:
-            size = int(Path(path).read_text(encoding="ascii"))
-        except (OSError, ValueError):            # bunday fayl yo'q yoki "max"
-            continue
-        return size // 1_000_000 if size < 1 << 40 else None
-    return None
 
 
 @dataclass
@@ -396,6 +396,9 @@ async def _work(job: Job, stock: Stock, redo: set[str], scene: dict, voices: lis
             log.warning("tayyor gaplar saqlanmadi: %s", type(e).__name__)
     job.saved, job.keep = sum(len(k) for k, _ in job.keep), []
     job.finished, job.state = time.time(), state
+    stock = audio = srt = None
+    if len(req.text) > 4000:                                                   # uzun audiodan bo'shagan yuzlab MB darhol tizimga qaytadi
+        await asyncio.to_thread(give_back)
 
 
 def _forget() -> None:
@@ -522,8 +525,7 @@ async def api_start(req: JobRequest, request: Request, owner: str = Depends(visi
         return job_view(same)
     if need and req.engine == "gemini":
         day_requests.check(address, len(make_runs([plan.units[i] for i in need])))
-    if not engine.local:                                                       # shu kompyuterdagi modelda kunlik chegara yo'q
-        day_limiter.check(address, sum(len(plan.units[i].text) for i in need))
+    spend(engine, address, sum(len(plan.units[i].text) for i in need))
     job = Job(new_id(), owner, req, headline(plan), plan.voice, time.time(), estimate(plan, need, engine, req.model),
               total=max(1, plan.chars), address=address)
     jobs[job.id] = job
@@ -782,8 +784,7 @@ async def _once(req: TTSRequest, request: Request) -> Render:
     plan, _ = await _prepare(req)
     engine, scene = get_engine(req.engine), req.scene()
     engine.ready(req.model, plan.voice)
-    if not engine.local:
-        day_limiter.check(address, plan.chars)
+    spend(engine, address, plan.chars)
     async with _turn(req.text):
         return await render(req.text, req.engine, plan.voice, speed=req.tempo(), seconds=req.seconds, **scene, **req.options())
 
@@ -858,7 +859,8 @@ _cleaner: asyncio.Task | None = None
 async def start() -> None:
     global _cleaner, RUNNING
     size = memory_mb()
-    RUNNING = 1 if size and size < SMALL else 2
+    settings.TIGHT = bool(size and size < SMALL)
+    RUNNING = 1 if settings.TIGHT else 2
     log.info("Xotira: %s, bir vaqtda %d ta ish", f"{size} MB" if size else "cheklanmagan", RUNNING)
     _doors()
     await asyncio.to_thread(library.load)
