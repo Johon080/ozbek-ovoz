@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree
 
+import numpy as np
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -26,12 +27,13 @@ from pydantic import BaseModel, Field
 from .audio import AudioError, clean_music, decode_to_pcm, encode_wav
 from .config import settings
 from .cutter import weight
-from .emotions import EMOTIONS, strip_tags
+from .emotions import EMOTIONS, catalog, strip_tags
 from .guard import RateLimiter, admin
 from .library import ID, library, new_id, public_id
 from .normalize import cyr_to_lat, normalize
 from .tts import (DEFAULT_ENGINE, Plan, Render, Stock, TTSError, get_engine, make_plan, reading_changes, render,
                   reuse)
+from .tts.base import RATE
 from .tts.gemini import PACE, clock, limited_until
 from .web import STATIC, asset, client_ip, read_limited
 
@@ -234,6 +236,15 @@ def _music(req: TTSRequest) -> bytes | None:
         raise HTTPException(400, "Fon musiqasi serverda qolmagan. Faylni qayta tanlang.")
 
 
+def peaks(r: Render, n: int = 640) -> list[int]:
+    """To'lqin rasmi uchun balandliklar, 0-100: telefon audioni o'zi ochib hisoblamasin."""
+    x, size = r.track.pcm, r.duration * RATE * r.speed / n                         # tayyor audiodagi bitta ustun - trekda shuncha
+    edges = np.minimum((np.arange(n + 1) * size).astype(int), len(x))
+    power = np.concatenate([[0.0], np.cumsum(np.square(x, dtype=np.float64))])[edges]
+    rms = np.sqrt(np.maximum(np.diff(power), 0) / max(size, 1))
+    return [int(v) for v in np.round(100 * (rms / max(rms.max(), 1e-6)) ** 0.75)]
+
+
 def make_meta(rid: str, owner: str, req: TTSRequest, r: Render, voices: list, base: dict | None) -> dict:
     names = {v.id: v.name for v in voices}
     used = list(dict.fromkeys(u.voice for u in r.plan.units))
@@ -250,7 +261,7 @@ def make_meta(rid: str, owner: str, req: TTSRequest, r: Render, voices: list, ba
             "duration": round(r.duration, 2), "speed": round(r.speed, 3), "version": version,
             "root": (base or {}).get("root") or rid, "base": (base or {}).get("id"),
             "fresh": r.fresh, "kept": len(r.plan.units) - r.fresh, "lines": lines,
-            "captions": [[round(a, 3), round(b, 3), t] for a, b, t in r.captions],
+            "captions": [[round(a, 3), round(b, 3), t] for a, b, t in r.captions], "peaks": peaks(r),
             "notes": [n for n in r.notes], "dialog": r.plan.dialog,
             "roles": [{"name": x.name, "voice": x.voice, "voice_name": names.get(x.voice, x.voice)} for x in r.plan.roles],
             "request": req.model_dump(exclude={"rate", "include_base64", "base", "redo"})}
@@ -305,16 +316,24 @@ def _forget() -> None:
 
 
 # ====================================================================== yo'llar
-def preview_url(voice_id: str) -> str | None:
-    """Oldindan yozib qo'yilgan namuna: ovozni tinglash uchun Google limiti sarflanmaydi."""
-    name = f"/static/namuna/{voice_id.lstrip('@').lower()}.mp3"
-    return asset(name) if (STATIC / name.removeprefix("/static/")).is_file() else None
+def sample(name: str) -> str | None:
+    """Oldindan yozib qo'yilgan namuna (static/namuna): tinglash uchun Google limiti sarflanmaydi."""
+    path = f"namuna/{name}.mp3"
+    return asset(f"/static/{path}") if (STATIC / path).is_file() else None
+
+
+def tones() -> dict:
+    """Ohang va tovushlar ro'yxati, har birining namunasi bilan."""
+    out = catalog()
+    for kind in ("emotions", "events"):
+        out[kind] = [x | {"preview": sample(f"{'ohang' if kind == 'emotions' else 'tovush'}-{x['key']}")} for x in out[kind]]
+    return out
 
 
 @router.get("/api/voices", dependencies=[Depends(admin)])
 async def api_voices(engine: str = DEFAULT_ENGINE):
     eng = get_engine(engine)
-    voices = [v.as_dict() | {"preview": preview_url(v.id)} for v in await eng.voices()]
+    voices = [v.as_dict() | {"preview": sample("ovoz-" + v.id.lstrip("@").lower())} for v in await eng.voices()]
     known = {v["id"] for v in voices}
     for row in custom_voices(engine):
         if row["voice_id"] not in known:

@@ -12,7 +12,8 @@ function errorText(data, status) {
     if (Array.isArray(data.detail)) return data.detail.map((d) => `${(d.loc || []).slice(-1)[0] || ""}: ${d.msg}`).join("; ");
     return JSON.stringify(data.detail);
   }
-  return `Server xatosi (${status})`;
+  if (status === 502 || status === 503 || status === 504) return "Server hozir yangilanyapti. Yarim daqiqadan keyin qayta urinib koʻring.";
+  return `Serverda xato yuz berdi (${status}). Qayta urinib koʻring.`;
 }
 
 async function api(path, opts = {}) {
@@ -27,22 +28,31 @@ async function api(path, opts = {}) {
   try {
     res = await fetch(path, init);
   } catch (e) {
-    throw new Error("Serverga ulanib boʻlmadi. Internet yoki server holatini tekshiring.");
+    if (e.name === "AbortError") throw e;
+    throw Object.assign(new Error("Internetga ulanib boʻlmadi. Ulanishni tekshirib, qayta urinib koʻring."), { code: "offline" });
   }
   const type = res.headers.get("content-type") || "";
-  const data = type.includes("application/json") ? await res.json() : await res.text();
-  if (!res.ok) throw new Error(errorText(data, res.status));
+  const data = type.includes("application/json") ? await res.json().catch(() => null) : await res.text();
+  if (!res.ok) {
+    throw Object.assign(new Error(errorText(data, res.status)), { status: res.status, code: (data && data.code) || "", until: (data && data.until) || null });
+  }
   return data;
 }
 
 let toastTimer = null;
-function toast(message, kind = "info", ms = 4200) {
+/* action: {label, run} - xabar ichidagi bitta tugma, masalan «Qaytarish». */
+function toast(message, kind = "info", ms = 4200, action = null) {
   const el = $("#toast");
   if (!el) return;
-  el.textContent = message;
+  el.replaceChildren(Object.assign(document.createElement("span"), { textContent: message }));
+  if (action) {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: action.label });
+    b.addEventListener("click", () => { el.classList.remove("show"); action.run(); });
+    el.append(b);
+  }
   el.className = `toast show ${kind === "error" ? "error" : ""}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), ms);
+  toastTimer = setTimeout(() => el.classList.remove("show"), Math.max(ms, action ? 9000 : 0, message.length * 70));
 }
 
 function store(key, value) {
@@ -68,18 +78,45 @@ async function busy(button, fn) {
 let STATUS = null;
 async function loadStatus() {
   STATUS = await api("/api/status");
-  const dots = $("#engine-dots");
-  if (dots) {
-    const short = { edge: "Edge", gemini: "Gemini", elevenlabs: "ElevenLabs", aisha: "Aisha" };
-    dots.innerHTML = STATUS.engines
-      .map((e) => `<span class="${e.available ? "on" : ""}" title="${esc(e.available ? "Ishlaydi" : `${e.needs_key} kerak`)}">${esc(short[e.name] || e.label)}</span>`)
-      .join("") + `<span class="${STATUS.claude.key ? "on" : ""}" title="${STATUS.claude.key ? "Agent ishlaydi" : "ANTHROPIC_API_KEY kerak"}">Agent</span>`;
-  }
+  markNav(document.body.dataset.page || "studio");
   return STATUS;
 }
 
+/* Menyuda faqat haqiqatan ishlaydigan boʻlimlar koʻrinadi. */
 function markNav(page) {
-  $$(".nav a").forEach((a) => { if (a.dataset.page === page) a.setAttribute("aria-current", "page"); });
+  const nav = $(".nav");
+  if (!nav) return;
+  const on = (STATUS && STATUS.features) || {};
+  let shown = 0;
+  $$("a", nav).forEach((a) => {
+    const key = a.dataset.page;
+    a.hidden = !(key === "studio" || key === page || on[key]);
+    if (!a.hidden) shown += 1;
+    if (key === page) a.setAttribute("aria-current", "page");
+  });
+  nav.hidden = shown < 2;
+}
+
+/* Sozlanmagan boʻlim: ishlamaydigan formalar oʻrniga nima yetishmayotgani aytiladi. */
+function showLocked(title, text, needs = [], retry = null) {
+  const box = $("#locked");
+  $("h1", box).textContent = title;
+  $("p", box).textContent = text;
+  $("ul", box).innerHTML = needs.map((n) => `<li>${esc(n)}</li>`).join("");
+  $("ul", box).hidden = !needs.length;
+  const old = $("button", box);
+  if (old) old.remove();
+  if (retry) {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "btn secondary", textContent: "Qayta urinish" });
+    b.addEventListener("click", () => { box.hidden = true; retry(); });
+    box.append(b);
+  }
+  box.hidden = false;
+}
+
+/* Tutuq belgilari bir xil koʻrinsin: oʻ, gʻ uchun ʻ, qolganiga ʼ. */
+function uzText(text) {
+  return String(text ?? "").replace(/([oOgG])['’‘`]/g, "$1ʻ").replace(/['’‘`]/g, "ʼ");
 }
 
 function engineOptions(select, { selected, includeDefault = false } = {}) {

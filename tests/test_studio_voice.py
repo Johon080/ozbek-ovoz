@@ -287,7 +287,7 @@ class Google:
     def __init__(self, answer):
         self.answer, self.used = answer, []
 
-    def post(self, url, json=None, headers=None):
+    def post(self, url, json=None, headers=None, timeout=None):
         key = headers["x-goog-api-key"]
         self.used.append((re.search(r"models/([^:]+)", url)[1] if "models/" in url else url, key))
         status, payload = self.answer(*self.used[-1])
@@ -327,6 +327,54 @@ def test_refused_and_spent_keys_are_remembered(google):
         assert run(gemini.gemini_post("x/models/m:go", {}))[0] == 200
     assert [k for _, k in g.used] == ["k1", "k2", "k3", "k3", "k3"]        # yaroqsiz kalitlar qayta so'ralmaydi
     assert gemini._rest[("m", "k2")] > time.time() and ("*", "k1") in gemini._rest
+
+
+def test_refused_key_does_not_hide_a_short_wait(google, monkeypatch):
+    """Bitta kalit rad etilgan, qolganlari bir daqiqalik limitda: xato emas, kutib davom etish kerak."""
+    minute, naps = {"error": {"message": "quota", "details": [{"retryDelay": "20s"}]}}, []
+    clock = {"now": 1_000_000.0}
+
+    async def nap(sec):
+        naps.append(sec)
+        clock["now"] += sec
+    monkeypatch.setattr(gemini.asyncio, "sleep", nap)
+    monkeypatch.setattr(gemini.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(gemini.time, "monotonic", lambda: clock["now"])
+    g = google(lambda model, key: (403, {}) if key == "k3" else (429, minute) if clock["now"] < 1_000_010 else (200, {"ok": 1}))
+    assert run(gemini.gemini_post("x/models/m:go", {}, 60)) == (200, {"ok": 1})
+    assert len(naps) == 1 and 20 < naps[0] < 22 and [k for _, k in g.used] == ["k1", "k2", "k3", "k1"]
+    # hamma kalit rad etilsa - darhol va aniq javob; limit vaqti ham rad etilgan kalitga qaramaydi
+    g = google(lambda model, key: (403, {"error": {"message": "no"}}))
+    assert run(gemini.gemini_post("x/models/m:go", {}, 60))[0] == 403 and len(g.used) == 3
+    assert run(gemini.gemini_post("x/models/m:go", {}, 60))[0] == 403 and len(g.used) == 3
+    assert gemini.limited_until("m") == 0
+    gemini._rest.clear()
+    gemini._rest.update({("*", "k1"): clock["now"] + 6 * 3600, ("m", "k2"): clock["now"] + 9 * 3600, ("m", "k3"): clock["now"] + 8 * 3600})
+    assert gemini.limited_until("m") == clock["now"] + 8 * 3600
+
+
+def test_silent_google_does_not_hang_the_reader(google, monkeypatch):
+    """Google javob bermay osilib qolsa: ikki urinishdan keyin zaxira model o'qiydi, foydalanuvchi daqiqalab kutmaydi."""
+    main, naps = gemini.settings.GEMINI_TTS_MODEL, []
+
+    async def nap(sec): naps.append(sec)
+    monkeypatch.setattr(gemini.asyncio, "sleep", nap)
+
+    def answer(model, key):
+        if model == main:
+            raise asyncio.TimeoutError
+        return 200, GOOD
+    g = google(answer)
+    waits = []
+    post = g.post
+    monkeypatch.setattr(g, "post", lambda url, **k: waits.append(k["timeout"].total) or post(url, **k))
+    _, used = run(gemini.request_audio({"contents": [{"parts": [{"text": "x" * 200}]}]}))
+    assert used == gemini.settings.GEMINI_TTS_FALLBACK and [m for m, _ in g.used] == [main, main, used]
+    assert waits == [34.0] * 3 and sum(naps) < 5
+    g = google(lambda model, key: (_ for _ in ()).throw(asyncio.TimeoutError()))
+    with pytest.raises(TTSError) as e:
+        run(gemini.request_audio({"contents": [{"parts": [{"text": "salom"}]}]}))
+    assert e.value.code == "busy" and "band" in str(e.value)
 
 
 def test_daily_limit_switches_to_spare_model_and_explains(google, monkeypatch):

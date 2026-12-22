@@ -60,7 +60,7 @@ def test_error_text_is_escaped(client, monkeypatch):
 def test_server_error_has_code_not_details(client, monkeypatch):
     def broken(*a, **k):
         raise RuntimeError("maxfiy yo'l /data/kalit")
-    monkeypatch.setattr(main, "catalog", broken)
+    monkeypatch.setattr(main, "features", broken)
     r = client.get("/api/status")
     assert r.status_code == 500 and re.search(r"Xato kodi: [0-9a-f]{6}", r.json()["detail"])
     assert "maxfiy" not in r.text and "RuntimeError" not in r.text

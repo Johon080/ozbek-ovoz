@@ -442,7 +442,7 @@ def test_gemini_key_rotation(monkeypatch):
         async def json(self, content_type=None): return {"ok": self.status}
 
     class Sess:
-        def post(self, url, json=None, headers=None):
+        def post(self, url, json=None, headers=None, timeout=None):
             used.append(headers["x-goog-api-key"])
             return Resp(429 if headers["x-goog-api-key"] == "k1" else 200)
 

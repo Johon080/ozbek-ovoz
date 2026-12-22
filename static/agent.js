@@ -223,7 +223,7 @@ function onScenarioChange(first = false) {
   const key = $("#scenario").value;
   const sc = STATUS.scenarios.find((s) => s.key === key);
   $("#scenario-note").innerHTML = sc
-    ? `${esc(sc.description)}${sc.columns && sc.columns !== "-" ? `<br><b>Jadval ustunlari:</b> ${esc(sc.columns)}` : ""}`
+    ? `${esc(uzText(sc.description))}${sc.columns && sc.columns !== "-" ? `<br><b>Jadval ustunlari:</b> ${esc(sc.columns)}` : ""}`
     : "";
   const vars = $("#vars");
   if (first ? !vars.value : Object.values(VAR_EXAMPLES).includes(vars.value) || !vars.value) vars.value = VAR_EXAMPLES[key] || "";
@@ -265,19 +265,18 @@ async function onMic() {
 }
 
 async function init() {
-  markNav("agent");
   try {
     await loadStatus();
   } catch (e) {
-    toast(e.message, "error", 10000);
+    showLocked("Sahifa ochilmadi", e.message, [], init);
     return;
   }
-  if (!STATUS.claude.key) {
-    const box = $("#key-callout");
-    box.hidden = false;
-    box.textContent = "Agent javob berishi uchun .env faylida ANTHROPIC_API_KEY boʻlishi kerak. Kalitni qoʻshib, serverni qayta ishga tushiring.";
+  if (!STATUS.features.agent) {
+    showLocked("Agent hali ulanmagan", "Agent mijoz bilan oʻzbekcha gaplashadi: savolga javob beradi, qabulga yozadi, toʻlovni eslatadi. Ishlashi uchun sayt egasi serverga quyidagini qoʻshishi kerak:", ["Claude API kaliti"]);
+    return;
   }
-  $("#model-note").textContent = `Agent modeli: ${STATUS.claude.model}, effort: ${STATUS.claude.effort}. .env dagi AGENT_MODEL bilan oʻzgartiriladi.`;
+  $("#content").hidden = false;
+  if (window.matchMedia("(max-width: 900px)").matches) $("#setup").open = false;      // telefonda suhbat birinchi koʻrinadi
 
   $("#scenario").innerHTML = STATUS.scenarios.map((s) => `<option value="${esc(s.key)}">${esc(s.label)}</option>`).join("");
   const saved = store("agent.scenario");

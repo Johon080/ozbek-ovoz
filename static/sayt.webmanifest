@@ -1,0 +1,14 @@
+{
+  "name": "Oʻzbek Ovoz",
+  "short_name": "Oʻzbek Ovoz",
+  "description": "Matnni yozing, ovozni tanlang, MP3 ni oling.",
+  "lang": "uz",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F3F5F8",
+  "theme_color": "#FFFFFF",
+  "icons": [
+    { "src": "/static/belgi-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/static/belgi-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

@@ -81,6 +81,10 @@ def test_job_from_start_to_files(client, google):
     assert res["name"] == "assalomu-alaykum-aziz_kore" and res["voice"] == "Kore" and res["version"] == 1
     assert [x["text"] for x in res["lines"]] == ["Assalomu alaykum, aziz mijozlar!", "Bugun do'konda katta chegirma boshlandi.",
                                                 "Hamma poyabzallar narxi 99 000 so'mdan boshlanadi.", "Sizni kutamiz!"]
+    assert len(res["peaks"]) == 640 and max(res["peaks"]) == 100 and min(res["peaks"]) == 0
+    at = [round(t / res["duration"] * 640) for x in res["lines"] for t in (x["start"], x["end"])]
+    assert all(max(res["peaks"][a:b]) > 60 for a, b in zip(at[::2], at[1::2]))              # gaplar joyida baland,
+    assert all(max(res["peaks"][a + 2:b - 2]) < 5 for a, b in zip(at[1::2], at[2::2]))      # oralarida jimlik
     mp3 = client.get(res["audio"])
     assert mp3.status_code == 200 and mp3.headers["content-type"] == "audio/mpeg"
     assert mp3.headers["content-disposition"].startswith("inline")

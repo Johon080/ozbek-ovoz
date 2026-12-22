@@ -12,6 +12,7 @@ import base64
 import difflib
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -125,7 +126,7 @@ def measure(x: np.ndarray, rate: int) -> dict:
 
 
 # ====================================================================== eshitish
-async def hear(x: np.ndarray, rate: int, model: str = MODELS[0], timeout: float = 45) -> list[Word] | None:
+async def hear(x: np.ndarray, rate: int, model: str = MODELS[0], timeout: float = 40) -> list[Word] | None:
     """Audioni so'zlarga aylantiradi. Xizmat javob bermasa None (ovoz tayyorlash to'xtab qolmaydi)."""
     from .tts.gemini import gemini_keys, gemini_post
     if not gemini_keys():
@@ -136,7 +137,7 @@ async def hear(x: np.ndarray, rate: int, model: str = MODELS[0], timeout: float 
             "generationConfig": {"audioTranscriptionConfig": {
                 "languageCodes": ["uz-UZ"], "mode": "VERBATIM", "wordTimestamp": True}}}
     try:
-        status, payload = await asyncio.wait_for(gemini_post(URL.format(model=model), body), timeout)
+        status, payload = await asyncio.wait_for(gemini_post(URL.format(model=model), body, timeout, timeout), timeout)
     except Exception as e:                                         # tarmoq, vaqt tugashi, limit
         log.info("eshitib bo'lmadi (%s): %s", model, type(e).__name__)
         return None
@@ -285,17 +286,19 @@ WORD_FAULTS = {"soʻz tushib qolgan", "ortiqcha yoki takror soʻz"}
 
 
 async def inspect(x: np.ndarray, rate: int, texts: list[str], *, quiet_style: bool = False, loud_style: bool = False,
-                  timeout: float = 45) -> tuple[Report, list[Word] | None]:
+                  timeout: float | None = None) -> tuple[Report, list[Word] | None]:
     """Audioni eshitib, xulosa va so'zlar vaqtini qaytaradi.
 
     Bitta model so'zni eshitmay qolishi mumkin (odam yozuvlarida 60 tadan 3 tasida shunday bo'lgan), shuning uchun
     so'zda xato chiqsa ikkinchi model ham eshitadi: ikkalasi ham topmagan so'z yo'q deb hisoblanadi.
+    timeout - ikkala tinglashga jami vaqt: tinglovchi band bo'lsa, tayyor ovoz uni uzoq kutmaydi.
     """
-    words = await hear(x, rate, MODELS[0], timeout)
+    end = time.monotonic() + (timeout or min(40.0, 14 + 0.35 * len(x) / rate))
+    words = await hear(x, rate, MODELS[0], end - time.monotonic())
     first = await asyncio.to_thread(check, x, rate, texts, words, quiet_style=quiet_style, loud_style=loud_style)
     if words is None or not WORD_FAULTS & set(first.faults):
         return first, words
-    again = await hear(x, rate, MODELS[1], timeout)
+    again = await hear(x, rate, MODELS[1], max(6.0, end - time.monotonic()))
     if again is None:
         return first, words
     second = await asyncio.to_thread(check, x, rate, texts, again, quiet_style=quiet_style, loud_style=loud_style)

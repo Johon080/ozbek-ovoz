@@ -34,7 +34,7 @@ from .agent.tools import ToolContext, tool_schemas
 from .audio import AudioError, decode_to_pcm, encode_wav
 from .config import BASE_DIR, settings
 from .db import DB, normalize_phone, now_iso
-from .emotions import catalog, strip_tags
+from .emotions import strip_tags
 from .guard import RateLimiter, admin, admin_strict, auth_configured, local_only, same
 from .stt import STTError, get_stt, stt_available
 from .telephony import asterisk, twilio
@@ -227,7 +227,7 @@ async def api_status():
         "call_tts": {"engine": settings.CALL_TTS_ENGINE, "voice": settings.CALL_TTS_VOICE},
         "widget": settings.WIDGET_ENABLED,
         "auth": auth_configured(),
-        "emotions": catalog(),
+        "emotions": studio.tones(),
         "scenarios": scenario_list(),
         "services": settings.BOOKING_SERVICES,
         "max_chars": settings.MAX_TTS_CHARS,

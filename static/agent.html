@@ -2,33 +2,39 @@
 <html lang="uz">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Agentni sinash</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Agentni sinash | Oʻzbek Ovoz</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/belgi-180.png">
+  <meta name="robots" content="noindex">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
   <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body data-page="agent">
 <header class="topbar">
-  <a class="brand" href="/"><img class="brand-mark" src="/static/favicon.svg" alt=""><span>Oʻzbek Ovoz</span></a>
-  <nav class="nav" aria-label="Boʻlimlar">
+  <a class="brand" href="/"><img class="brand-mark" src="/static/favicon.svg" alt="" width="26" height="26"><span>Oʻzbek Ovoz</span></a>
+  <nav class="nav" aria-label="Boʻlimlar" hidden>
     <a href="/" data-page="studio">Studiya</a>
     <a href="/agent" data-page="agent">Agent</a>
     <a href="/calls" data-page="calls">Qoʻngʻiroqlar</a>
   </nav>
-  <div class="engines" id="engine-dots" aria-label="Dvigatellar holati"></div>
 </header>
 
 <main class="page">
+  <section class="locked" id="locked" hidden>
+    <h1></h1>
+    <p></p>
+    <ul></ul>
+    <a class="btn" href="/">Ovoz studiyasiga qaytish</a>
+  </section>
+  <div id="content" hidden>
   <div class="page-head">
     <h1>Agentni sinash</h1>
     <p>Agent bilan telefondagidek yoki saytdagidek gaplashib koʻring. Mijoz oʻrnida yozing yoki mikrofonga gapiring: agent ssenariy boʻyicha javob beradi, yozib qoʻyadi va natijani saqlaydi.</p>
   </div>
-  <div class="callout" id="key-callout" hidden style="margin-bottom:20px"></div>
-
   <div class="split wide-left">
-    <aside class="panel" aria-label="Suhbat sozlamalari">
-      <h2>Suhbat sozlamalari</h2>
+    <details class="panel setup" id="setup" open>
+      <summary><h2>Suhbat sozlamalari</h2></summary>
       <div class="field">
         <label for="scenario">Ssenariy</label>
         <select id="scenario"></select>
@@ -59,8 +65,7 @@
         <select id="engine"></select>
         <select id="voice" aria-label="Ovoz"></select>
       </div>
-      <p class="tiny muted" id="model-note"></p>
-    </aside>
+    </details>
 
     <section class="panel chat-panel" aria-label="Suhbat">
       <div class="chat-head">
@@ -81,6 +86,7 @@
         <button class="btn" type="submit" id="send">Yuborish</button>
       </form>
     </section>
+  </div>
   </div>
 </main>
 

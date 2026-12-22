@@ -2,24 +2,32 @@
 <html lang="uz">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Qoʻngʻiroqlar</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Qoʻngʻiroqlar | Oʻzbek Ovoz</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/belgi-180.png">
+  <meta name="robots" content="noindex">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
   <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body data-page="calls">
 <header class="topbar">
-  <a class="brand" href="/"><img class="brand-mark" src="/static/favicon.svg" alt=""><span>Oʻzbek Ovoz</span></a>
-  <nav class="nav" aria-label="Boʻlimlar">
+  <a class="brand" href="/"><img class="brand-mark" src="/static/favicon.svg" alt="" width="26" height="26"><span>Oʻzbek Ovoz</span></a>
+  <nav class="nav" aria-label="Boʻlimlar" hidden>
     <a href="/" data-page="studio">Studiya</a>
     <a href="/agent" data-page="agent">Agent</a>
     <a href="/calls" data-page="calls">Qoʻngʻiroqlar</a>
   </nav>
-  <div class="engines" id="engine-dots" aria-label="Dvigatellar holati"></div>
 </header>
 
 <main class="page">
+  <section class="locked" id="locked" hidden>
+    <h1></h1>
+    <p></p>
+    <ul></ul>
+    <a class="btn" href="/">Ovoz studiyasiga qaytish</a>
+  </section>
+  <div id="content" hidden>
   <div class="page-head">
     <h1>Qoʻngʻiroqlar</h1>
     <p>Mijozlar roʻyxatini yuklang: agent ularga ruxsat etilgan soatlarda oʻzi qoʻngʻiroq qiladi, qarzni eslatadi, qabulga yozadi va natijani shu yerga yozib boradi.</p>
@@ -43,17 +51,21 @@
         </div>
         <div class="field">
           <label for="c-file">Mijozlar jadvali</label>
-          <input type="file" id="c-file" required accept=".csv,.xlsx,.xlsm,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+          <div class="pick-file">
+            <input type="file" id="c-file" required accept=".csv,.xlsx,.xlsm,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+            <label class="btn secondary" for="c-file">Fayl tanlash</label>
+            <span id="c-file-name">Fayl tanlanmagan</span>
+          </div>
           <span class="hint">Excel (.xlsx) yoki CSV. Birinchi qatorda ustun nomlari boʻlsin.</span>
         </div>
         <div class="field">
           <label for="c-instructions">Qoʻshimcha koʻrsatma</label>
           <textarea id="c-instructions" rows="3" placeholder="Masalan: toʻlovni Click yoki Payme orqali qilish mumkinligini ayting."></textarea>
         </div>
-        <details class="read-text">
+        <details class="more-set">
           <summary>Boshqa ovoz tanlash</summary>
           <div class="field" style="margin-top:10px">
-            <label for="c-engine">Dvigatel</label>
+            <label for="c-engine">Ovoz xizmati</label>
             <select id="c-engine"></select>
             <select id="c-voice" aria-label="Ovoz"></select>
           </div>
@@ -148,6 +160,7 @@
         </table></div>
       </div>
     </section>
+  </div>
   </div>
 </main>
 

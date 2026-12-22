@@ -44,11 +44,9 @@ function renderFacts() {
   $("#facts").innerHTML = facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("");
 
   const notes = [];
-  if (!t.configured) notes.push("Qoʻngʻiroq qilish uchun .env faylida TELEPHONY=twilio yoki TELEPHONY=asterisk va tegishli kalitlarni kiriting. Kampaniyani hozir yaratib qoʻyish mumkin, u telefoniya ulangach boshlanadi.");
-  else if (!t.dialer) notes.push("Avtomatik terish oʻchirilgan: kampaniyalar ishlashi uchun .env da DIALER_ENABLED=true qiling.");
-  if (!STATUS.stt.available) notes.push("Mijoz gapini tushunish uchun ELEVENLABS_API_KEY yoki GEMINI_API_KEY kerak.");
-  if (!STATUS.claude.key) notes.push("Agent gapirishi uchun ANTHROPIC_API_KEY kerak.");
-  if (!STATUS.auth) notes.push("Kampaniyani boshlash va sinov qoʻngʻirogʻi himoyalangan amallar: .env da ADMIN_PASSWORD oʻrnating.");
+  if (!t.configured) notes.push("Telefon xizmati hali ulanmagan (Twilio yoki Asterisk, qadamlari README faylida). Kampaniyani hozir yaratib qoʻysangiz boʻladi, u telefon ulangach boshlanadi.");
+  else if (!t.dialer) notes.push("Avtomatik terish oʻchirilgan. Kampaniyalar ishlashi uchun uni server sozlamalarida yoqing (DIALER_ENABLED).");
+  if (!STATUS.stt.available) notes.push("Mijoz gapini tushunish uchun Google yoki ElevenLabs kaliti kerak.");
   const box = $("#tel-callout");
   box.hidden = !notes.length;
   box.innerHTML = notes.map((n) => `<p>${esc(n)}</p>`).join("");
@@ -105,7 +103,7 @@ async function campaignAction(button) {
 function scenarioNote(select, note) {
   const sc = STATUS.scenarios.find((s) => s.key === select.value);
   note.innerHTML = sc
-    ? `${esc(sc.description)}${sc.columns && sc.columns !== "-" ? `<br><b>Jadval ustunlari:</b> ${esc(sc.columns)}` : ""}`
+    ? `${esc(uzText(sc.description))}${sc.columns && sc.columns !== "-" ? `<br><b>Jadval ustunlari:</b> ${esc(sc.columns)}` : ""}`
     : "";
 }
 
@@ -305,13 +303,18 @@ async function refresh() {
 }
 
 async function init() {
-  markNav("calls");
   try {
     await loadStatus();
   } catch (e) {
-    toast(e.message, "error", 10000);
+    showLocked("Sahifa ochilmadi", e.message, [], init);
     return;
   }
+  const missing = [!STATUS.features.calls && "Panel paroli: mijozlarning telefon raqami va maʼlumotlari himoyalangan boʻlishi shart", !STATUS.features.agent && "Claude API kaliti", !STATUS.telephony.configured && "Telefon xizmati: Twilio yoki Asterisk"].filter(Boolean);
+  if (!STATUS.features.calls || !STATUS.features.agent) {
+    showLocked("Qoʻngʻiroqlar hali ulanmagan", "Agent mijozlar roʻyxatiga ruxsat etilgan soatlarda oʻzi qoʻngʻiroq qiladi va natijani yozib boradi. Ishlashi uchun sayt egasi serverga quyidagilarni qoʻshishi kerak:", missing);
+    return;
+  }
+  $("#content").hidden = false;
   renderFacts();
   const scenarioOpts = STATUS.scenarios.map((s) => `<option value="${esc(s.key)}">${esc(s.label)}</option>`).join("");
   $("#c-scenario").innerHTML = scenarioOpts;
@@ -326,6 +329,8 @@ async function init() {
   loadVoices();
 
   $("#campaign-form").addEventListener("submit", createCampaign);
+  $("#campaign-form").addEventListener("reset", () => { $("#c-file-name").textContent = "Fayl tanlanmagan"; });
+  $("#c-file").addEventListener("change", (e) => { $("#c-file-name").textContent = e.target.files[0] ? e.target.files[0].name : "Fayl tanlanmagan"; });
   $("#test-form").addEventListener("submit", testCall);
   $("#campaigns").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-act]");

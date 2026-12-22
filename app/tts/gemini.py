@@ -125,48 +125,61 @@ def _model_of(url: str) -> str:
     return m[1] if m else url
 
 
-def limited_until(model: str) -> float:
-    """Hamma kalit shu model uchun band bo'lsa - qachongacha; bo'sh kalit bo'lsa 0."""
-    keys = gemini_keys()
+def _accepted() -> list[str]:
+    """Google rad etmagan (401/403 qaytarmagan) kalitlar."""
     now = time.time()
-    waits = [max(_rest.get((model, k), 0), _rest.get(("*", k), 0)) for k in keys]
+    return [k for k in gemini_keys() if _rest.get(("*", k), 0) <= now]
+
+
+def limited_until(model: str) -> float:
+    """Hamma yaroqli kalit shu model uchun band bo'lsa - qachongacha; bo'sh kalit bo'lsa 0."""
+    now = time.time()
+    waits = [_rest.get((model, k), 0) for k in _accepted()]
     return min(waits) if waits and all(w > now for w in waits) else 0
 
 
-async def gemini_post(url: str, body: dict, wait: float = 60) -> tuple[int, object]:
+async def gemini_post(url: str, body: dict, wait: float = 60, each: float = 90) -> tuple[int, object]:
     """So'rov yuboradi. Limiti tugagan (429) yoki rad etilgan (401/403) kalit o'z vaqtigacha chetda turadi,
-    vaqtinchalik xatoda (5xx, tarmoq) qisqa kutib qayta urinadi. wait - daqiqalik limitni kutish chegarasi."""
+    vaqtinchalik xatoda (5xx, tarmoq) qisqa kutib qayta urinadi. wait - daqiqalik limitni kutish chegarasi,
+    each - bitta javobni kutish chegarasi: Google band paytda so'rov javobsiz osilib qolishi mumkin."""
     global _key_index
     keys = gemini_keys()
     if not keys:
         raise TTSError("Google kaliti sozlanmagan", "no_key")
     sess, model = await http(), _model_of(url)
-    status, payload, trouble = 429, {"error": {"message": "limit"}}, 0
-    give_up = time.monotonic() + wait
+    limited, refused = {"error": {"message": "limit"}}, {"error": {"message": "kalit rad etilgan"}}
+    trouble, give_up = 0, time.monotonic() + wait
     while True:
         now = time.time()
         order = [keys[(_key_index + i) % len(keys)] for i in range(len(keys))]
-        free = [k for k in order if max(_rest.get((model, k), 0), _rest.get(("*", k), 0)) <= now]
-        if not free:
-            pause = limited_until(model) - now
-            if status in (401, 403) or pause <= 0 or time.monotonic() + pause > give_up:
-                return status, payload
+        accepted = _accepted()
+        if not accepted:
+            return 403, refused
+        free = [k for k in order if k in accepted and _rest.get((model, k), 0) <= now]
+        if not free:                                    # yaroqlilari limitda: rad etilgan kalit kutishga xalaqit bermaydi
+            pause = max(0.0, limited_until(model) - now)
+            if time.monotonic() + pause > give_up:
+                return 429, limited
             await asyncio.sleep(pause + 0.1)
             continue
         key = free[0]
         try:
-            async with sess.post(url, json=body, headers={"x-goog-api-key": key, "Content-Type": "application/json"}) as r:
+            async with sess.post(url, json=body, headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                                 timeout=aiohttp.ClientTimeout(total=each, connect=15)) as r:
                 status = r.status
                 payload = await r.json(content_type=None)
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+        except asyncio.TimeoutError:
+            status, payload = 504, {"error": {"message": f"{each:.0f} soniyada javob kelmadi"}}
+        except (aiohttp.ClientError, ValueError) as e:
             status, payload = 503, {"error": {"message": f"tarmoq xatosi: {type(e).__name__}", "network": True}}
         if status in (401, 403):
-            _rest[("*", key)] = time.time() + 6 * 3600
-            log.warning("Google %d-kalitni rad etdi (%s)", keys.index(key) + 1, status)
+            if _rest.get(("*", key), 0) <= now:
+                log.warning("Google %d-kalitni rad etdi (%s)", keys.index(key) + 1, status)
+            _rest[("*", key)], refused = time.time() + 6 * 3600, payload
         elif status == 429:
-            _rest[(model, key)] = _limit_until(payload)
+            _rest[(model, key)], limited = _limit_until(payload), payload
         elif status >= 500:
-            trouble += 1
+            trouble += 2 if status == 504 else 1
             if trouble >= 4:
                 return status, payload
             _key_index = (keys.index(key) + 1) % len(keys)
@@ -269,6 +282,8 @@ async def request_audio(body: dict, wait: float = 90, fast: bool = False) -> tup
     models = [m for m in (settings.GEMINI_TTS_MODEL, settings.GEMINI_TTS_FALLBACK) if m]
     if fast:
         models.reverse()
+    # 2 061 belgi 34-37 soniyada, qisqa gap 3-10 soniyada tayyor bo'ladi: undan ancha oshsa, javob kelmaydi
+    each = (10 if fast else 25) + 0.045 * sum(len(p.get("text", "")) for c in body.get("contents", []) for p in c["parts"])
     error: TTSError | None = None
     for n, model in enumerate(models):
         last = n == len(models) - 1
@@ -277,7 +292,7 @@ async def request_audio(body: dict, wait: float = 90, fast: bool = False) -> tup
             if until - time.time() > wait and not last:           # bugunga tugagan: behuda so'ramaymiz
                 error = _explain(429, {}, model)
                 break
-            status, payload = await gemini_post(API.format(model=model), body, wait)
+            status, payload = await gemini_post(API.format(model=model), body, wait, each)
             if status >= 400:
                 error = _explain(status, payload, model)
                 break
