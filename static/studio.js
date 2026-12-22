@@ -43,7 +43,7 @@ const PAUSES = [["0,5 soniya", "[pauza 0.5s]"], ["1 soniya", "[pauza 1s]"], ["2 
 const DEFAULTS = { voice: "", tone: "", speed: 1, pitch: 0, seconds: 0, numbers: true, dialog: true, cast: {}, lexicon: [], music: null, musicVolume: 0.25 };
 const THREADS = ["--cobalt", "--ishkor", "--anor", "--zafar"];
 const TAG = /\[([^\[\]\n]{1,40})\]/g;
-const LINE_HEAD = /^\s*(?:(?:\[[^\[\]\n]{1,40}\]\s*)*)(\p{L}[\p{L}\p{N}_ ʻʼ'’‘`-]{0,23}?)\s*:\s+/u;
+const LINE_HEAD = /^\s*(?:(?:\[[^\[\]\n]{1,40}\]\s*)*)(\p{L}[\p{L}\p{N}_ ʻʼ'’‘`-]{0,39}?)\s*:\s+/u;
 
 const S = {
   set: { ...DEFAULTS }, voices: [], stars: new Set(), filter: 0, role: "", wholeText: false, tray: "",

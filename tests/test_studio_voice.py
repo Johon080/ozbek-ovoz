@@ -55,6 +55,8 @@ def test_dialog_is_found_and_cast_by_name():
     "Tarkibi: suv, shakar, limon.\nSaqlash: salqin joyda saqlang.", "Ustunlik: arzon.\nKamchilik: sekin.",
     "Birinchi qadam: hisobingizga kiring.\nIkkinchi qadam: kartani ulang.", "Birinchidan: arzon!\nIkkinchidan: sifatli!",
     "Savol: Yetkazib berish bormi?\nJavob: Ha, bepul!", "Yetkazib berish: bepul!\nTo'lov: naqd yoki karta!", "Ona:\nSut\nNon",
+    "Mahsulotimizning afzalliklari: juda arzon!\nXaridorlarimizning fikrlari: zo'r ekan!",
+    "MAHSULOTIMIZNING AFZALLIKLARI: juda arzon!\nXARIDORLARIMIZNING FIKRLARI: zo'r ekan!",
     "Bir kuni qiz o'rmonga boribdi.\nBo'ri undan so'radi: \"Qayerga?\"\nQizaloq javob berdi: \"Buvimnikiga.\"\nBo'ri ketibdi."])
 def test_ordinary_text_is_not_a_dialog(text):
     p = plan(text)
@@ -65,7 +67,8 @@ def test_ordinary_text_is_not_a_dialog(text):
 @pytest.mark.parametrize("text", [
     "**Ali:** Salom!\n\n**Malika:** Voy, salom!", "Ali:Salom!\nMalika:Voy, salom!", "Ali (kulib): Salom!\nMalika: Voy, salom!",
     "- Ali: Salom!\n- Malika: Voy, salom!", "Ali [xursand]: Salom!\nMalika: Voy, salom!", "ALI:\nSalom!\n\nMALIKA:\nVoy, salom!",
-    "1-erkak: Salom!\n2-ayol: Voy, salom!", "\U0001F468 Ota: Salom!\n\U0001F469 Ona: Voy, salom!", "Akbar: Salom\nNodira: Voy, salom"])
+    "1-erkak: Salom!\n2-ayol: Voy, salom!", "\U0001F468 Ota: Salom!\n\U0001F469 Ona: Voy, salom!", "Akbar: Salom\nNodira: Voy, salom",
+    "Abdurahmonbek Abdullajonovich: Salom!\nMuhabbatxon Abdurahmonovna: Voy, salom!"])
 def test_dialogs_in_every_spelling(text):
     p = plan(text)
     sex = {v.id: v.gender for v in VOICES}
@@ -75,7 +78,7 @@ def test_dialogs_in_every_spelling(text):
 
 def test_reading_time_stays_linear():
     for text in ("A. B. Karimov, " * 1400, "T. " * 7000, "Salom.\n" + "...\n" * 5000, "Ha " + "**" * 10000, "Ali: ha\n" * 2500,
-                 "Salom.\n" + "\u2014\n" * 9000, "Salom.\n" + "[kulgi]\n" * 2400, "[kulgi]\n" * 2400 + "Salom."):
+                 "Salom.\n" + "\u2014\n" * 9000, "Abdurahmonbek Abdulla " * 900, "Salom.\n" + "[kulgi]\n" * 2400, "[kulgi]\n" * 2400 + "Salom."):
         start = time.process_time()
         plan(text[:20000])
         assert time.process_time() - start < 2, text[:12]
@@ -579,6 +582,15 @@ def test_cut_answer_is_not_used(google):
     with pytest.raises(TTSError) as e:
         run(gemini.request_audio({"contents": [{"parts": [{"text": "salom"}]}]}))
     assert "bo\u02bblaklarga" in str(e.value)
+
+
+@pytest.mark.parametrize("answer", [None, [], "ok", {"candidates": ["x"]}, {"candidates": [{"content": {"parts": [None]}}]},
+                                    {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "audio/wav", "data": "A"}}]}}]}])
+def test_broken_answer_is_a_clear_message(google, answer):
+    google(lambda model, key: (200, answer))
+    with pytest.raises(TTSError) as e:
+        run(gemini.request_audio({"contents": [{"parts": [{"text": "salom"}]}]}))
+    assert e.value.code == "busy" and "Google audio qaytarmadi" in str(e.value)
 
 
 def test_last_minutes_before_the_limit_opens(google, monkeypatch):

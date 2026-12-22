@@ -133,7 +133,7 @@ ALIASES = {
 TAG_RE = re.compile(r"\[([^\[\]\n]{1,40})\]")
 SOUND_RE = re.compile(r"<\s*/?\s*([a-zA-Z][a-zA-Z \-]{0,24}?)\s*/?\s*>")
 _NAME = (r"(?:\d{1,2}-(?=(?:ovoz|odam|kishi|suhbatdosh|diktor|aktyor|aktrisa|qiz|bola|yigit|ayol|erkak|talaba|mijoz|qahramon)\b))?"   # "1-ovoz"
-         r"[^\W\d_][\w \u02bb\u02bc'\u2019\u2018`\-]{0,23}?")
+         r"[^\W\d_][\w \u02bb\u02bc'\u2019\u2018`\-]{0,39}?")
 _BULLET = r"[\s*_#>\-\u2013\u2014\u2022\ufe0f\u200d\U0001F300-\U0001FAFF]{0,12}"
 SPEAKER_RE = re.compile(                                         # "Ali: Salom", "**Ali:** Salom", "- Ali (kulib): Salom", "Ali [xursand]: Salom"
     rf"^{_BULLET}((?:\[[^\[\]\n]{{1,40}}\]\s*){{0,4}})[*_]{{0,3}}({_NAME})[*_]{{0,3}}"
@@ -206,6 +206,11 @@ def _suggest(inner: str) -> str:
     return EVENTS.get(found, {}).get("write", found)
 
 
+def _full_name(name: str) -> bool:
+    """24 belgidan uzuni faqat "Abdurahmonbek Abdullajonovich" ko'rinishida ism bo'ladi, aks holda u sarlavha."""
+    return len(name) <= 24 or all(w[:1].isupper() and not w.isupper() for w in name.split())
+
+
 def speaker_of(line: str, known: set[str] | None = None) -> tuple[str, str] | None:
     """"Ism: gap" qatori bo'lsa (ism, qolgan matn). Ism oldidagi teg gapga o'tkaziladi: "[kulib] Ali: ha"."""
     m = SPEAKER_RE.match(line)
@@ -215,7 +220,7 @@ def speaker_of(line: str, known: set[str] | None = None) -> tuple[str, str] | No
     if known:
         if fold(name) not in known:
             return None
-    elif fold(name) in NOT_NAMES or len(name.split()) > 3 or _NARRATION.search(name) or _LABEL.search(fold(name.split()[-1])):
+    elif fold(name) in NOT_NAMES or len(name.split()) > 3 or not _full_name(name) or _NARRATION.search(name) or _LABEL.search(fold(name.split()[-1])):
         return None
     return name, " ".join(p for p in (m[1].strip(), m[3] if m[3][:1] == "[" else "", m[4]) if p)
 
@@ -223,7 +228,7 @@ def speaker_of(line: str, known: set[str] | None = None) -> tuple[str, str] | No
 def name_alone(line: str) -> str:
     """Ssenariy yozuvi: "ALI:" alohida qatorda, gapi keyingi qatorda."""
     m = ALONE_RE.match(line)
-    return m[1].strip() if m else ""
+    return m[1].strip() if m and _full_name(m[1].strip()) else ""
 
 
 def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | None = None) -> Script:

@@ -58,7 +58,7 @@ class TTSRequest(BaseModel):
     pitch: float = Field(0.0, ge=-6, le=6, description="Ovoz toni, yarim tonlarda: manfiy - yo'g'on, musbat - ingichka")
     seconds: float | None = Field(None, ge=2, le=900, description="Shu soniyaga sig'dirish (speed o'rniga)")
     dialog: bool | None = Field(None, description="'Ism: gap' qatorlari turli ovozda; bo'sh bo'lsa o'zi aniqlaydi")
-    speakers: dict[str, str] = Field(default_factory=dict, max_length=60, description="{ism: ovoz id}")
+    speakers: dict[str, str] = Field(default_factory=dict, max_length=200, description="{ism: ovoz id}")
     read_numbers: bool = True
     lexicon: dict[str, str] = Field(default_factory=dict, max_length=300, description="{yozilishi: o'qilishi}")
     music_id: str | None = Field(None, max_length=40)

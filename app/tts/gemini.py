@@ -288,6 +288,20 @@ def build_body(run: list[Unit], ids: list[int]) -> dict:
             "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": speech}}
 
 
+def _audio_of(payload) -> tuple[bytes, str, str]:
+    """Google javobidan (audio, turi, tugash sababi). Buzuq javobda (null, ro'yxat, yarim base64) audio bo'sh qaytadi."""
+    try:
+        cand = (payload.get("candidates") or [{}])[0]
+        reason = str(cand.get("finishReason") or (payload.get("promptFeedback") or {}).get("blockReason") or "")
+        for part in (cand.get("content") or {}).get("parts") or [] if reason != "MAX_TOKENS" else []:
+            inline = part.get("inlineData") or part.get("inline_data") or {}
+            if inline.get("data"):
+                return base64.b64decode(inline["data"]), inline.get("mimeType") or inline.get("mime_type") or "", reason
+        return b"", "", reason
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return b"", "", "buzuq javob"
+
+
 async def request_audio(body: dict, wait: float = 90, fast: bool = False) -> tuple[np.ndarray, str]:
     """(audio int16 24 kHz, model). Asosiy modelning kunlik limiti tugasa, zaxira model ishlatiladi."""
     models = [m for m in (settings.GEMINI_TTS_MODEL, settings.GEMINI_TTS_FALLBACK) if m]
@@ -307,17 +321,13 @@ async def request_audio(body: dict, wait: float = 90, fast: bool = False) -> tup
             if status >= 400:
                 error = _explain(status, payload, model)
                 break
-            cand = (payload.get("candidates") or [{}])[0] if isinstance(payload, dict) else {}
-            for part in (cand.get("content") or {}).get("parts") or [] if cand.get("finishReason") != "MAX_TOKENS" else []:
-                inline = part.get("inlineData") or part.get("inline_data")
-                if inline and inline.get("data"):
-                    data, mime = base64.b64decode(inline["data"]), inline.get("mimeType") or inline.get("mime_type") or ""
-                    pcm = read_wav(data, RATE)
-                    if pcm is None:
-                        m = re.search(r"rate=(\d+)", mime)
-                        pcm = await decode_to_pcm(data, RATE, None if "wav" in mime else f"pcm_s16le_{m[1] if m else RATE}")
-                    return pcm, model
-            reason = str(cand.get("finishReason") or (payload.get("promptFeedback") or {}).get("blockReason") or "")
+            data, mime, reason = _audio_of(payload)
+            if data:
+                pcm = read_wav(data, RATE)
+                if pcm is None:
+                    m = re.search(r"rate=(\d+)", mime)
+                    pcm = await decode_to_pcm(data, RATE, None if "wav" in mime else f"pcm_s16le_{m[1] if m else RATE}")
+                return pcm, model
             log.warning("Gemini audio qaytarmadi (%s): %s", model, reason)
             if reason in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"):
                 raise TTSError("Google bu matnni o\u02bbz qoidalariga ko\u02bbra o\u02bbqimadi. Matnni o\u02bbzgartirib ko\u02bbring.", "refused")
