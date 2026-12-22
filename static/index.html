@@ -52,7 +52,7 @@
     <a href="/agent" data-page="agent">Agent</a>
     <a href="/calls" data-page="calls">Qoʻngʻiroqlar</a>
   </nav>
-  <a class="mine-link" href="#mine" id="mine-link" hidden>Ovozlarim</a>
+  <a class="mine-link" href="#mine" id="mine-link" hidden>Audiolarim</a>
 </header>
 
 <main class="studio">
@@ -121,7 +121,7 @@
           <button class="play" id="play" type="button" aria-label="Tinglash"><svg class="i"><use href="#i-play"/></svg></button>
           <div class="result-name"><h2 id="result-title"></h2><p id="result-meta"></p></div>
         </div>
-        <canvas class="wave" id="wave" tabindex="0" role="slider" aria-label="Ijro joyi" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas>
+        <canvas class="wave" id="wave" tabindex="0" role="slider" aria-label="Audioning eshitilayotgan joyi" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas>
         <p class="caption" id="caption" aria-hidden="true"></p>
         <p class="stale" id="stale" role="status"></p>
         <div class="result-actions" id="result-actions">
@@ -140,8 +140,8 @@
         <audio id="audio" preload="metadata"></audio>
       </section>
 
-      <section class="mine" id="mine" aria-label="Ovozlarim" hidden>
-        <h2>Ovozlarim</h2>
+      <section class="mine" id="mine" aria-label="Audiolarim" hidden>
+        <h2>Audiolarim</h2>
         <p class="hint" id="mine-note"></p>
         <ul id="mine-list"></ul>
       </section>
@@ -196,7 +196,7 @@
               <label><input type="radio" name="length" value="own"><span>Boshqa</span></label>
             </div>
             <div class="own-length" id="own-length" hidden><label for="seconds">Necha soniya</label><input type="number" id="seconds" min="2" max="900" step="1" inputmode="numeric"></div>
-            <p class="hint">Ovoz tanlangan vaqtga sigʻadigan tezlikda oʻqiladi.</p>
+            <p class="hint">Matn tanlangan vaqtga sigʻadigan tezlikda oʻqiladi.</p>
           </div>
           <div class="set">
             <span class="set-name" id="music-title">Fon musiqasi</span>

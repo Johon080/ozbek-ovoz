@@ -77,6 +77,8 @@ def test_check_explains_the_text(client):
     r = client.post("/api/check", json={"text": "Ali: [pichrlab] Salom! Narxi 50%\nMalika: Voy, rostdanmi?", "engine": "gemini"}).json()
     assert r["dialog"] and [x["name"] for x in r["roles"]] == ["Ali", "Malika"] and r["roles"][0]["guessed"]
     assert r["unknown"] == [{"tag": "[pichrlab]", "line": 0, "suggest": "pichirlab"}]
+    odd = client.post("/api/check", json={"text": "Birinchi <qichqir> gap.", "engine": "gemini"}).json()
+    assert odd["unknown"] == [{"tag": "<qichqir>", "line": 0, "suggest": ""}]    # sahifadagi «O'chirish» aynan shu yozuvni qidiradi
     assert {"from": "50%", "to": "ellik foiz"} in r["changes"]
     assert 2 < r["seconds"] < 8 and r["problem"] == ""
     empty = client.post("/api/check", json={"text": " \n ", "engine": "gemini"})
@@ -295,7 +297,9 @@ def test_queue_and_visitor_limits(client, google, guest):
 def test_one_visitor_cannot_use_everything(client, monkeypatch):
     monkeypatch.setattr(studio.day_limiter, "limit", 150)
     res = make(client)
-    assert start(client, TEXT + " Yana bir gap.").status_code == 429
+    r = start(client, TEXT + " Yana bir gap.")
+    # limit to'lmagan, shu matn sig'madi: odam qisqartirsa bo'lishini bilsin, son esa "60 000" ko'rinishida chiqsin
+    assert r.status_code == 429 and "60 000 belgi" in r.json()["detail"] and "qisqartiring" in r.json()["detail"]
     assert make(client, TEXT, base=res["id"], speed=1.1)["fresh"] == 0      # tayyor gaplar chegaraga kirmaydi
     monkeypatch.setattr(studio.start_limiter, "limit", 2)
     r = start(client, "Qisqa.")

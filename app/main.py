@@ -177,6 +177,14 @@ def widget_js():
     return FileResponse(STATIC / "widget.js", media_type="application/javascript")
 
 
+@app.get("/apple-touch-icon.png", include_in_schema=False)
+@app.get("/apple-touch-icon-precomposed.png", include_in_schema=False)
+@app.get("/favicon.ico", include_in_schema=False)
+def root_icon():
+    """iPhone va ayrim dasturlar belgini sahifadan emas, shu manzillardan so'raydi."""
+    return FileResponse(STATIC / "belgi-180.png", media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

@@ -233,8 +233,10 @@ function drawMarks() {
 }
 function paint(part, bad) {
   let out = "", last = 0;
-  for (const m of part.matchAll(TAG)) {
-    const kind = bad.has(m[0]) ? "bad" : isTone(m[1]) ? "tone" : "sound";
+  for (const m of part.matchAll(/\[([^\[\]\n]{1,40})\]|<[^<>\n]{1,40}>/g)) {
+    const angled = m[1] === undefined;                           // <qichqir>: faqat tushunarsizi belgilanadi
+    const kind = bad.has(angled ? m[0] : `[${m[1].trim()}]`) ? "bad" : angled ? "" : isTone(m[1]) ? "tone" : "sound";
+    if (!kind) continue;
     out += esc(part.slice(last, m.index)) + `<mark class="${kind}">${esc(m[0])}</mark>`;
     last = m.index + m[0].length;
   }
@@ -378,7 +380,7 @@ function drawCheck() {
   const box = $("#advice");
   const parts = [];
   if (c) {
-    c.unknown.slice(0, 5).forEach((u, i) => parts.push(`<div class="tip"><p>${u.suggest ? `<b>${esc(u.tag)}</b> degan ohang yoʻq. <b>[${esc(u.suggest)}]</b> boʻlsa kerak.` : `<b>${esc(u.tag)}</b> tushunarsiz, oʻqilmaydi.`}</p>${u.suggest ? `<button type="button" class="btn secondary small" data-fix="${i}">Tuzatish</button>` : `<button type="button" class="btn secondary small" data-drop="${i}">Oʻchirish</button>`}</div>`));
+    c.unknown.slice(0, 5).forEach((u, i) => parts.push(`<div class="tip"><p>${u.suggest ? `<b>${esc(u.tag)}</b> tushunarsiz. <b>[${esc(u.suggest)}]</b> boʻlsa kerak.` : `<b>${esc(u.tag)}</b> tushunarsiz, oʻqilmaydi.`}</p>${u.suggest ? `<button type="button" class="btn secondary small" data-fix="${i}">Tuzatish</button>` : `<button type="button" class="btn secondary small" data-drop="${i}">Oʻchirish</button>`}</div>`));
     if (c.changes.length) {
       parts.push(`<details class="reads" ${S.readsOpen ? "open" : ""}><summary>Qanday oʻqiladi: ${c.changes.length} ta son va qisqartma</summary><ul>${c.changes.map((x) => `<li><b>${esc(x.from)}</b><span>${esc(x.to)}</span><button type="button" class="icon" data-say="${esc(x.from)}" data-as="${esc(x.to)}" aria-label="${esc(x.from)}: boshqacha oʻqitish">${icon("edit")}</button></li>`).join("")}</ul></details>`);
     }
@@ -396,7 +398,10 @@ function setupCheck() {
     if (b.dataset.fix !== undefined || b.dataset.drop !== undefined) {
       const u = S.check.unknown[Number(b.dataset.fix ?? b.dataset.drop)];
       const m = [...text().matchAll(TAG)].find((x) => `[${x[1].trim()}]` === u.tag);
-      if (m) put(u.suggest ? `[${u.suggest}]` : "", m.index, m.index + m[0].length);
+      const at = m ? m.index : text().indexOf(u.tag);            // <qichqir> kabi burchak qavsli belgi ham boʻladi
+      let end = at + (m ? m[0] : u.tag).length;
+      if (!u.suggest && text()[end] === " " && /(^|\s)$/.test(text().slice(0, at))) end += 1;    // ikkita boʻsh joy qolmasin
+      if (at >= 0) put(u.suggest ? `[${u.suggest}]` : "", at, end);
     } else if (b.dataset.say) {
       if (!S.set.lexicon.some(([from]) => from === b.dataset.say)) S.set.lexicon.push([b.dataset.say, b.dataset.as]);
       drawLexicon();
@@ -736,7 +741,7 @@ async function go() {
   if (S.job || !S.ready) return;
   const t = text();
   if (!t.trim()) { fault("Avval matn yozing yoki namunalardan birini tanlang.", true); S.textFault = "empty"; $("#text").focus(); return; }
-  if (t.length > STATUS.max_chars) { fault(`Matn ${fmtNum(t.length)} belgi, koʻpi bilan ${fmtNum(STATUS.max_chars)} belgi boʻlsin. Ikki qismga boʻlib oʻqiting.`); S.textFault = "long"; return; }
+  if (t.length > STATUS.max_chars) { fault(`Matn ${fmtNum(t.length)} belgi, koʻpi bilan ${fmtNum(STATUS.max_chars)} belgi boʻlsin. Matnni qismlarga boʻlib oʻqiting.`); S.textFault = "long"; return; }
   const again = S.result && !S.result.demo && sameAs(S.result);
   await run(null, again ? ["*"] : [], again ? S.result.id : S.partial || (S.result && !S.result.demo ? S.result.id : null));
 }
@@ -1118,7 +1123,7 @@ async function openTake(id, edit) {
   try {
     const res = await api(`/api/history/${id}`);
     if (turn !== takeTurn) return;
-    if (S.job) { toast("Avval hozirgi audio tugasin."); return; }
+    if (S.job) { toast("Hozir boshqa audio tayyorlanyapti. Tugashini kuting yoki toʻxtating."); return; }
     showResult(res);
     if (edit) {
       const r = res.request;

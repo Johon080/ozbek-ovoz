@@ -196,12 +196,19 @@ def test_personal_data_is_closed_without_password(client):
     assert client.delete("/api/optouts/901234567").status_code == 403
 
 
+def test_icon_at_the_usual_addresses(client):
+    """iPhone belgini sahifadan emas, shu manzillardan so'raydi: 404 bo'lsa, o'rniga harf chiqadi."""
+    for path in ("/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/favicon.ico"):
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content[:4] == b"\x89PNG", path
+
+
 def test_every_private_route_needs_login(client, auth):
     """Yangi qo'shilgan yo'l himoyasiz qolib ketmasin: ochiq yo'llar ro'yxati aniq yozilgan."""
     from fastapi.routing import APIRoute
     from app.main import admin, admin_strict, local_only
     open_paths = {"/widget", "/widget.js", "/healthz", "/api/renders/{name}", "/api/audio/{pub}/{name}", "/api/widget/config",
-                  "/api/widget/chat", "/api/widget/voice"}
+                  "/api/widget/chat", "/api/widget/voice", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/favicon.ico"}
     routes = [r for one in main.app.routes for r in getattr(getattr(one, "original_router", None), "routes", [one])]
     assert {"/api/jobs", "/api/history", "/api/campaigns"} <= {getattr(r, "path", "") for r in routes}
     for route in routes:                           # /twilio/... yo'llari Twilio imzosi bilan tekshiriladi

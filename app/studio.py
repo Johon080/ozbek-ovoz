@@ -106,11 +106,11 @@ start_limiter = RateLimiter(20, 300, "Juda tez-tez bosildi. Bir necha daqiqadan 
 upload_limiter = RateLimiter(12, 600, "Fayllar juda ko\u02bbp yuklandi. O\u02bbn daqiqadan keyin davom eting.")
 check_limiter = RateLimiter(150, 60)
 day_limiter = RateLimiter(settings.MAX_DAY_CHARS, 86400,
-                          f"Bugun {settings.MAX_DAY_CHARS:,} belgi ovozlashtirdingiz: bir kunlik chegara shu. "
-                          "Ertaga davom eting.".replace(",", " "))
+                          f"Bir kunda ko\u02bbpi bilan {settings.MAX_DAY_CHARS:,} belgi ovozlashtirish mumkin. "
+                          "Bugungi limitingiz bu matnga yetmaydi: uni qisqartiring yoki ertaga davom eting.".replace(",", " "))
 
 # Belgilar kam bo'lsa ham so'rov ko'p ketishi mumkin (har qatorda boshqa ovoz): bitta manzil kunlik limitni tugatmasin
-day_requests = RateLimiter(200, 86400, "Bugun juda ko\u02bbp audio tayyorlandi: bir kunlik chegara tugadi. Ertaga davom eting.")
+day_requests = RateLimiter(200, 86400, "Bugun juda ko\u02bbp audio tayyorlandi: bir kunlik limit tugadi. Ertaga davom eting.")
 MAX_PAUSES = 300_000                             # bitta matndagi pauzalar jami, ms
 
 
@@ -296,7 +296,7 @@ def variant(text: str, old: str) -> bool:
 def make_meta(rid: str, owner: str, req: TTSRequest, r: Render, voices: list, base: dict | None) -> dict:
     names = {v.id: v.name for v in voices}
     used = list(dict.fromkeys(u.voice for u in r.plan.units))
-    who = names.get(used[0], used[0]) if len(used) == 1 else f"{len(used)} ovoz"
+    who = names.get(used[0], used[0]) if len(used) == 1 else f"{len(used)} ta ovoz"
     prev = base if base and variant(req.text, base["request"]["text"]) else None    # tarixda bitta guruhda turadi
     version = (prev or {}).get("version", 0) + 1
     title = headline(r.plan)
@@ -490,7 +490,7 @@ async def api_job(rid: str):
     if meta:
         return {"id": rid, "state": "done", "progress": 1.0, "title": meta["title"], "created": meta["created"],
                 "result": result_view(meta)}
-    raise HTTPException(404, "Bu ish topilmadi: server yangilangan bo\u02bblishi mumkin. Matningiz saqlangan, qayta bosing.")
+    raise HTTPException(404, "Bu audio endi tayyorlanmayapti: server yangilangan bo\u02bblishi mumkin. Matningiz saqlangan, qayta bosing.")
 
 
 @router.delete("/api/jobs/{rid}", dependencies=[Depends(admin)])
@@ -498,7 +498,7 @@ async def api_stop(rid: str):
     """To'xtatish. Tayyor bo'lgan gaplar saqlanadi: davom ettirilsa, qayta o'qilmaydi."""
     job = jobs.get(rid)
     if not job:
-        raise HTTPException(404, "Bu ish topilmadi.")
+        raise HTTPException(404, "Bu audio endi tayyorlanmayapti: server yangilangan bo\u02bblishi mumkin. Matningiz saqlangan, qayta bosing.")
     if job.active and job.task:
         job.task.cancel()
         await asyncio.wait([job.task], timeout=5)
@@ -696,7 +696,7 @@ def read_document(data: bytes, name: str) -> str:
         except UnicodeDecodeError:
             continue
     else:
-        raise HTTPException(400, "Bu fayl matn emas.")
+        raise HTTPException(400, "Bu fayl matn emas. Word (.docx) yoki .txt tanlang.")
     if sum(1 for c in text[:4000] if ord(c) < 32 and c not in "\n\r\t\f") > 5:
         raise HTTPException(400, "Bu fayl matn emas. Word (.docx) yoki .txt tanlang.")
     if name.lower().endswith(".srt") or re.search(r"^\d\d:\d\d:\d\d[,.]\d+ --> ", text, re.M):     # subtitr: faqat matni

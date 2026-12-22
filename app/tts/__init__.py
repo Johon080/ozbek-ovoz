@@ -202,9 +202,9 @@ def _notes(units: list[Unit], clips: list[Clip]) -> list[dict]:
             if LOST in c.faults and c.missing:
                 what.insert(0, f"\u00ab{' '.join(c.missing[:4])}\u00bb aniq eshitilmadi")
             out.append({"code": "check", "key": u.key, "text": f"\u00ab{u.source[:40]}\u00bb qatorida {', '.join(what)}. "
-                                                                "Eshitib ko\u02bbring, kerak bo\u02bblsa \u00abQayta\u00bb bosing."})
+                                                                "Eshitib ko\u02bbring, kerak bo\u02bblsa yonidagi aylana belgisini bosing."})
     if settings.GEMINI_TTS_FALLBACK and any(c.model == settings.GEMINI_TTS_FALLBACK for c in clips):
-        out.append({"code": "fallback", "text": "Asosiy modelning bugungi limiti tugagani uchun zaxira model ishlatildi: "
+        out.append({"code": "fallback", "text": "Asosiy xizmatning bugungi limiti tugagani uchun zaxira xizmat ishlatildi: "
                                                 "ovoz sal soddaroq bo\u02bblishi mumkin."})
     return out
 
