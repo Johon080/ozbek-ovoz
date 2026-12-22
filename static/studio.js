@@ -2,33 +2,33 @@
 "use strict";
 
 const STARTS = [
-  { name: "Reklama", about: "Chegirma eʼloni, diktor ovozida", voice: "@reklama_erkak", text: `[reklama] Diqqat! «Bahor» doʻkonlarida faqat shu hafta barcha kiyimlarga 30 foiz chegirma!
+  { key: "reklama", name: "Reklama", about: "Chegirma eʼloni, diktor ovozida", voice: "@reklama_erkak", text: `[reklama] Diqqat! «Bahor» doʻkonlarida faqat shu hafta barcha kiyimlarga 30 foiz chegirma!
 [pichirlab] Sizga bir sir aytaymi? Birinchi 100 ta xaridorga sovgʻa bor.
 [hayajon] Shoshiling, aksiya yakshanbagacha!
 [jiddiy] Manzil: Toshkent, Chilonzor tumani. Telefon: +998 90 123 45 67.` },
-  { name: "Video", about: "YouTube, Reels va TikTok uchun", voice: "Puck", text: `[xursand] Salom, doʻstlar! Bugun telefon batareyasini ikki baravar uzoq ishlatishning 5 ta oson usulini koʻrsataman.
+  { key: "video", name: "Video", about: "YouTube, Reels va TikTok uchun", voice: "Puck", text: `[xursand] Salom, doʻstlar! Bugun telefon batareyasini ikki baravar uzoq ishlatishning 5 ta oson usulini koʻrsataman.
 Birinchisi juda oddiy: ekran yorugʻligini 50% ga tushiring.
 [hayron] Beshinchisini esa koʻpchilik bilmaydi!
 [kulib] Oxirigacha koʻring, yoʻqsa afsuslanasiz.` },
-  { name: "Dialog", about: "Ikki odam suhbati, har kimga oʻz ovozi", voice: "", text: `Ali: [xursand] Salom, Malika! Qalaysan?
+  { key: "dialog", name: "Dialog", about: "Ikki odam suhbati, har kimga oʻz ovozi", voice: "", text: `Ali: [xursand] Salom, Malika! Qalaysan?
 Malika: [hayron] Ali? Seni koʻrmaganimga ancha boʻldi-ku!
 Ali: [kulib] Ha, ishlar koʻp edi. [kulgi] Lekin endi boʻshman.
 Malika: [mehribon] Unda bugun choyga kel, maza qilib gaplashamiz.` },
-  { name: "Hikoya", about: "Ertak va audiokitob", voice: "Charon", text: `[hikoya] Qadim zamonda, togʻlar orasidagi kichik qishloqda bir chol yashagan ekan. [pauza 1s]
+  { key: "hikoya", name: "Hikoya", about: "Ertak va audiokitob", voice: "Charon", text: `[hikoya] Qadim zamonda, togʻlar orasidagi kichik qishloqda bir chol yashagan ekan. [pauza 1s]
 [sokin] Har tong u bogʻiga chiqib, daraxtlari bilan gaplashar ekan.
 [qorqib] Bir kuni yarim tunda eshik taqillabdi...
 [pichirlab] «Kim bor?» deb soʻrabdi chol.` },
-  { name: "Multfilm", about: "Bola va bobo gaplashadi", voice: "", text: `Bola: [xursand] Bobojon, qarang, qorbobo yasadim!
+  { key: "multfilm", name: "Multfilm", about: "Bola va bobo gaplashadi", voice: "", text: `Bola: [xursand] Bobojon, qarang, qorbobo yasadim!
 Bobo: [kulib] Voy, barakalla! [kulgi] Burni sabzidanmi?
 Bola: [gamgin] Yoʻq... burnini quyon yeb qoʻydi.
 Bobo: [mehribon] Mayli, bolam, oshxonada yana sabzi bor.` },
-  { name: "Tabrik", about: "Tugʻilgan kun, bayram", voice: "Sulafat", text: `[mehribon] Aziz ustozim! Bugungi qutlugʻ kuningiz muborak boʻlsin.
+  { key: "tabrik", name: "Tabrik", about: "Tugʻilgan kun, bayram", voice: "Sulafat", text: `[mehribon] Aziz ustozim! Bugungi qutlugʻ kuningiz muborak boʻlsin.
 [xursand] Sizga mustahkam sogʻlik, uzoq umr va oilaviy baxt tilayman!
 [kulib] Shogirdlaringiz sizni juda yaxshi koʻradi.` },
-  { name: "Yangilik", about: "Rasmiy diktor oʻqishi", voice: "Rasalgethi", text: `[jiddiy] Assalomu alaykum. Kunning asosiy xabarlari.
+  { key: "yangilik", name: "Yangilik", about: "Rasmiy diktor oʻqishi", voice: "Rasalgethi", text: `[jiddiy] Assalomu alaykum. Kunning asosiy xabarlari.
 [jiddiy] Toshkentda yangi metro bekati ochildi. Unga har kuni 45 000 yoʻlovchi sigʻadi.
 [jiddiy] Ertaga havo ochiq, harorat 12–14 °C boʻladi.` },
-  { name: "Avtojavob", about: "Kompaniya telefoni uchun", voice: "Achernar", text: `[mehribon] Assalomu alaykum! «Bahor» kompaniyasiga qoʻngʻiroq qilganingiz uchun rahmat.
+  { key: "avtojavob", name: "Avtojavob", about: "Kompaniya telefoni uchun", voice: "Achernar", text: `[mehribon] Assalomu alaykum! «Bahor» kompaniyasiga qoʻngʻiroq qilganingiz uchun rahmat.
 Buyurtma berish uchun 1 ni, yetkazib berish boʻyicha savollar uchun 2 ni bosing.
 Operator bilan gaplashish uchun kutib turing.` },
 ];
@@ -190,6 +190,7 @@ function onText() {
   const n = t.length;
   store("draft", t);
   $("#starts").hidden = n > 0;
+  if (n && hearing.includes("/misol-")) $("#preview").pause();       // tugmasi yashirindi, ovozi ham toʻxtasin
   $("#clear").hidden = !n;
   const count = $("#count");
   count.classList.toggle("over", S.ready && n > STATUS.max_chars);
@@ -632,13 +633,21 @@ async function openFile(file) {
     replaceText(got.text, null, got.cut ? "Fayl ochildi. Uzun boʻlgani uchun oxiri kesildi." : "Fayldagi matn ochildi.");
   } catch (e) { toast(e.message, "error", 7000); }
 }
+/* Namuna matnlar. Har birining tayyor audiosi bor: uni eshitish uchun hech narsa kutilmaydi. */
+function drawStarts() {
+  const ready = (STATUS && STATUS.examples) || {};
+  $("#start-row").innerHTML = STARTS.map((s, i) => {
+    const play = ready[s.key] ? `<button type="button" class="hear" data-hear="${esc(ready[s.key])}" data-name="${esc(s.name)}" aria-label="${esc(s.name)}: tinglash">${icon("play")}</button>` : "";
+    return `<div class="start-cell"><button type="button" class="start" data-start="${i}"><b>${esc(s.name)}</b><span>${esc(s.about)}</span></button>${play}</div>`;
+  }).join("");
+}
 function setupText() {
   const ta = $("#text");
   ta.addEventListener("input", onText);
   ta.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); go(); } });
   ta.addEventListener("dragover", (e) => { if ([...e.dataTransfer.items].some((i) => i.kind === "file")) e.preventDefault(); });
   ta.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f) { e.preventDefault(); openFile(f); } });
-  $("#start-row").innerHTML = STARTS.map((s, i) => `<button type="button" class="start" data-start="${i}"><b>${esc(s.name)}</b><span>${esc(s.about)}</span></button>`).join("");
+  drawStarts();
   $("#start-row").addEventListener("click", (e) => {
     const b = e.target.closest("[data-start]");
     if (!b) return;
@@ -1115,7 +1124,7 @@ async function connect() {
     return;
   }
   S.ready = true;
-  drawTools(); drawVoices(); drawWho(); drawSettings(); drawLexicon();
+  drawStarts(); drawTools(); drawVoices(); drawWho(); drawSettings(); drawLexicon();
   onText();
   await loadMine();
   const running = (S.mine && S.mine.active[0]) || (store("ish") ? { id: store("ish"), state: "queued" } : null);

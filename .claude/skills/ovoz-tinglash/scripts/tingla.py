@@ -106,7 +106,7 @@ async def judge(parts: list[dict], fields: dict) -> dict:
                                  "responseSchema": {"type": "OBJECT", "required": [k for k in fields if k != "second"],
                                                     "properties": fields}}}
     async with GATE:
-        status, data = await gemini_post(URL, body, 120, 40)
+        status, data = await gemini_post(URL, body, 60, 12)          # javob 1-3 soniyada keladi, kelmasa boshqa kalit
     if status != 200:
         raise SystemExit(f"Tinglovchi model javob bermadi ({status}).")
     return json.loads(data["candidates"][0]["content"]["parts"][0]["text"])

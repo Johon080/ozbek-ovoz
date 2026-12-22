@@ -51,6 +51,10 @@
 .starts { padding: 2px 0 14px; }
 .starts-head { padding: 0 20px 10px; font-size: 15px; color: var(--muted); }
 .start-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 0 20px; }
+.start-cell { position: relative; display: grid; }
+.start-cell .hear { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--ishkor); cursor: pointer; }
+.start-cell .hear .i { width: 18px; height: 18px; }
+.start-cell:has(.hear) .start b { padding-right: 32px; }
 .start { text-align: left; border: 1px solid var(--edge); border-radius: 12px; background: var(--paper); color: var(--ink); padding: 11px 13px 12px; cursor: pointer; font: 400 14px/1.35 var(--font-body); display: grid; gap: 3px; align-content: start; }
 .start b { font-size: 16px; font-weight: 600; }
 .start span { color: var(--muted); }

@@ -228,6 +228,7 @@ async def api_status():
         "widget": settings.WIDGET_ENABLED,
         "auth": auth_configured(),
         "emotions": studio.tones(),
+        "examples": studio.examples(),
         "scenarios": scenario_list(),
         "services": settings.BOOKING_SERVICES,
         "max_chars": settings.MAX_TTS_CHARS,

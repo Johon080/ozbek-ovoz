@@ -5,11 +5,13 @@ description: Ovoz (audio, TTS, diktor yozuvi) sifatini haqiqatan eshitib tekshir
 
 # Ovozni eshitib tekshirish
 
-Claude audioni o'zi eshita olmaydi. Bu vosita uning o'rniga ikki yo'l bilan eshitadi:
+Claude audioni o'zi eshita olmaydi. Bu vosita uning o'rniga uch yo'l bilan eshitadi:
 
 1. **O'lchov** (numpy, kalit kerak emas): shovqin, xirillash, uzilish, jimlik, ohang tekisligi.
 2. **Tinglovchi modellar** (Google, `GEMINI_API_KEY` kerak): audio qayta matnga aylantiriladi va so'zma-so'z
    solishtiriladi; ikki yozuv yonma-yon eshittirilib, qaysi biri g'amginroq, qaysi birida kulgi borligi so'raladi.
+3. **Harfma-harf eshitish** (ochiq model, o'z kompyuteringizda, kalit kerak emas): `o'` bilan `o`, `g'` bilan `g`,
+   `x` bilan `h`, `q` bilan `k` ajratib aytilganmi va gap boshqa tilga og'ib ketmaganmi.
 
 "Tingladim" deb faqat shu buyruqlar bajarilgandan keyin ayting va natijani vosita nomi bilan ayting:
 "nutqni tanish modeli hamma so'zni eshitdi", "tinglovchi model kulgini topdi".
@@ -24,6 +26,7 @@ python3 $T taqqosla xursand.mp3 oddiy.mp3 --savol xursand
 python3 $T tovush ovoz.mp3 --nima kulgi
 python3 $T ohanglar --ovoz Kore                     # 19 ta ohang: Flash limitidan 2 ta so'rov
 python3 $T ovozlar --faqat Kore,Puck,@bola          # --faqat bo'lmasa hammasi: 40 ta so'rov
+python3 .claude/skills/ovoz-tinglash/scripts/harflar.py ovoz.mp3 --matn "Aytilishi kerak bo'lgan matn"
 ```
 
 `--lite` - ovozni zaxira modelda (Flash-Lite) yasaydi: asosiy modelning kunlik limiti sarflanmaydi. Chiqish kodi 0 -
@@ -37,6 +40,21 @@ hammasi joyida, 1 - nuqson bor. Loyiha kutubxonalari (`requirements.txt`) va `ff
   ham xursand o'qiydi va farq ko'rinmaydi. Bitta ovozga ishonmang, kamida ikkitasida sinang.
 - **Kesish, yig'ish, tezlik kodi o'zgardi**: `ohanglar --lite` va `ovozlar --lite --faqat Kore,Puck,@bobo`.
 - **Chiqarishdan oldin**: `sinov`, keyin `ohanglar` va `ovozlar`.
+
+## Harfma-harf eshitish
+
+`harflar.py` matnni ovozga majburan tekislaydi va har shubhali harfni o'xshashi bilan solishtiradi: "bo'ldi" deyildimi
+yoki "boldi". Modelga til aytilmaydi: gap ozarbaychaga yoki turkchaga og'ib ketgan bo'lsa, o'sha yozuvda yozadi. Birinchi
+safar 292 MB model yuklab olinadi (`~/.cache/ovoz-tinglash`), `pip install onnxruntime` kerak.
+
+- 95 ta haqiqiy o'zbek so'zlovchisida to'g'ri harf eshitilgani: g 100%, q 100%, o 99%, k 97%, o' 89%, h 88%, x 85%,
+  g' 59%. Shundan past bo'lsa, qarab chiqing; bitta-ikkita sust harf nuqson emas, odamlarda ham bo'ladi.
+- Bir xil 12 gapda odamlar va saytning Kore, Puck ovozlari: o' 91% ga 96%, x 89% ga 100%, h 77% ga 75-92%.
+- **Aksentni o'lchamaydi**: arab, turk, nepal va rus ovozlari o'qigan o'zbekcha matnda ham hamma harf to'g'ri chiqdi va
+  hammasi "o'zbekcha" deb yozildi. "O'zbekcha talaffuzi tekshirildi" demang, "tovushlar ajratib aytilgan" deng.
+- Ozarbaychada ham deyarli bir xil gap ("Go'zalligingiz uchun eng yaxshisi!") qisqa va yolg'iz o'qilsa, ba'zi ovoz
+  og'ib ketadi: oldiga yoki ortiga gap qo'shilsa, yo'qoladi.
+- Bola va multfilm ovozini model past eshitadi, shuning uchun vosita ovozni 3 va 5 yarim ton pasaytirib ham sinaydi.
 
 ## Natijaga qancha ishonsa bo'ladi
 

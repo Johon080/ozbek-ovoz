@@ -338,6 +338,14 @@ def tones() -> dict:
     return out
 
 
+EXAMPLES = ("reklama", "video", "dialog", "hikoya", "multfilm", "tabrik", "yangilik", "avtojavob")
+
+
+def examples() -> dict:
+    """Bosh sahifadagi namuna matnlarning tayyor audiosi: {kalit: manzil}."""
+    return {k: url for k in EXAMPLES if (url := sample("misol-" + k))}
+
+
 @router.get("/api/voices", dependencies=[Depends(admin)])
 async def api_voices(engine: str = DEFAULT_ENGINE):
     eng = get_engine(engine)
