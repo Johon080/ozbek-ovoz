@@ -183,7 +183,7 @@ def test_phone_on_and_off(mine, tail, tmp_path):
     assert mine.get("/api/phone").json() == {"step": "tayyor"}
     st = switch(mine, True).json()
     assert st["step"] == "yoqilgan" and st["url"] == f"https://{NAME}"
-    assert json.loads((tmp_path / "telefon.json").read_text()) == {"name": NAME, "port": 443, "login": ME, "target": 8000}
+    assert json.loads((tmp_path / "telefon.json").read_text(encoding="utf-8")) == {"name": NAME, "port": 443, "login": ME, "target": 8000}
     assert ("serve", "--bg", "--yes", "--https=443", "http://127.0.0.1:8000") in fake.log
     assert mine.get("/", headers={"host": NAME, "tailscale-user-login": ME}).status_code == 200
     assert switch(mine, False).json() == {"step": "tayyor"}
@@ -224,7 +224,7 @@ def test_phone_shows_the_permission_page(mine, tail):
 
 def test_phone_call_returns_when_tailscale_waits(monkeypatch, tmp_path):
     tool = tmp_path / "tailscale"
-    tool.write_text("#!/bin/sh\necho kutyapman $TAILSCALE_BE_CLI\nexec sleep 30\n")
+    tool.write_text("#!/bin/sh\necho kutyapman $TAILSCALE_BE_CLI\nexec sleep 30\n", encoding="utf-8")
     tool.chmod(0o755)
     monkeypatch.setattr(phone, "tool", lambda: str(tool))
     code, out = phone.call("serve", timeout=0.5)
@@ -237,7 +237,7 @@ def test_link_survives_a_restart_and_bad_file(monkeypatch, tmp_path):
     monkeypatch.setattr(phone, "_read", False)
     assert phone.link()["login"] == ME
     for bad in ("", "[]", '{"name": "x"}', "\x00"):
-        (tmp_path / "telefon.json").write_text(bad)
+        (tmp_path / "telefon.json").write_text(bad, encoding="utf-8")
         monkeypatch.setattr(phone, "_read", False)
         assert phone.link() == {}, bad
     monkeypatch.setattr(phone, "_link", {})

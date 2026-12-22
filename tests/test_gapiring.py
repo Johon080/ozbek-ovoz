@@ -294,8 +294,8 @@ def test_own_voice_needs_written_consent(monkeypatch, tmp_path):
                        ("begona", {"name": "Begona", "gender": "erkak"})):
         (tmp_path / "ovozlar" / name / "voices").mkdir(parents=True)
         (tmp_path / "ovozlar" / name / "voices" / "v.npy").write_bytes(b"x")
-        (tmp_path / "ovozlar" / name / "bundle.json").write_text("{}")
-        (tmp_path / "ovozlar" / name / "ovoz.json").write_text(json.dumps(card))
+        (tmp_path / "ovozlar" / name / "bundle.json").write_text("{}", encoding="utf-8")
+        (tmp_path / "ovozlar" / name / "ovoz.json").write_text(json.dumps(card), encoding="utf-8")
     voices = {v.id: v for v in asyncio.run(ENGINE.voices())}
     assert "o-buvi" in voices and "Rozilik: 2026-12-20" in voices["o-buvi"].license and voices["o-buvi"].real
     assert not any("begona" in v for v in voices)
@@ -625,11 +625,11 @@ def test_few_cores_use_one_thread(tmp_path, monkeypatch):
     monkeypatch.setattr(cores.os, "sched_getaffinity", lambda _: set(range(8)), raising=False)
     assert cores.cores(tmp_path) == 8
     for text, n in (("max 100000\n", 8), ("200000 100000\n", 2), ("bo'sh", 8)):
-        (tmp_path / "cpu.max").write_text(text)
+        (tmp_path / "cpu.max").write_text(text, encoding="utf-8")
         assert cores.cores(tmp_path) == n
     (tmp_path / "cpu.max").unlink()
     (tmp_path / "cpu").mkdir()
-    (tmp_path / "cpu" / "cpu.cfs_period_us").write_text("100000\n")
+    (tmp_path / "cpu" / "cpu.cfs_period_us").write_text("100000\n", encoding="utf-8")
     for quota, n in (("-1\n", 8), ("50000\n", 0.5)):
         (tmp_path / "cpu" / "cpu.cfs_quota_us").write_text(quota)
         assert cores.cores(tmp_path) == n
@@ -757,5 +757,5 @@ def test_live_site_keeps_only_google(monkeypatch):
     import sys
     env = {**os.environ, "ENABLED_ENGINES": "gemini", "GEMINI_API_KEY": "k", "CALL_TTS_ENGINE": "gemini"}
     code = "from app.tts import ENGINES, DEFAULT_ENGINE; print(list(ENGINES), DEFAULT_ENGINE)"
-    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, cwd=settings.BASE_DIR if hasattr(settings, "BASE_DIR") else ".")
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, encoding="utf-8", cwd=settings.BASE_DIR if hasattr(settings, "BASE_DIR") else ".")
     assert out.stdout.strip() == "['gemini'] gemini", out.stderr[-500:]

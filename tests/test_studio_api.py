@@ -394,7 +394,7 @@ def test_small_server_works_one_by_one(google, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
     assert studio.memory_mb((tmp_path / "yo'q",)) is None
     for text, size in (("max\n", None), ("9223372036854771712\n", None), ("512000000\n", 512), ("1000000000\n", 1000)):
-        (tmp_path / "chegara").write_text(text)
+        (tmp_path / "chegara").write_text(text, encoding="utf-8")
         assert studio.memory_mb((tmp_path / "yo'q", tmp_path / "chegara")) == size
     monkeypatch.setattr(studio, "memory_mb", lambda: 512)
     google.slow = 1
