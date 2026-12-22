@@ -26,7 +26,9 @@ def plan(text, voice="Kore", **k):
 def test_names():
     assert [gender(n) for n in ("Ali", "Malika", "Dilnozaxon", "Azizbek", "Karimova", "Сардор", "Gulbahor", "Do\u02bbst")] == \
         ["erkak", "ayol", "ayol", "erkak", "ayol", "erkak", "ayol", None]
-    assert {gender(n) for n in ("Hasanboy", "Muzaffarxon", "Hamza", "Akbar", "Azamat", "Bahodir", "2-erkak")} == {"erkak"}
+    assert {gender(n) for n in ("Hasanboy", "Muzaffarxon", "Hamza", "Akbar", "Azamat", "Bahodir", "2-erkak",
+                                 "Malik", "G\u02bbulom", "Jalol", "Sodiq", "Tursun", "Behruz")} == {"erkak"}
+    assert {gender(n) for n in ("Saodat", "Ra\u02bcno", "Muhabbat", "Asal", "Shirin", "Adolat", "1-ayol")} == {"ayol"}
     assert (role("Bobo"), role("Buvi"), role("Kichkina bola"), role("Ali")) == ("@bobo", "@buvi", "@bola", None)
 
 

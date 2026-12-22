@@ -23,7 +23,11 @@ WOMEN = set("""malika nilufar dilnoza gulnora madina zilola shahnoza nigora feru
  gavhar robiya hilola durdona charos muattar mavluda oygul feruzaxon shaxnoza shaxlo shahlo dilfuza surayyo farangiz
  parizoda sabina kamila amina fotima zuhra oysha hadicha zaynab maryam sarvinoz ruxshona nozima nafisa xurshida lobar
  jamila manzura matluba muqaddas hulkar mehri mehribon sohiba dilorom zamira zebo zulfiya nasiba xadicha karina diana
- anna elena olga svetlana natalya irina marina tatyana""".split())
+ anna elena olga svetlana natalya irina marina tatyana
+ adolat anora asal barchinoy bibi darya dilbar dinora ekaterina farida gulbahor guli gulsanam gulshan halima hanifa
+ inobat intizor karima komila kseniya kumush mamura marhabo mastura mubina muhabbat muhayyo natasha noila oftob
+ ominaxon oybarchin rano rayhona risolat rohila rushana ruxsora sadoqat samira sanobar saodat sarvara shahrizoda
+ shirin soliha tabassum tamara umeda vasila visola xolida yayra yuliya zebiniso""".split())
 MEN = set("""ali vali aziz jasur sardor bekzod otabek farhod sherzod rustam ulugbek bobur temur akmal anvar botir davron
  dilshod doniyor elyor eldor farrux gayrat hamid husan hasan ibrohim islom ismoil jahongir jamshid javohir kamol komil
  laziz mirzo murod nodir obid oybek olim orif otajon ravshan sanjar samandar shavkat shohruh shoxrux sobir sirojiddin
@@ -33,7 +37,10 @@ MEN = set("""ali vali aziz jasur sardor bekzod otabek farhod sherzod rustam ulug
  akbar azamat abdulloh abdullo bahodir bahrom doston erkin firdavs golib hamza ikrom ilyos iskandar jahon jamol
  kamron komron mahmud mirshod muzaffar mustafa musa odil qahramon qobil quvonch rasul rauf samad shahzod shahboz shohjahon
  shukur sulton sunnat timur tolqin tolib vohid xasan yunus zoir otkir oktam asad eshon nikita ilya misha dima kolya maksim aleksey
- alisher shermuhammad abdurahmon ivan sergey aleksandr andrey dmitriy mixail""".split())
+ alisher shermuhammad abdurahmon ivan sergey aleksandr andrey dmitriy mixail
+ abduvali abror anton artyom asilbek azim behruz bekmurod bunyod eson fozil gofur gulom igor jabbor jalol javlon
+ kirill lutfulla malik maqsud mirjalol mirolim muhriddin muslim nizom nosir nurali oleg olmas omon ozod parviz pavel
+ qahhor ravil rinat roman saidakbar sattor sayfulla sodiq timofey tursun xolmat yodgor yoqub zayniddin""".split())
 PERSONS = {"oqituvchi", "muallim", "xodim", "mehmon", "xaridor", "suhbatdosh", "ovoz", "odam", "kishi", "notanish", "talaba",
            "aktyor", "qahramon", "bemor", "oshpaz", "muxbir", "jurnalist", "politsiyachi", "farishta", "echki", "qozi", "xoroz", "it"}   # jinsi noma'lum
 WOMAN_ENDS = ("oy", "gul", "bibi", "niso", "noza", "xon", "bonu", "begim", "ova", "eva", "yeva")
