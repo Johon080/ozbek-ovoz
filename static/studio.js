@@ -551,7 +551,7 @@ function drawVoices() {
   const list = matching();
   $("#for-role").hidden = !S.role;
   $("#for-role").innerHTML = S.role ? `<b translate="no">${esc(S.role)}</b> uchun ovoz tanlang` : "";
-  const meta = (v) => [v.model || sys.model_name, sys.local ? (STATUS.personal ? "shu kompyuterda" : "saytning oʻz serverida") : "internet orqali", v.here === false ? "hali yuklanmagan" : "", v.license];
+  const meta = (v) => [v.model || (modelChosen() || {}).title || sys.model_name, sys.local ? (STATUS.personal ? "shu kompyuterda" : "saytning oʻz serverida") : "internet orqali", v.here === false ? "hali yuklanmagan" : "", v.license];
   let group = "";
   $("#voices").innerHTML = list.length ? list.map((v) => {
     const head = v.group && v.group !== group ? `<li class="voice-group">${esc(group = v.group)}</li>` : "";

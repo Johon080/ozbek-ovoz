@@ -94,6 +94,7 @@ class Quality:
     revision: str = REVISION
     place: str = "gapiring"      # MODELS_DIR ichidagi papka
     voice: str = ""              # model faqat shu ovoz uchun kerak
+    title: str = "Gapiring Large V2"                 # ovoz kartasida yoziladigan nomi
 
     @property
     def size(self) -> int:
@@ -103,9 +104,9 @@ class Quality:
 QUALITIES = {q.key: q for q in (
     Quality("tez", "Tez", "large", "int8", "Large INT8: odatdagi tanlov, sinovda to\u02bbliq modeldan qolishmadi", 1.8, 800),
     Quality("toliq", "To\u02bbliq", "large", "full", "Large FULL: katta model, sekinroq ishlaydi", 0.8, 2250),
-    Quality("yengil", "Yengil", "edge", "int8", "Edge: kuchsiz kompyuterlar uchun, ovozi soddaroq", 4.9, 330))}
+    Quality("yengil", "Yengil", "edge", "int8", "Edge: kuchsiz kompyuterlar uchun, ovozi soddaroq", 4.9, 330, title="Gapiring Edge V2"))}
 SAIDA = Quality("saida", "Saida ovozi", "silero", "", "Silero: alohida ayol ovozi, juda yengil va tez", 22, 200,
-                saida.REPO, saida.REVISION, "silero", "saida")
+                saida.REPO, saida.REVISION, "silero", "saida", "Silero v5")
 MODELS = QUALITIES | {SAIDA.key: SAIDA}
 DEFAULT_QUALITY = "tez"
 
@@ -173,7 +174,7 @@ class Store:
         q = MODELS[quality]
         busy = quality in self.tasks
         state = "loading" if busy else "ready" if self.folder(quality) else "error" if quality in self.errors else "absent"
-        return {"key": q.key, "label": q.label, "voice": q.voice, "note": q.note, "mb": round(q.size / 1e6), "memory": q.memory, "state": state,
+        return {"key": q.key, "label": q.label, "title": q.title, "voice": q.voice, "note": q.note, "mb": round(q.size / 1e6), "memory": q.memory, "state": state,
                 "progress": round(self.got.get(quality, 0) / q.size, 3) if busy else float(state == "ready"),
                 "error": self.errors.get(quality, "")}
 
@@ -302,7 +303,7 @@ def own_voices() -> dict[str, Own]:
             continue
         vid = "o-" + re.sub(r"[^a-z0-9]+", "-", card.parent.name.lower()).strip("-")
         sex = data.get("gender") if data.get("gender") in ("ayol", "erkak", "bola") else ""
-        out[vid] = Own(Voice(vid, name, sex, str(data.get("note", ""))[:80], group="Qo\u02bbshilgan ovozlar",
+        out[vid] = Own(Voice(vid, name, sex, str(data.get("note", ""))[:80], group="Qo\u02bbshilgan ovozlar", model=QUALITIES["tez"].title,
                              license=f"{str(data.get('license', 'shaxsiy'))[:80]}. Rozilik: {consent[:80]}"), card.parent, sounds[0])
     return out
 

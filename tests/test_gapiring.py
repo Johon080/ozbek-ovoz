@@ -580,6 +580,7 @@ def test_small_server_offers_only_the_light_models(client, monkeypatch):
     monkeypatch.setattr(settings, "GAPIRING_MODELS", ["yengil", "saida"])
     m = client.get("/api/models").json()
     assert m["default"] == "yengil" and [x["key"] for x in m["models"]] == ["yengil", "saida"]
+    assert [x["title"] for x in m["models"]] == ["Gapiring Edge V2", "Silero v5"]                   # kartada haqiqiy model nomi
     engine = next(e for e in client.get("/api/status").json()["engines"] if e["name"] == "gapiring")
     assert engine["default_model"] == "yengil" and ENGINE.quality(None) == "yengil"
     with pytest.raises(TTSError):

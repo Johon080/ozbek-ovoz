@@ -438,7 +438,7 @@ function setupWorkshop() {
     if (e.target.name !== "model") return;
     const m = models().find((x) => x.key === e.target.value);
     S.set.model = m.key === system().default_model ? "" : m.key;
-    changed();
+    changed(); drawVoices();
     if (STATUS.personal && (m.state === "absent" || m.state === "error")) toast(`Bu modelni bir marta yuklab olish kerak: ${fmtNum(m.mb)} MB.`, "info", 7000, { label: "Yuklab olish", run: () => modelDo(m.key, "POST") });
   });
   for (const id of ["#models", "#model-card"]) $(id).addEventListener("click", (e) => {
