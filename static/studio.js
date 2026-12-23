@@ -33,35 +33,29 @@ Bobo: [mehribon] Mayli, bolam, oshxonada yana sabzi bor.` },
 Buyurtma berish uchun 1 ni, yetkazib berish boʻyicha savollar uchun 2 ni bosing.
 Operator bilan gaplashish uchun kutib turing.` },
 ];
-/* Gapiring uchun oʻz namunalari: uslub nomlari modelning haqiqiy uslublari */
+/* Gapiring uchun oʻz namunalari. Butun matn bitta uslubda: bir xil uslubdagi gaplar bir nafasda, ravon oʻqiladi */
 const LOCAL_STARTS = [
-  { key: "reklama", name: "Reklama", about: "Chegirma eʼloni, ishontiruvchi ohang", voice: "f1", text: `[operator ishontiruvchi] Diqqat! «Bahor» doʻkonlarida faqat shu hafta barcha kiyimlarga 30 foiz chegirma!
-[operator quvnoq] Birinchi yuzta xaridorga esa sovgʻa bor.
-[operator ishontiruvchi] Shoshiling, aksiya yakshanbagacha!
-[operator jiddiy] Manzil: Toshkent, Chilonzor tumani. Telefon: +998 90 123 45 67.` },
-  { key: "video", name: "YouTube", about: "Jonli, tabiiy suhbat ohangi", voice: "f1", text: `[yordamchi quvnoq] Salom, doʻstlar! Bugun telefon batareyasini ikki baravar uzoq ishlatishning 5 ta oson usulini koʻrsataman.
-[yordamchi] Birinchisi juda oddiy: ekran yorugʻligini 50% ga tushiring.
-[qiziquvchan] Beshinchisini esa koʻpchilik bilmaydi!
+  { key: "reklama", name: "Reklama", about: "Chegirma haqida, jonli ohang", voice: "f1", text: `[yordamchi quvnoq] «Bahor» doʻkonlarida katta chegirma boshlandi! Faqat shu hafta barcha kiyimlar 30 foiz arzon.
+[yordamchi quvnoq] Birinchi yuzta xaridorga esa sovgʻamiz bor. Shoshiling, aksiya yakshanbagacha!
+[yordamchi quvnoq] Manzil: Toshkent, Chilonzor tumani. Telefon: +998 90 123 45 67.` },
+  { key: "video", name: "YouTube", about: "Jonli, tabiiy suhbat ohangi", voice: "f1", text: `[doʻstona] Salom, doʻstlar! Bugun telefon batareyasini ikki baravar uzoq ishlatishning 5 ta oson usulini koʻrsataman.
+[doʻstona] Birinchisi juda oddiy: ekran yorugʻligini 50% ga tushiring. Beshinchisini esa koʻpchilik bilmaydi!
 [doʻstona] Oxirigacha koʻring, foydasi tegadi.` },
   { key: "dialog", name: "Dialog", about: "F1 va M1 suhbatlashadi", voice: "f1", cast: { Malika: "f1", Ali: "m1" }, text: `Ali: [doʻstona] Salom, Malika! Qalaysan?
 Malika: [kulgi] Ali? Seni koʻrmaganimga ancha boʻldi-ku!
-Ali: [yordamchi] Ha, ishlar koʻp edi. Lekin endi boʻshman.
+Ali: [doʻstona] Ha, ishlar koʻp edi. Lekin endi boʻshman.
 Malika: [yordamchi samimiy] Unda bugun choyga kel, maza qilib gaplashamiz.` },
   { key: "ertak", name: "Ertak", about: "Bolalarga, shoshilmasdan", voice: "f1", text: `[ertak] Bir bor ekan, bir yoʻq ekan. Qalin oʻrmonda kichkina quyoncha yashagan ekan.
-[ertak] Bir kuni u uzoq togʻ ortiga sayohatga chiqibdi.
-[xavotirli] Yarim yoʻlda esa osmonni qora bulut qoplabdi.
+[ertak] Bir kuni u uzoq togʻ ortiga sayohatga chiqibdi. Yarim yoʻlda esa osmonni qora bulut qoplabdi.
 [ertak] Shunda quyoncha katta eman tagiga yashirinibdi.` },
   { key: "yangilik", name: "Yangiliklar", about: "Diktor oʻqishi", voice: "m1", text: `[yangiliklar] Assalomu alaykum. Kunning asosiy xabarlari.
 [yangiliklar] Toshkentda yangi metro bekati ochildi. U kuniga 45 000 yoʻlovchiga xizmat koʻrsatadi.
-[jiddiy yangilik] Togʻli hududlarda qor koʻchishi xavfi eʼlon qilindi.
-[yangiliklar] Ertaga havo ochiq, harorat 12–14 °C boʻladi.` },
-  { key: "vazira", name: "Eslatma", about: "Rasmiy, xotirjam ohang", voice: "f1", text: `[rasmiy samimiy] Assalomu alaykum!
-[rasmiy xotirjam] Eslatib oʻtamiz: 26-dekabr kuni soat 14:30 da uchrashuvingiz bor.
-[rasmiy xotirjam] Mahsulot boʻyicha qoldiq 527 000 soʻm.
-[rasmiy samimiy] Eʼtiboringiz uchun rahmat.` },
-  { key: "avtojavob", name: "Avtojavob", about: "Kompaniya telefoni uchun", voice: "f1", text: `[operator samimiy] Assalomu alaykum! «Bahor» kompaniyasiga qoʻngʻiroq qilganingiz uchun rahmat.
-[operator] Buyurtma berish uchun 1 ni, yetkazib berish boʻyicha savollar uchun 2 ni bosing.
-[operator xotirjam] Operator bilan gaplashish uchun kutib turing.` },
+[yangiliklar] Togʻli hududlarda qor koʻchishi xavfi eʼlon qilindi. Ertaga havo ochiq, harorat 12–14 °C boʻladi.` },
+  { key: "vazira", name: "Eslatma", about: "Rasmiy, xotirjam ohang", voice: "f1", text: `[rasmiy xotirjam] Assalomu alaykum! Eslatib oʻtamiz: 26-dekabr kuni soat 14:30 da uchrashuvingiz bor.
+[rasmiy xotirjam] Mahsulot boʻyicha qoldiq 527 000 soʻm. Eʼtiboringiz uchun rahmat.` },
+  { key: "avtojavob", name: "Avtojavob", about: "Kompaniya telefoni uchun", voice: "f1", text: `[yordamchi samimiy] Assalomu alaykum! «Bahor» kompaniyasiga qoʻngʻiroq qilganingiz uchun rahmat.
+[yordamchi samimiy] Buyurtma berish uchun 1 ni, yetkazib berish boʻyicha savollar uchun 2 ni bosing.
+[yordamchi samimiy] Operator bilan gaplashish uchun kutib turing.` },
   { key: "kitob", name: "Audio kitob", about: "Uzoq tinglashga qulay", voice: "m1", text: `[audio kitob] Kech kuz edi. Bogʻdagi daraxtlar yalangʻochlanib, yoʻlaklarni sariq barglar qoplagan edi.
 [audio kitob] Chol eski kursida oʻtirib, uzoqqa tikilardi. U oʻgʻlini kutardi.` },
 ];

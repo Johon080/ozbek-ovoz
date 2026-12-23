@@ -48,7 +48,7 @@ _ROWS = [
      "Xavotir olmang, buyurtmangiz joyida. Hozir tekshirib beraman."),
     ("operator-dictation", OPERATOR, "Aytib yozdirish", "operator diktovka", "sekin", "yozib olishga ulgurasiz",
      "Yozib oling, iltimos. Chilonzor tumani, o\u02bbn yettinchi uy, birinchi qavat."),
-    ("operator-persuasive", OPERATOR, "Ishontiruvchi", "operator ishontiruvchi", "reklama", "savdo va reklama uchun",
+    ("operator-persuasive", OPERATOR, "Ishontiruvchi", "operator ishontiruvchi", "reklama", "telefonda savdo uchun",
      "Bugun xarid qilsangiz, yetkazib berish bepul. Imkoniyatni qo\u02bbldan boy bermang."),
     ("operator-brisk", OPERATOR, "Chaqqon", "operator chaqqon", "tez", "qisqa va tez",
      "Xo\u02bbp, qabul qildim. Kuryer yarim soatda yetib boradi."),
@@ -138,11 +138,12 @@ _GAPS = {"operator-brisk": 0.35, "emotional-hurried": 0.3, "operator-persuasive"
          "assistant_formal-soothing": 0.8, "operator-calm": 0.7, "operator-dictation": 0.9, "assistant-dictation": 0.9,
          "assistant_formal-dictation": 0.9, "emotional-tired": 0.8, "emotional-elderly": 0.8, "emotional-angry": 0.45}
 MANNERS: dict[str, Manner] = {r[0]: Manner(*r, gap=_GAPS.get(r[0], 0.6)) for r in _ROWS}
-GROUPS = [OPERATOR, HELPER, FORMAL, READER, FEELING]
+# Yordamchi eng jonli guruh (ohangi 12 yarim ton oralig'ida yuradi), operator eng bir tekisi (8,6): o'lchov 2026-12-23, bir xil 3 matn
+GROUPS = [HELPER, FEELING, READER, FORMAL, OPERATOR]
 
 # Saytdagi umumiy ohang -> Gapiring uslubi. None: modelda yo'q, soxtasi yasalmaydi.
 TONES: dict[str, str | None] = {
-    "reklama": "operator-persuasive", "xursand": "assistant-cheerful", "hayajon": "assistant-cheerful",
+    "reklama": "assistant-cheerful", "xursand": "assistant-cheerful", "hayajon": "assistant-cheerful",
     "mehribon": "assistant-warm", "kulib": "emotional-joking", "hikoya": "narrator-tale", "jiddiy": "operator-serious",
     "sokin": "assistant-calm", "gamgin": "emotional-upset", "jahl": "emotional-angry", "qorqib": "emotional-worried",
     "kinoya": "emotional-sceptical", "charchab": "emotional-tired",
@@ -174,10 +175,10 @@ class Preset:
 
 _NO_NATIVE = "Gapiring modelida bunday ohang yo\u02bbq, soxta effekt qo\u02bbyilmadi. Google ovozlarida bor."
 PRESETS = [
-    Preset("reklama", "Reklama", "ishontiruvchi, baland kayfiyat", {"style": "operator-persuasive"}, {"style": "reklama"}),
+    Preset("reklama", "Reklama", "jonli, baland kayfiyat", {"style": "assistant-cheerful"}, {"style": "reklama"}),
     # operator-cheerful emas: u har 6-8 gapdan bittasining boshiga ortiqcha tovush qo'shadi (sinovda 48 gapda 7 ta), bu uslubda 24 gapda 0
     Preset("quvnoq-reklama", "Quvnoq reklama", "bayram va aksiya uchun", {"style": "assistant_formal-cheerful"}, {"style": "xursand"}),
-    Preset("youtube", "YouTube", "video uchun jonli suhbat", {"style": "assistant-cheerful"}, {"style": "xursand"}),
+    Preset("youtube", "YouTube", "video uchun do\u02bbstona suhbat", {"style": "emotional-friendly"}, {"style": "xursand"}),
     Preset("podkast", "Podkast", "o\u02bbylab, tabiiy gapiradi", {"style": "assistant-neutral-hesitant"}, {"style": ""}),
     Preset("yangiliklar", "Yangiliklar", "diktor o\u02bbqishi", {"style": "narrator-news"}, {"style": "jiddiy"}),
     Preset("ertak", "Ertak", "bolalarga, shoshilmasdan", {"style": "narrator-tale"}, {"style": "hikoya"}),

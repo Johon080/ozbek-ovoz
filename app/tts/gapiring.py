@@ -497,7 +497,7 @@ class GapiringEngine(TTSEngine):
     model_name = "Gapiring Large V2"
     license_url = "https://creativecommons.org/licenses/by/4.0/"
     description = "Haqiqiy o\u02bbzbekcha ovoz. Saytning o\u02bbzida ishlaydi: kalit, to\u02bblov va tashqi xizmat kerak emas."
-    default_style = "assistant-neutral"
+    default_style = "assistant-warm"                  # modelni yaratganlarning birinchi misoli ham shu uslubda
     dialect = Dialect(styles={fold(m.write): k for k, m in MANNERS.items()}, write={k: m.write for k, m in MANNERS.items()},
                       tones=TONES, sounds=SOUNDS, weak=WEAK, usual=default_style, paces=True, words=breath.WHOLE)
 

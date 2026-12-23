@@ -48,8 +48,8 @@ def test_missing_tones_and_sounds_are_not_faked():
         with pytest.raises(TTSError, match="uslubi yo"):
             ENGINE.style(name)
     assert {v for v in manners.SOUNDS.values() if v} == {"[laugh]", "[sigh]", "[breath]"}
-    assert ENGINE.style("sokin") in manners.MANNERS and ENGINE.style(None) == "assistant-neutral"
-    assert ENGINE.style("operator samimiy") == "operator-warm" and ENGINE.style("tez") == "assistant-neutral"
+    assert ENGINE.style("sokin") in manners.MANNERS and ENGINE.style(None) == ENGINE.default_style == "assistant-warm"
+    assert ENGINE.style("operator samimiy") == "operator-warm" and ENGINE.style("tez") == ENGINE.default_style
 
 
 def test_presets_point_to_real_styles_and_say_what_is_missing():
@@ -81,15 +81,15 @@ def test_effects_are_labelled_as_effects():
 # ====================================================================== matndagi belgilar
 def _plan(text, **k):
     voices = asyncio.run(ENGINE.voices())
-    k.setdefault("style", "assistant-neutral")
+    k.setdefault("style", ENGINE.default_style)
     return make_plan(text, voices, "f1", dialect=ENGINE.dialect, salt="gapiring", **k)
 
 
 def test_tags_choose_style_voice_speed_and_effects():
     p = _plan("Salom. [ertak] Bir bor ekan. [ovoz: m1] Bobo keldi. [tezlik 1.2] Tez aytdi. [oddiy] Tamom. [effekt: qo\u02bbng\u02bbiroq] Yana.")
     assert [(u.voice, u.emotion, u.rate) for u in p.units] == [
-        ("f1", "assistant-neutral", 1.0), ("f1", "narrator-tale", 1.0), ("m1", "narrator-tale", 1.0),
-        ("m1", "narrator-tale", 1.2), ("m1", "assistant-neutral", 1.2), ("m1", "assistant-neutral", 1.2)]
+        ("f1", "assistant-warm", 1.0), ("f1", "narrator-tale", 1.0), ("m1", "narrator-tale", 1.0),
+        ("m1", "narrator-tale", 1.2), ("m1", "assistant-warm", 1.2), ("m1", "assistant-warm", 1.2)]
     assert p.units[4].effects[0][1] == "qongiroq" and not p.unknown and not p.cannot
     p = _plan("[effekt: pop] Boshladik!\nIkkinchi qator.")
     assert p.intro and p.intro[0][1] == "pop" and p.units[0].voice == "f1"
@@ -193,7 +193,7 @@ async def _render(text, **k):
 
 def test_reading_uses_voice_style_and_pace(local):
     r = asyncio.run(_render("Salom. [ovoz: m1] [operator samimiy] Marhamat.", pace="tez"))
-    assert [(c["voice"], c["style"], c["pace"]) for c in local.calls] == [("f1", "assistant-neutral", "tez"), ("m1", "operator-warm", "tez")]
+    assert [(c["voice"], c["style"], c["pace"]) for c in local.calls] == [("f1", "assistant-warm", "tez"), ("m1", "operator-warm", "tez")]
     assert r.fresh == 2 and 0.5 < r.duration < 10 and not r.notes and [c.model.split(":")[0] for c in r.clips] == ["tez", "tez"]
 
 
