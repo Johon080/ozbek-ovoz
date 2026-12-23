@@ -31,6 +31,9 @@ _CLAUSE = re.compile(r"(?<=[,;:])\s+|\s+[\u2014\u2013-]\s+")
 _NUMERIC = re.compile(rf"(?:{'|'.join(NUMBERS)})(?:i?nchi|ta|tadan|dan|lab|lik)?")
 _OPENS = {"va", "hamda", "lekin", "ammo", "biroq", "chunki", "yoki", "balki", "agar", "shuningdek", "negaki", "ya'ni", "garchi"}
 _INNER = re.compile(r"[,;:.!?\u2026](?=[\"\u201d\u00bb)]*\s+\S)|\s[\u2014\u2013-]\s")
+_BULLET = re.compile(r"^[-\u2013\u2014\u2022\u25cf\u25aa*]\s+")
+_ITEM = re.compile(r"[-\u2013\u2014\u2022\u25cf\u25aa*]\s|\d{1,3}\s?\)|\d{1,3}\.\s*[^\W\d_]|\d{1,3}\s?-\s?\w+\s?:|[^\W\d_][.)]\s")      # "- ...", "2) ...", "2. ...", "2-qadam: ...", "b) ..."
+_VALUE = re.compile(r"[+$\u20ac\u2116]?\s?\d")                                              # "50% gacha", "+998 90 ...", "$5"
 _STOPPED = re.compile(r"[.!?\u2026,;:\]\u2014\u2013-][\"\u201d\u00bb)]*$")
 _SHUT = re.compile(r"[bdgkpqt]['\u02bb\u02bc\u2018\u2019`]?(?:(?:ch|[bdgkpqt])[aeiou]['\u02bb\u02bc\u2018\u2019`]?)?\W*$", re.I)
 _CLOSES = re.compile(r"(?:esa|uchun|bilan|deb|keyin|so'ng|sababli|tufayli|bo'yicha|haqida|.{2,}(?:ib|gach|kach|qach|ganda|kanda|qanda|guncha|sa|gani|ligi))")
@@ -53,6 +56,8 @@ _FINAL = """rt lt nt st rs rk lk nk nd rd ld rq lq zm sm lm rm ft xt ks ns rf lf
     kt pt yt rb lb sb zb yb yd yf yl yn yr fs fz sf nf jm sq zq vq vj nc rc lc""".split()          # "ch" bu yerda c, "sh" - s
 _FIRST = "st sp sk pl pr kr tr gr br kl fl fr dr gl bl sm sn kv dv sv sl sx ps".split()
 _LINKS = {"va", "hamda", "yoki", "ham", "lekin", "ammo", "biroq", "eng", "bu", "shu", "u", "o'sha"}       # bulardan keyin vergul qo'yilmaydi
+_TAILS = set("""haqida bilan uchun kabi singari bo'yicha orqali tufayli sababli qadar keyin oldin esa ham edi ekan emas deb degan
+    kerak mumkin lozim""".split())                     # bulardan oldin ham: gap shu so'zdan boshlanmaydi
 
 
 def _sayable(word: str) -> bool:
@@ -158,7 +163,7 @@ def pieces(text: str, role: str = "") -> list[str]:
     return out
 
 
-def _together(a: Unit, b: Unit) -> bool:
+def together(a: Unit, b: Unit) -> bool:
     """Ikki gap orasida hech narsa o'zgarmaydimi: ovoz, uslub va sur'at o'sha, aniq pauza, effekt yoki yangi abzats yo'q."""
     look = lambda u: (u.voice, u.speaker, u.emotion, u.pace, u.model, u.rate, u.gain)  # noqa: E731
     return look(a) == look(b) and a.pause is None and not a.soft and not a.effects
@@ -173,7 +178,7 @@ def runs(units: list[Unit]) -> list[list[int]]:
     at = 0
     while at < len(units):
         end = at + 1
-        while end < len(units) and units[at].voice != "saida" and _together(units[end - 1], units[end]):
+        while end < len(units) and units[at].voice != "saida" and together(units[end - 1], units[end]):
             end += 1
         limit = PIECE.get((units[at].emotion or "").split("-")[0], USUAL)[0]
         out += [[at + i for i in run] for run in _balance(units[at:end], limit)]
@@ -182,16 +187,20 @@ def runs(units: list[Unit]) -> list[list[int]]:
 
 
 def _balance(units: list[Unit], limit: int) -> list[list[int]]:
-    """Gaplarni kam va teng guruhlarga bo'ladi; guruh iloji bo'lsa qator oxirida tugaydi."""
+    """Gaplarni kam va teng guruhlarga bo'ladi; guruh iloji bo'lsa qator oxirida tugaydi.
+
+    Bir necha qatorga ko'chirib yozilgan gap bo'linmaydi (uni pieces() verguldan bo'ladi). Umuman tinish belgisi yo'q uzun matn - bo'linadi."""
     best, back = [0.0] + [math.inf] * len(units), [0] * (len(units) + 1)
+    goes = [_goes_on(a, b) for a, b in zip(units, units[1:])] + [False]
     for j in range(1, len(units) + 1):
-        size = -1
+        size, one = -1, True
         for i in range(j - 1, -1, -1):
             size += len(units[i].text) + 1
-            if size > limit and i < j - 1:
+            one = one and (i == j - 1 or goes[i])
+            if size > (3 * limit if one else limit) and i < j - 1:
                 break
             line = j == len(units) or units[j].line != units[j - 1].line
-            price = best[i] + 0.4 + (1 - min(size, limit) / limit) ** 2 + (0 if line else 0.15)
+            price = best[i] + 0.4 + (1 - min(size, limit) / limit) ** 2 + (1.0 if goes[j - 1] else 0 if line else 0.15)
             if price < best[j]:
                 best[j], back[j] = price, i
     out, j = [], len(units)
@@ -201,15 +210,45 @@ def _balance(units: list[Unit], limit: int) -> list[list[int]]:
     return out[::-1]
 
 
-def flow(texts: list[str]) -> str:
-    """Birga o'qiladigan gaplardan bitta matn. Tinish belgisiz tugagan qatordan keyin ham to'xtaladi: sarlavha va ro'yxat
-    qatorlari bir-biriga yopishib ketmasin. Keyingisi kichik harfdan boshlansa, gap davom etyapti."""
-    out = ""
-    for text, after in zip(texts, [*texts[1:], ""]):
-        out += text
-        if after:
-            goes = after[0].islower()
-            out += " " if _STOPPED.search(text) or goes and len(text) >= 40 else ", " if goes else ". "
+def _joint(a: Unit, b: Unit) -> str:
+    """Birga o'qiladigan ikki gap orasiga qo'yiladigan belgi. Keyingi qator nimadan boshlanishi asl yozuvidan bilinadi: "2." modelga "ikki." bo'lib boradi.
+
+    Tinish belgisiz tugagan qatordan keyin ham to'xtaladi: sarlavha va ro'yxat qatorlari bir-biriga yopishib ketmasin.
+    Keyingisi kichik harfdan boshlansa yoki qator "va", "bu" bilan tugasa, gap davom etyapti."""
+    after, last = b.source.lstrip("\"\u00ab\u201c("), _word(a.text.rpartition(" ")[2])
+    if _STOPPED.search(a.text):
+        return " "
+    if _ITEM.match(b.source) or _VALUE.match(a.source) and _VALUE.match(after):
+        return ". "
+    goes = after[:1].islower()
+    if last in _LINKS or goes and (len(a.text) >= 30 or a.source[-1:].isdigit() or _word(after.split()[0]) in _TAILS):
+        return " "
+    return ", " if goes or _VALUE.match(after) else ". "
+
+
+def _goes_on(a: Unit, b: Unit) -> bool:
+    """Bitta gap ikki qatorga ko'chirib yozilganmi: orasida to'xtalmaydi."""
+    return _joint(a, b) == " " and not _STOPPED.search(a.text)
+
+
+def flow(run: list[Unit]) -> str:
+    """Birga o'qiladigan gaplardan bitta matn."""
+    out = run[0].text
+    for a, b in zip(run, run[1:]):
+        out += _joint(a, b) + _BULLET.sub("", b.text)
+    return out
+
+
+def solid(run: list[Unit]) -> list[list[Unit]]:
+    """Ikki qatorga ko'chirib yozilgan gap bitta bo'lakda: uning o'rtasi ovozda eshitilmaydi.
+
+    Bunday joyda chegara izlansa, har safar boshqa joyi topiladi (16 o'qishdan 16 tasida)."""
+    out = [[run[0]]]
+    for a, b in zip(run, run[1:]):
+        if _goes_on(a, b):
+            out[-1].append(b)
+        else:
+            out.append([b])
     return out
 
 
@@ -225,7 +264,7 @@ def brief(text: str) -> bool:
 
 def around(text: str) -> str:
     """Qisqa matn ikki yordamchi gap orasida (Speaker.among)."""
-    return flow([AROUND[0], text, AROUND[1]])
+    return f"{AROUND[0]} {text}{'' if _STOPPED.search(text) else '.'} {AROUND[1]}"
 
 
 def middle(x: np.ndarray, text: str) -> np.ndarray | None:

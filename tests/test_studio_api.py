@@ -1,10 +1,12 @@
 """Studiya API: oldindan tekshirish, fondagi ish, tarix, fayllar, chegaralar (soxta Google bilan)."""
 import asyncio
+import errno
 import io
 import re
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -14,7 +16,7 @@ import app.main as main
 from app import listen, studio
 from app.audio import encode_wav, read_wav
 from app.config import settings
-from app.library import library, public_id
+from app.library import SPARE, library, public_id
 from app.tts import gemini
 from app.tts.base import TTSError
 from conftest import FakeStudio, tone
@@ -364,6 +366,49 @@ def test_store_is_cleaned(client, monkeypatch):
     assert client.get(b["audio"]).status_code == 404 and client.get(c["audio"]).status_code == 200
 
 
+def test_room_is_made_before_saving(client, monkeypatch):
+    """Uzoq kutilgan audio eng oxirida "joy yo'q" deb yo'qolmasin: avval eskilaridan joy bo'shatiladi, keyin yoziladi."""
+    a, b = make(client), make(client, "Ikkinchi audio matni.")
+    parts = {x["id"]: library.path(x["id"]) / "clips.flac" for x in (a, b)}
+    free = [SPARE + 5_000]
+    monkeypatch.setattr("app.library.shutil.disk_usage", lambda p: SimpleNamespace(free=free[0]))
+    library.sweep(5_000)
+    assert all(p.exists() for p in parts.values())
+    library.sweep(6_000)                                              # 1000 bayt yetishmaydi: eng eskisining bo'laklari ketadi
+    assert [p.exists() for p in parts.values()] == [False, True] and client.get(a["audio"]).status_code == 200
+    real, seen = library._write, []
+
+    def write(*args):
+        seen.append(client.get(a["audio"]).status_code)
+        return real(*args)
+    monkeypatch.setattr(library, "_write", write)
+    free[0] = 0
+    c = make(client, "Uchinchi audio matni.")
+    assert seen == [404] and client.get(c["audio"]).status_code == 200
+    monkeypatch.setattr(settings, "PERSONAL", True)                   # o'z kompyuterida disk odamniki: faqat ombor chegarasi amal qiladi
+    library.sweep(5_000)
+    assert library.keys(c["id"])
+
+
+def test_full_disk_costs_the_parts_not_the_audio(client, monkeypatch):
+    real = library._write
+
+    def write(rid, meta, rows, flac, audio, srt):
+        if flac:
+            raise OSError(errno.ENOSPC, "joy yo'q")
+        return real(rid, meta, rows, flac, audio, srt)
+    monkeypatch.setattr(library, "_write", write)
+    res = make(client)
+    assert client.get(res["audio"]).status_code == 200 and not library.keys(res["id"])
+    assert read_wav(client.get(res["wav"]).content, 48000) is not None
+
+    def full(*args):
+        raise OSError(errno.ENOSPC, "joy yo'q")
+    monkeypatch.setattr(library, "_write", full)
+    job = wait(client, start(client, "Umuman joy qolmagan.").json()["id"])
+    assert job["state"] == "error" and job["error"]["text"].startswith("Diskda joy qolmadi")
+
+
 # ====================================================================== musiqa va hujjat
 def test_wav_does_not_fill_memory_or_disk(client, monkeypatch, tmp_path_factory):
     res = make(client)
@@ -405,6 +450,9 @@ def test_small_server_works_one_by_one(google, tmp_path, monkeypatch):
         assert (first["state"], second["state"], second["ahead"]) == ("reading", "queued", 1)
         assert [wait(c, k)["state"] for k in ids] == ["done", "done"]
     monkeypatch.setattr(studio, "memory_mb", lambda: 1000)
+    with TestClient(main.app):
+        assert studio.RUNNING == 2 and settings.TIGHT is True          # 1 GB: ikkita ish sig'adi, uzun audio esa modelsiz yig'iladi
+    monkeypatch.setattr(studio, "memory_mb", lambda: 4000)
     with TestClient(main.app):
         assert studio.RUNNING == 2 and settings.TIGHT is False
 

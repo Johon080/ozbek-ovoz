@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import shutil
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -23,6 +24,7 @@ from .tts.base import EMPTY, RATE
 
 log = logging.getLogger("ozbek-ovoz.library")
 MB = 1024 * 1024
+SPARE = 5 * MB                                              # baza, subtitr va jurnallarga doim qoladigan joy
 ID = re.compile(r"[0-9a-f]{32}")
 BRIEF = ("title", "created", "duration", "voice", "version", "root", "owner", "name", "engine", "draft")
 
@@ -39,6 +41,7 @@ def new_id() -> str:
 class Library:
     def __init__(self) -> None:
         self.items: dict[str, dict] = {}                    # id -> qisqa ma'lumot (ro'yxat uchun)
+        self._lock = threading.RLock()                      # ikki audio bir paytda saqlansa, bo'shatilgan joy talashilmaydi
 
     @property
     def root(self) -> Path:
@@ -91,9 +94,22 @@ class Library:
                          "faults": head.faults, "missing": head.missing, "score": head.score, "model": head.model, "breath": head.breath})
             sound.append(head.pcm)
         flac = await encode_flac(sound, RATE) if sound else b""
-        await asyncio.to_thread(self._write, rid, meta, rows, flac, audio, srt)
-        self.items[rid] = self._brief(meta)
-        await asyncio.to_thread(self.sweep)
+        await asyncio.to_thread(self._keep, rid, meta, rows, flac, audio, srt)
+
+    def _keep(self, rid: str, meta: dict, rows: list[dict], flac: bytes, audio: bytes | None, srt: str) -> None:
+        """Avval joy bo'shatiladi, keyin yoziladi: to'la diskda uzoq kutilgan audio eng oxirida yo'qolib qolmasin."""
+        with self._lock:
+            self.root.mkdir(parents=True, exist_ok=True)
+            self.sweep(len(flac) + len(audio or b""))
+            try:
+                self._write(rid, meta, rows, flac, audio, srt)
+            except OSError as e:
+                if audio is None or not flac:
+                    raise
+                log.warning("audio bo'laklarisiz saqlanyapti: %s", e)          # eshitsa va yuklab olsa bo'ladi, bitta gapini qayta o'qitib bo'lmaydi
+                self._write(rid, meta, [], b"", audio, srt)
+            self.items[rid] = self._brief(meta)
+            self.sweep()
 
     def _write(self, rid: str, meta: dict, rows: list[dict], flac: bytes, audio: bytes | None, srt: str) -> None:
         final, tmp = self.path(rid), self.root / f".{public_id(rid)}"
@@ -145,7 +161,7 @@ class Library:
 
     # ------------------------------------------------------------------ ro'yxat va tozalash
     def mine(self, owner: str, limit: int) -> list[dict]:
-        rows = [{"id": rid, **v} for rid, v in self.items.items() if v["owner"] == owner and not v["partial"] and not v["draft"]]
+        rows = [{"id": rid, **v} for rid, v in self.items.copy().items() if v["owner"] == owner and not v["partial"] and not v["draft"]]
         return sorted(rows, key=lambda r: -r["created"])[:limit]
 
     def expires(self, created: float) -> float:
@@ -157,8 +173,12 @@ class Library:
         shutil.rmtree(self.path(rid), ignore_errors=True)
         return True
 
-    def sweep(self) -> None:
-        """Muddati o'tgan audiolarni va joy yetmasa eng eskilarini o'chiradi."""
+    def sweep(self, need: int = 0) -> None:
+        """Muddati o'tgan audiolarni va joy yetmasa eng eskilarini o'chiradi. need - hozir yoziladigan audio uchun kerak bo'lgan joy, bayt."""
+        with self._lock:
+            self._sweep(need)
+
+    def _sweep(self, need: int) -> None:
         now = time.time()
         for rid, v in list(self.items.items()):
             if now > (v["created"] + 86400 if v["partial"] or v["draft"] else self.expires(v["created"])):
@@ -177,17 +197,23 @@ class Library:
                 f.unlink(missing_ok=True)
                 extra -= size
         limit -= extra
-        old = sorted(self.items, key=lambda r: self.items[r]["created"])
+        old = [rid for rid, _ in sorted(self.items.copy().items(), key=lambda x: x[1]["created"])]
         sizes = {rid: self._size(rid) for rid in old}
         total = sum(sizes.values())
-        for rid in old[:-1]:                                 # avval eski audiolarning bo'laklari
+        if need:
+            limit -= need
+            if not settings.PERSONAL:                        # umumiy serverda diskning o'zi ham kichik: musiqa va model ham shu yerda
+                limit = min(limit, total - (need + SPARE - shutil.disk_usage(self.root).free))
+        else:
+            old = old[:-1]                                   # eng yangisi, hozirgina yozilgani qoladi
+        for rid in old:                                      # avval eski audiolarning bo'laklari
             if total <= limit:
                 return
             for name in ("clips.flac", "clips.json"):
                 (self.path(rid) / name).unlink(missing_ok=True)
             left = self._size(rid)
             total, sizes[rid] = total - sizes[rid] + left, left
-        for rid in old[:-1]:
+        for rid in old:
             if total <= limit:
                 return
             total -= sizes[rid]

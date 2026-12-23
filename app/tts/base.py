@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 from dataclasses import dataclass, field, replace
 
@@ -231,8 +232,10 @@ class TTSEngine:
     async def warm(self) -> None:
         """Server yoqilganda bir marta: og'ir tayyorgarlik (modelni xotiraga olish)."""
 
-    async def rest(self) -> None:
-        """Kam xotirali serverda uzun audio yig'ilishidan oldin: modelni xotiradan bo'shatadi."""
+    @contextlib.asynccontextmanager
+    async def asleep(self):
+        """Kam xotirali serverda uzun audio yig'ilayotganda: model xotirada turmaydi, blok tugaguncha qaytib ham yuklanmaydi."""
+        yield
 
     async def close(self) -> None:
         """Server o'chayotganda."""

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import secrets
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
@@ -16,6 +17,7 @@ from ..normalize import normalize
 from . import saida
 from .aisha import AishaEngine
 from .base import RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, close_http, half
+from .breath import together
 from .edge import EdgeEngine
 from .elevenlabs import ElevenLabsEngine
 from .gapiring import GapiringEngine
@@ -58,7 +60,8 @@ def home(*voices: str | None) -> str:
     return next((n for v in voices if v for n, e in ENGINES.items() if e.owns(v)), DEFAULT_ENGINE)
 
 
-LONG = 240                                           # soniya: kam xotirali serverda shundan uzun audioni yig'ishga joy bo'shatiladi
+LONG = 240                                           # soniya: kam xotirali serverda shundan uzun audio yakka yig'iladi, model xotirada turmaydi
+_one = asyncio.Lock()
 Stock = list[tuple[tuple[str, ...], list[Clip]]]     # oldingi audiodagi gaplar: (kalitlar, ovozi)
 
 
@@ -103,7 +106,7 @@ def make_stock(units: list[Unit], clips: list[Clip | None]) -> Stock:
 def reuse(units: list[Unit], stock: Stock, redo: set[str], alone: bool = False) -> list[Clip | None]:
     """Oldingi audiodan o'zgarmagan gaplarni oladi: faqat yangi yoki "Qayta" bosilgan gap o'qitiladi.
 
-    alone - dvigatel har bir bo'lakni alohida o'qiydi: pauza bilan bo'lingan gapning ikkinchi yarmi o'z joyida qoladi."""
+    alone - dvigatel gaplarni o'zi guruhlab o'qiydi (lokal model): pauza bilan bo'lingan gapning ikkinchi yarmi o'z joyida qoladi."""
     left = list(stock)
     out: list[Clip | None] = [None] * len(units)
     i = 0
@@ -111,6 +114,8 @@ def reuse(units: list[Unit], stock: Stock, redo: set[str], alone: bool = False) 
         for n, (keys, clips) in enumerate(left):
             span = units[i:i + len(keys)]
             if tuple(u.key for u in span) != keys or redo & set(keys) or any(u.pause is not None for u in span[:-1]):
+                continue
+            if alone and not all(map(together, span, span[1:])):       # ikkinchisiga tezlik yoki pauza qo'yilgan: bitta ovozda bo'lmaydi
                 continue
             out[i:i + len(keys)] = clips
             left.pop(n)
@@ -201,34 +206,43 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
             clips[i] = clip
     if on_progress:
         on_progress(total, total, "yigish")
-    if settings.TIGHT and sum(len(c.pcm) for c in clips) > LONG * RATE:
-        for e in ENGINES.values():
-            await e.rest()
-    plain = only == "asl"
-    if plain:
-        music, ambience = None, None
-    ready_clips = clips if plain else await engine.finish(units, clips, *((pitch, timbre) if timbre is not None else ()))
-    track = await asyncio.to_thread(assemble, units, ready_clips, plan.lead)
-    if timbre is not None or plain:
-        pitch = 0.0
     notes: list[dict] = []
-    if seconds:
-        effects = sound_effects(plan, track)                       # so'ralgan soniya - faylning o'zi: musiqa va effekt dumi bilan
-        extra = max(MUSIC_TAIL if music or ambience else 0.0, effects_end(effects) - track.seconds)
-        wanted = track.seconds / max(1.0, seconds - extra)
-        speed = min(max(wanted, FIT[0]), FIT[1])
-        real = track.seconds / speed + extra
-        if abs(real - seconds) >= 0.5:
-            notes.append({"code": "fit", "text": f"{_sec(seconds)} soniya so\u02bbralgan edi, {_sec(real)} soniya chiqdi. "
-                          + ("Matnni qisqartiring." if wanted > speed else "Matn qo\u02bbshing yoki pauzalarni uzaytiring.")})
-    speed = 1.0 if plain else max(0.5, min(2.0, speed))
-    effects = [] if plain else sound_effects(plan, track, speed)
-    audio, length = await master(track.pcm, RATE, speed=speed, pitch=pitch, music=music, music_volume=music_volume, wav=wav,
-                                 scene=Scene(ambience, ambience_volume, effects, effects_volume) if ambience or effects else None,
-                                 only=None if plain else only, volume=0.0 if plain else voice_volume)
+    async with _calm(settings.TIGHT and sum(len(c.pcm) for c in clips) > LONG * RATE):
+        plain = only == "asl"
+        if plain:
+            music, ambience = None, None
+        ready_clips = clips if plain else await engine.finish(units, clips, *((pitch, timbre) if timbre is not None else ()))
+        track = await asyncio.to_thread(assemble, units, ready_clips, plan.lead)
+        if timbre is not None or plain:
+            pitch = 0.0
+        if seconds:
+            effects = sound_effects(plan, track)                       # so'ralgan soniya - faylning o'zi: musiqa va effekt dumi bilan
+            extra = max(MUSIC_TAIL if music or ambience else 0.0, effects_end(effects) - track.seconds)
+            wanted = track.seconds / max(1.0, seconds - extra)
+            speed = min(max(wanted, FIT[0]), FIT[1])
+            real = track.seconds / speed + extra
+            if abs(real - seconds) >= 0.5:
+                notes.append({"code": "fit", "text": f"{_sec(seconds)} soniya so\u02bbralgan edi, {_sec(real)} soniya chiqdi. "
+                              + ("Matnni qisqartiring." if wanted > speed else "Matn qo\u02bbshing yoki pauzalarni uzaytiring.")})
+        speed = 1.0 if plain else max(0.5, min(2.0, speed))
+        effects = [] if plain else sound_effects(plan, track, speed)
+        audio, length = await master(track.pcm, RATE, speed=speed, pitch=pitch, music=music, music_volume=music_volume, wav=wav,
+                                     scene=Scene(ambience, ambience_volume, effects, effects_volume) if ambience or effects else None,
+                                     only=None if plain else only, volume=0.0 if plain else voice_volume)
     notes += [*_notes(units, clips), *engine.remarks(units)]
     return Render(audio, length, plan, clips, track, [(a / speed, b / speed) for a, b in track.spans],
                   [(a / speed, b / speed, t) for a, b, t in track.captions], speed, len(need), notes)
+
+
+@contextlib.asynccontextmanager
+async def _calm(needed: bool):
+    """Kam xotirali serverda uzun audio yakka yig'iladi va shu payt hech bir model xotirada turmaydi: birgalikda ular sig'masdi."""
+    async with contextlib.AsyncExitStack() as stack:
+        if needed:
+            await stack.enter_async_context(_one)
+            for e in ENGINES.values():
+                await stack.enter_async_context(e.asleep())
+        yield
 
 
 def sound_effects(plan: Plan, track: Track, speed: float = 1.0) -> list[tuple[float, str]]:

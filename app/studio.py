@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import errno
 import hashlib
 import io
 import logging
@@ -149,6 +150,7 @@ MAX_PAUSES = 300_000                             # bitta matndagi pauzalar jami,
 RUNNING, WAITING, EACH = 2, 8, 2                 # bir vaqtda ishlaydi, navbatda turadi, bitta mehmonga
 OWN_QUEUE = 100                                  # o'z kompyuterida (PERSONAL): hammasi navbatga turadi
 SMALL = 700                                      # MB: shundan kichik serverda ishlar bittadan bajariladi
+MIDDLE = 1500                                    # MB: shundan kichik serverda uzun audio yakka yig'iladi, model xotiradan bo'shatib turiladi
 
 
 @dataclass
@@ -411,10 +413,12 @@ async def _work(job: Job, stock: Stock, redo: set[str], lines: list[dict], scene
     except AudioError as e:
         log.error("audio yig'ilmadi: %s", e)
         job.error = {"text": "Audioni yig\u02bbib bo\u02bblmadi. Qayta bosing.", "code": "audio", "until": None}
-    except Exception:
+    except Exception as e:
         mark = uuid.uuid4().hex[:6]
         log.exception("ovozlashtirishda kutilmagan xato %s", mark)
-        job.error = {"text": f"Kutilmagan xato yuz berdi. Qayta bosing. Xato kodi: {mark}", "code": "server", "until": None}
+        full = isinstance(e, OSError) and e.errno == errno.ENOSPC
+        job.error = {"text": "Diskda joy qolmadi, audio saqlanmadi. Matnni qisqaroq bo\u02bblaklarga bo\u02bblib ko\u02bbring." if full else
+                     f"Kutilmagan xato yuz berdi. Qayta bosing. Xato kodi: {mark}", "code": "server", "until": None}
     if job.keep:                                                               # tayyor gaplar keyingi urinishga qoladi
         try:
             await library.save({"id": job.id, "owner": job.owner, "created": time.time(), "partial": True,
@@ -553,7 +557,7 @@ async def api_start(req: JobRequest, request: Request, owner: str = Depends(visi
     plan, voices = await _prepare(req)
     engine, scene = get_engine(req.engine), req.scene()
     stock, redo, lines = await _pieces(req, plan)
-    need = [i for i, c in enumerate(reuse(plan.units, stock, redo)) if c is None]
+    need = [i for i, c in enumerate(reuse(plan.units, stock, redo, engine.local)) if c is None]
     for voice in {plan.units[i].voice for i in need}:
         engine.ready(req.model, voice)
     limited = limit_state() if req.engine == "gemini" else None
@@ -904,8 +908,8 @@ _cleaner: asyncio.Task | None = None
 async def start() -> None:
     global _cleaner, RUNNING
     size = memory_mb()
-    settings.TIGHT = bool(size and size < SMALL)
-    RUNNING = 1 if settings.TIGHT else 2
+    settings.TIGHT = bool(size and size < MIDDLE)
+    RUNNING = 1 if size and size < SMALL else 2
     log.info("Xotira: %s, bir vaqtda %d ta ish", f"{size} MB" if size else "cheklanmagan", RUNNING)
     _doors()
     await asyncio.to_thread(library.load)

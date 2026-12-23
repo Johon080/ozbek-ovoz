@@ -66,12 +66,13 @@ def _by_words(inner: list[tuple[float, float]], lead: float, tail: float,
 
 def cut(x: np.ndarray, rate: int, texts: list[str], slow: list[float] | None = None,
         starts: list[tuple[float, float] | None] | None = None,
-        rests: list[int] | None = None) -> tuple[list[tuple[float, float]] | None, list[float]]:
+        rests: list[int] | None = None, least: float = 0.0) -> tuple[list[tuple[float, float]] | None, list[float]]:
     """Audioni `texts` gaplariga bo'ladi.
 
     slow   - har gapning sekinligi (1 = odatdagi), masalan pichirlash 1.2
     starts - har gapning birinchi va oxirgi so'zi boshlangan vaqt (nutqni tanishdan), bilinmasa None
     rests  - har gap ichida nechta tinish belgisi bor: sekin uslubda verguldagi pauza ham gap oxiridagidek uzun bo'ladi
+    least  - gapga kutilgan nutqning shu ulushidan kami tushgan bo'lsa, chegara noto'g'ri topilgan (ishonch 0)
     Qaytaradi: [(boshi, oxiri)] soniyada va har bir chegaraga ishonch (0..1); bo'lib bo'lmasa (None, []).
     """
     count = len(texts)
@@ -137,6 +138,7 @@ def cut(x: np.ndarray, rate: int, texts: list[str], slow: list[float] | None = N
             ok = a[1] >= starts[i][1] - 0.02 and b[0] <= starts[i + 1][0] + 0.2
             trust.append(1.0 if ok else 0.2)
             continue
-        off = max(abs(float(at(s[1]) - at(s[0])) - want[n]) / (want[n] + 0.3) for n, s in ((i, a), (i + 1, b)))
-        trust.append(float(np.clip(1.25 - off, 0, 1)))
+        real = [(float(at(s[1]) - at(s[0])), float(want[n])) for n, s in ((i, a), (i + 1, b))]
+        off = max(abs(got - due) / (due + 0.3) for got, due in real)
+        trust.append(0.0 if min(got / due for got, due in real) < least else float(np.clip(1.25 - off, 0, 1)))
     return spans, trust

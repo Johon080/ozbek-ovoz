@@ -236,10 +236,11 @@ class Store:
     async def _fetch(self, quality: str) -> None:
         try:
             root = self.root(quality)
-            left = {f: v for f, v in FILES[quality].items() if not _whole(root / f, v[0])}
+            left = {f: v for f, v in FILES[quality].items() if _size(root / f) != v[0]}
             self.got[quality] = MODELS[quality].size - sum(size for size, _ in left.values())
             root.mkdir(parents=True, exist_ok=True)
-            need, free = sum(size for size, _ in left.values()) + ((200 if settings.PERSONAL else 30) << 20), shutil.disk_usage(root).free
+            here = sum(min(size, _size(root / (f + ".part"))) for f, (size, _) in left.items())       # oldingi safar kelgani: joyi allaqachon band
+            need, free = sum(size for size, _ in left.values()) - here + ((200 if settings.PERSONAL else 30) << 20), shutil.disk_usage(root).free
             if free < need:
                 raise TTSError(f"Diskda joy yetmaydi: model uchun yana {round((need - free) / 1e6)} MB bo\u02bbshating.")
             for name, (size, digest) in left.items():
@@ -261,7 +262,7 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         base, tries = self.got[quality], 0
         while True:
-            have = part.stat().st_size if part.is_file() else 0
+            have = _size(part)
             if have >= size:
                 break
             try:
@@ -297,10 +298,11 @@ class Store:
                     self.got[quality] = base + have
 
 
-def _whole(path: Path, size: int) -> bool:
-    with contextlib.suppress(OSError):
-        return path.stat().st_size == size
-    return False
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:                                   # hali yo'q
+        return 0
 
 
 def _sha256(path: Path) -> str:
@@ -556,25 +558,66 @@ class GapiringEngine(TTSEngine):
         """Server yoqilganda: model bor bo'lsa xotiraga olinadi, yo'q bo'lsa fonda yuklab olinadi."""
         if self.trouble():
             return
-        first, loop = usual(), asyncio.get_running_loop()
+        first, wanted = usual(), []
         if settings.GAPIRING_MODELS and not settings.PERSONAL:
             await asyncio.to_thread(self.store.tidy)
         if settings.GAPIRING_AUTO_DOWNLOAD:                 # ro'yxat aniq berilgan bo'lsa hammasi, aks holda faqat odatdagisi
-            for k in [first, *(k for k in offered() if settings.GAPIRING_MODELS and k != first)]:
-                if not self.store.folder(k):
-                    self.store.start(k)
-                    await self.store.wait(k)
-        if folder := self.store.folder(first):
-            await loop.run_in_executor(self.speaker.pool, self.speaker.load, folder, QUALITIES[first])
-            # bitta qisqa gap: tezligi shu kompyuterda o'lchanadi, birinchi ovozga ham aytiladigan vaqt to'g'ri chiqadi
-            await loop.run_in_executor(self.speaker.pool, self.speaker.say, "Assalomu alaykum, xush kelibsiz!", "f1", self.default_style, None, 0, threading.Event())
+            wanted = [first, *(k for k in offered() if settings.GAPIRING_MODELS and k != first)]
+        await self._bring(wanted)
+        await self._greet(first)
+        await asyncio.gather(self._idle(), self._again(wanted))
+
+    async def _bring(self, keys: list[str]) -> None:
+        for k in keys:
+            if not self.store.folder(k):
+                self.store.start(k)
+                await self.store.wait(k)
+
+    async def _greet(self, quality: str) -> None:
+        """Model xotiraga olinadi va bitta qisqa gap o'qiydi: tezligi shu kompyuterda o'lchanadi, birinchi ovozga ham aytiladigan vaqt to'g'ri chiqadi."""
+        if folder := self.store.folder(quality):
+            turn = partial(asyncio.get_running_loop().run_in_executor, self.speaker.pool)
+            try:
+                await turn(self.speaker.load, folder, QUALITIES[quality])
+                await turn(self.speaker.say, "Assalomu alaykum, xush kelibsiz!", "f1", self.default_style, None, 0, threading.Event())
+            except Exception:                                             # ovoz so'ralganda yana ochiladi, sababi o'shanda odamga ham aytiladi
+                log.exception("model ishga tushmadi: %s", quality)
+
+    async def _idle(self) -> None:
+        """Uzoq ishlatilmagan model xotirani band qilib turmaydi."""
         while limit := settings.MODEL_IDLE_MINUTES * 60:
             await asyncio.sleep(min(60, limit))
-            await loop.run_in_executor(self.speaker.pool, self.speaker.rest, limit)
+            await asyncio.get_running_loop().run_in_executor(self.speaker.pool, self.speaker.rest, limit)
 
-    async def rest(self) -> None:
-        if self.speaker.tts or self.speaker.saida or self.speaker.ear:
-            await asyncio.get_running_loop().run_in_executor(self.speaker.pool, self.speaker.forget)
+    async def _again(self, wanted: list[str]) -> None:
+        """Yuklanmay qolgan model birozdan keyin yana so'raladi: aks holda uning ovozi server qayta yoqilguncha o'chiq turardi."""
+        for minutes in AGAIN:
+            if not any(k in self.store.errors for k in wanted):
+                return
+            await asyncio.sleep(60 * minutes)
+            for k in wanted:
+                if k in self.store.errors:                                # kutilganda odam o'zi yuklagan yoki to'xtatgan bo'lishi mumkin
+                    log.info("model yana so'ralyapti: %s", k)
+                    await self._bring([k])
+                    if k == usual():
+                        await self._greet(k)
+
+    @contextlib.asynccontextmanager
+    async def asleep(self):
+        """Model xotiradan bo'shatiladi va blok tugaguncha qaytib yuklanmaydi: boshqa ishlar navbatda kutadi."""
+        loop, free, done = asyncio.get_running_loop(), asyncio.Event(), threading.Event()
+
+        def hold() -> None:
+            self.speaker.forget()
+            with contextlib.suppress(RuntimeError):                       # server to'xtayapti
+                loop.call_soon_threadsafe(free.set)
+            done.wait(900)
+        self.speaker.pool.submit(hold)
+        try:
+            await free.wait()
+            yield
+        finally:
+            done.set()
 
     async def release(self, quality: str) -> None:
         """Shu model xotirada bo'lsa, bo'shatadi (fayli o'chirilishidan oldin)."""
@@ -682,7 +725,8 @@ class GapiringEngine(TTSEngine):
         """Bir nafasda o'qiladigan gaplar: o'qiydi, o'lchab tekshiradi, nuqsonlisini boshqa urinishda qayta o'qiydi, eng yaxshisini oladi."""
         if stop.is_set():
             raise Stopped
-        unit = run[0] if len(run) == 1 else replace(run[0], text=breath.flow([u.text for u in run]), source="")
+        unit = run[0] if len(run) == 1 else replace(run[0], text=breath.flow(run), source="")
+        take = next((u.take for u in run if u.take), 0)                        # "Qayta" guruhning istalgan qatorida bosilgan bo'lishi mumkin
         folder, sound = None, None
         if unit.voice == "saida" and not (folder := self.store.folder("saida")):
             self.ready(None, "saida")
@@ -693,11 +737,12 @@ class GapiringEngine(TTSEngine):
         most = 1.6 * usual + 0.1 if short else 1.8 * usual + 0.5 + 1.5 * unit.text.count("[")      # bundan uzuni: o'zidan so'z qo'shgan
         drawn = re.search(r"([^\W\d_])\1\1", unit.text)         # "Vooooy": bu yerda uzun tovush matnning o'zida bor
         among = short and check and self.speaker.quality != "yengil"      # yengil modelga foydasi yo'q, faqat sekinlashtiradi
+        parts = breath.solid(run)
         listener, notes = self.store.folder("quloq") if check and "quloq" in offered() else None, set()
         for n in range(tries if check else 1):
-            if best and (n > 1 and len(run) > 1 or n > 2 and not short and listen.NUMBER not in best.faults):     # summa noto'g'ri bo'lsa, ko'proq urinadi
+            if best and (n > 1 and len(parts) > 1 or n > 2 and not short and listen.NUMBER not in best.faults):     # summa noto'g'ri bo'lsa, ko'proq urinadi
                 break
-            seed = unit.take + 7919 * n
+            seed = take + 7919 * n
             x = self.speaker.among(unit.text, voice, style, unit.pace, seed, stop) if among and n < 3 else None
             if x is None:
                 if among and n < 2:                        # boshqa urinishda joyi topiladi
@@ -724,11 +769,11 @@ class GapiringEngine(TTSEngine):
                 break
         if len(run) == 1:
             return [best]
-        alone = [c for u in run for c in self._read([u], check, stop, tries)] if best.faults and check else []
+        alone = [c for part in parts for c in self._read(part, check, stop, tries)] if best.faults and check and len(parts) > 1 else []
         if alone and sum(len(c.faults) for c in alone) < len(best.faults):
             return alone
         clips = _slice(sound, run, best.model)
-        for clip, one in zip(clips, alone):           # nuqson qaysi gapda ekani alohida o'qilganda bilinadi
+        for clip, one in zip(clips, alone or [best]):           # nuqson qaysi gapda ekani alohida o'qilganda bilinadi
             clip.faults, clip.missing, clip.score = one.faults, one.missing, one.score
         return clips
 
@@ -807,7 +852,9 @@ def _clip(x: np.ndarray, unit: Unit, seed: int) -> Clip:
     return Clip(to_int16(x[int(start * RATE):]), speech, captions([unit], [(0.0, speech)], 0.0, speech, None), model=model)
 
 
+AGAIN = (1, 5, 15, 30, *[60] * 8)                     # daqiqa: yuklanmay qolgan model shuncha kutib yana so'raladi
 SURE = 0.35                                           # gaplar chegarasiga ishonch shundan past bo'lsa, ular ajratilmaydi
+LEAST = 0.6                                           # ... yoki gapga kutilgan nutqning shu ulushidan kami tushgan bo'lsa (to'g'ri chegarada 0,7 dan kam emas, xatosida 0,1-0,5)
 
 
 def _slice(x: np.ndarray, run: list[Unit], model: str) -> list[Clip]:
@@ -815,20 +862,22 @@ def _slice(x: np.ndarray, run: list[Unit], model: str) -> list[Clip]:
 
     Chegarasi aniq topilmagan gap oldingisiga qo'shilib turadi (Clip.joined)."""
     from .render import captions
-    spans, trust = cut(x, RATE, [u.text for u in run], rests=[breath.stops(u.text) for u in run])
+    parts = breath.solid(run)
+    texts = [breath.flow(part) for part in parts]
+    spans, trust = cut(x, RATE, texts, rests=[breath.stops(t) for t in texts], least=LEAST)
     total = len(x) / RATE
     if spans is None:
         on = np.flatnonzero(activity(x, RATE))
-        spans, trust = [(float(on[0]) * 0.01, float(on[-1] + 1) * 0.01) if len(on) else (0.0, total)] * len(run), [0.0] * (len(run) - 1)
+        spans, trust = [(float(on[0]) * 0.01, float(on[-1] + 1) * 0.01) if len(on) else (0.0, total)] * len(parts), [0.0] * (len(parts) - 1)
     peak = float(np.abs(x).max())
     pcm = to_int16(x * (0.99 / peak) if peak > 0.99 else x)
     heads = [0] + [n + 1 for n, sure in enumerate(trust) if sure >= SURE]
     clips: list[Clip] = []
-    for first, after in zip(heads, [*heads[1:], len(run)]):
+    for first, after in zip(heads, [*heads[1:], len(parts)]):
         start, end = spans[first][0], spans[after - 1][1]
         begin = max(0.0, start - (0.04 if first == 0 else min(0.04, (start - spans[first - 1][1]) / 2)))
-        stop = total if after == len(run) else spans[after][0] - min(0.04, (spans[after][0] - end) / 2)
-        part = run[first:after]
+        stop = total if after == len(parts) else spans[after][0] - min(0.04, (spans[after][0] - end) / 2)
+        part = [u for same in parts[first:after] for u in same]
         clips.append(Clip(pcm[int(begin * RATE):int(stop * RATE)], end - begin, model=model, breath=f"{run[0].key}:{model}",
                           marks=captions(part, [(start, end)] * len(part), begin, end, None)))
         clips += [Clip(EMPTY, joined=True, model=model) for _ in part[1:]]

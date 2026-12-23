@@ -4,8 +4,10 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 import time
 import wave
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -440,6 +442,57 @@ def test_site_refusal_and_full_disk_are_explained(hub, monkeypatch):
     assert "Diskda joy yetmaydi" in hub.store.status("tez")["error"]
 
 
+def test_interrupted_download_needs_room_only_for_the_rest(hub, monkeypatch):
+    """Yarmi kelgan fayl joyni allaqachon egallagan: server qayta yoqilganda uning o'rni ikkinchi marta so'ralmasin."""
+    have, reserve = 700_000, 30 << 20
+    part = hub.store.root("tez") / "large/a.bin.part"
+    part.parent.mkdir(parents=True)
+    part.write_bytes(hub.data["large/a.bin"][:have])
+    rest = sum(map(len, hub.data.values())) - have + reserve
+
+    async def work():
+        hub.store.start("tez")
+        await hub.store.wait("tez")
+    for free, state in ((rest - 1, "error"), (rest, "ready")):
+        monkeypatch.setattr(g.shutil, "disk_usage", lambda p, free=free: SimpleNamespace(free=free))
+        hub.run(work)
+        assert hub.store.status("tez")["state"] == state
+    assert hub.seen[0] == ("large/a.bin", f"bytes={have}-")
+
+
+def test_model_that_did_not_arrive_is_asked_for_again(hub, monkeypatch):
+    """Sayt yoqilgan payt model sayti band bo'lsa (503), ovoz server qayta yoqilguncha o'chiq qolmaydi."""
+    greeted = []
+    monkeypatch.setattr(g, "AGAIN", [0.002] * 200)
+    monkeypatch.setattr(ENGINE, "_trouble", "")
+    monkeypatch.setattr(ENGINE, "store", hub.store)
+    monkeypatch.setattr(settings, "GAPIRING_AUTO_DOWNLOAD", True)
+    monkeypatch.setattr(settings, "GAPIRING_MODELS", ["yengil", "saida"])
+
+    async def greet(q):
+        greeted.append((q, bool(hub.store.folder(q))))
+    monkeypatch.setattr(ENGINE, "_greet", greet)
+    hub.status = 503
+
+    async def work():
+        task = asyncio.create_task(ENGINE.warm())
+        while len(greeted) < 3:                                                         # ikki marta behuda so'raldi
+            await asyncio.sleep(0.01)
+        assert "503" in hub.store.errors["yengil"] and "503" in hub.store.errors["saida"]
+        hub.status = 0
+        await asyncio.wait_for(task, 10)
+    hub.run(work)
+    assert hub.store.folder("yengil") and hub.store.folder("saida") and not hub.store.errors
+    assert greeted[0] == ("yengil", False) and greeted[-1] == ("yengil", True)          # kelgan zahoti xotiraga olinadi
+
+
+def test_model_that_does_not_open_does_not_stop_the_upkeep(local, monkeypatch):
+    def broken(*a):
+        raise RuntimeError("xotira yetmadi")
+    monkeypatch.setattr(ENGINE.speaker, "load", broken)
+    asyncio.run(asyncio.wait_for(ENGINE.warm(), 10))                                    # xato jurnalga yoziladi, bo'shatib turish davom etadi
+
+
 def test_download_can_be_stopped_and_continued(hub):
     hub.slow = 0.05
 
@@ -738,20 +791,51 @@ def test_few_cores_use_one_thread(tmp_path, monkeypatch):
     assert cores.threads() == 3
 
 
-def test_small_server_frees_the_model_before_mixing_a_long_audio(local, monkeypatch):
+def test_long_audio_is_mixed_without_the_model_in_memory(local, monkeypatch):
+    """Kichik serverda uzun audio bilan model birga sig'maydi: yig'ilayotganda model bo'shaydi va boshqa ishning gapi uni qaytarib yuklamaydi."""
     import app.tts as tts
-    freed = []
+    freed, real = [], tts.master
+    monkeypatch.setattr(ENGINE.speaker, "forget", lambda: freed.append(1))
 
-    async def rest():
-        freed.append(1)
-    monkeypatch.setattr(ENGINE, "rest", rest)
-    asyncio.run(_render("Salom. Yaxshimisiz?"))
-    monkeypatch.setattr(settings, "TIGHT", True)
-    asyncio.run(_render("Salom. Yaxshimisiz?"))
-    assert not freed                                                                    # qisqa audio: model qayta yuklanib o'tirmaydi
-    monkeypatch.setattr(tts, "LONG", 0.1)
-    asyncio.run(_render("Salom. Yaxshimisiz?"))
-    assert freed == [1]
+    async def go(tight, long):
+        monkeypatch.setattr(settings, "TIGHT", tight)
+        monkeypatch.setattr(tts, "LONG", long)
+        freed.clear()
+        other, seen = [], []
+
+        async def master(*a, **k):
+            other.append(asyncio.create_task(ENGINE._turn(lambda stop: "o'qildi")))
+            await asyncio.sleep(0.2)
+            seen.append((len(freed), other[0].done()))
+            return await real(*a, **k)
+        monkeypatch.setattr(tts, "master", master)
+        assert (await _render("Salom. Yaxshimisiz?")).audio
+        assert await asyncio.wait_for(other[0], 5) == "o'qildi"                         # yig'ish tugadi: navbat yana yuradi
+        return seen
+    assert asyncio.run(go(False, 0.1)) == [(0, True)]
+    assert asyncio.run(go(True, 240)) == [(0, True)]                                    # qisqa audio: model qayta yuklanib o'tirmaydi
+    assert asyncio.run(go(True, 0.1)) == [(1, False)]
+
+
+def test_stopped_mixing_wakes_the_model(local):
+    async def go():
+        with pytest.raises(RuntimeError):
+            async with ENGINE.asleep():
+                raise RuntimeError("yig'ilmadi")
+        assert await asyncio.wait_for(ENGINE._turn(lambda stop: 7), 5) == 7
+        busy = threading.Event()
+        ENGINE.speaker.pool.submit(busy.wait, 5)                                        # model hali oldingi gapni o'qiyapti
+
+        async def sleep():
+            async with ENGINE.asleep():
+                raise AssertionError("navbat kelmasdan kirdi")
+        task = asyncio.create_task(sleep())
+        await asyncio.sleep(0.05)
+        task.cancel()
+        busy.set()
+        await asyncio.wait([task])
+        assert task.cancelled() and await asyncio.wait_for(ENGINE._turn(lambda stop: 8), 5) == 8
+    asyncio.run(go())
 
 
 def test_idle_model_leaves_the_memory(monkeypatch):

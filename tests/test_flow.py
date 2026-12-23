@@ -2,12 +2,13 @@
 import asyncio
 import threading
 import time
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from app.config import settings
-from app.tts import ALL_ENGINES, breath
+from app.tts import ALL_ENGINES, breath, make_plan, render
 from app.tts import gapiring as g
 from app.tts.base import RATE, Clip, Unit
 from app.tts.render import assemble
@@ -65,9 +66,57 @@ def test_long_text_is_shared_into_even_breaths():
     (["U dedi: \u00abKeling!\u00bb", "Biz keldik."], "U dedi: \u00abKeling!\u00bb Biz keldik."),
     (["Narxi:", "besh ming."], "Narxi: besh ming."),
     (["Bitta."], "Bitta."),
+    (["Yangi kolleksiya keldi", "\u00absalom\u00bb deb nomlangan"], "Yangi kolleksiya keldi, \u00absalom\u00bb deb nomlangan"),
 ])
 def test_joined_text_keeps_the_stops(texts, said):
-    assert breath.flow(texts) == said
+    assert breath.flow(units(*texts)) == said
+
+
+def planned(text, style="assistant-warm"):
+    return make_plan(text, asyncio.run(ENGINE.voices()), "f1", salt="gapiring", dialect=ENGINE.dialect, style=style, model="tez").units
+
+
+@pytest.mark.parametrize("text, said", [
+    ("1. Telefon ekranining yorug\u02bbligini pasaytiring\n2. Keraksiz dasturlarni butunlay yopib qo\u02bbying\n3. Tayyor",
+     "bir. Telefon ekranining yorug\u02bbligini pasaytiring. ikki. Keraksiz dasturlarni butunlay yopib qo\u02bbying. uch. Tayyor"),
+    ("1) Kitobni oching\n2) Sahifani toping", "bir) Kitobni oching. ikki) Sahifani toping"),
+    ("a) kitobni oching\nb) sahifani toping", "a) kitobni oching. b) sahifani toping"),
+    ("Bizda bor\n- yangi telefon\n- quvvatlagich\n\u2022 quloqchin", "Bizda bor. yangi telefon. quvvatlagich. quloqchin"),
+    ("1-qadam: Ilovani oching\n2-qadam: Kodni kiriting", "birinchi qadam: Ilovani oching. ikkinchi qadam: Kodni kiriting"),
+    ("15-yanvar kuni majlis\n20-yanvar kuni imtihon", "o\u02bbn beshinchi yanvar kuni majlis. yigirmanchi yanvar kuni imtihon"),
+    ("Yozgi kolleksiya keldi\n50% gacha chegirma", "Yozgi kolleksiya keldi, ellik foizgacha chegirma"),
+    ("Bizda yangi non va\nshirinliklar bor", "Bizda yangi non va shirinliklar bor"),
+    ("Bu yangi telefon\nhaqida qisqacha", "Bu yangi telefon haqida qisqacha"),
+    ("Narxi atigi 50 000\nso\u02bbm", "Narxi atigi ellik ming so\u02bbm"),
+    ("Uchrashuv endi shu\n26-dekabr kuni", "Uchrashuv endi shu yigirma oltinchi dekabr kuni"),
+])
+def test_a_line_that_starts_with_a_number_or_a_bullet_is_a_new_item(text, said):
+    """"2." modelga "ikki." bo'lib boradi, kichik harfdan boshlanadi: oldingi qatorning davomi deb o'qilmasin."""
+    assert breath.flow(planned(text)) == said
+
+
+WRAPPED = "Bugun biz sizga yangi telefon haqida, uning\nkamerasi va batareyasi haqida gapirib beramiz.\nUni ko\u02bbrib chiqamiz."
+
+
+def test_a_sentence_wrapped_over_two_lines_has_no_border(local):
+    u = planned(WRAPPED)
+    assert breath.runs(u) == [[0, 1, 2]] and [len(part) for part in breath.solid(u)] == [2, 1]
+    clips = g._slice(tone(-0.1, 1.3, -0.15, 3.3, -0.45, 1.2, -0.5), u, "tez:0")                       # vergulda ham to'xtaladi, qator oxirida emas
+    assert [c.joined for c in clips] == [False, True, False] and clips[0].speech == pytest.approx(4.79, abs=0.06)
+    assert " ".join(text for _, text in clips[0].marks) == f"{u[0].source} {u[1].source}"             # subtitrda ikkala qator ham bor
+    alone = g._slice(tone(-0.1, 1.3, -0.15, 3.3, -0.5), u[:2], "tez:0")
+    assert [c.joined for c in alone] == [False, True]
+
+
+def test_a_wrapped_sentence_is_not_broken_between_breaths():
+    first = "Kecha biz hammamiz birga shahar markazidagi eng katta bozorga borib"                      # 67 harf
+    u = units("Salom, aziz do\u02bbstlar, bugun sizlarga bir voqeani aytib beraman.", first, "keldik va u yerdan juda ko\u02bbp narsa sotib oldik, keyin esa", "uyga qaytdik.")
+    assert breath.runs(u) == [[0], [1, 2, 3]]                                                         # 150 dan sal uzun, lekin bitta gap
+    news = planned("Yangi o\u02bbquv yilida maktablarda bir qator\no\u02bbzgarishlar bo\u02bbladi. Xususan, boshlang\u02bbich\nsinflarda darslar soati 45 daqiqadan 40\n"
+                   "daqiqaga qisqartiriladi, ota-onalar esa\nfarzandlarining baholarini telefon orqali\nkuzatib borishlari mumkin bo\u02bbladi.")
+    assert len(breath.runs(news)) == 1 and [p.split()[0] for p in breath.pieces(breath.flow(news))] == ["Yangi", "Xususan,"]         # gap oxiridan bo'linadi
+    poem = units(*["bu qator tinish belgisiz yozilgan va u ellik harfdan oshadi"] * 12)
+    assert max(map(len, breath.runs(poem))) == 7 and sum(map(len, breath.runs(poem))) == 12            # cheksiz uzun "gap" baribir bo'linadi
 
 
 # ====================================================================== bitta ovozni gaplarga ajratish
@@ -92,10 +141,17 @@ def test_unclear_border_leaves_the_sentences_joined():
     assert max(int(np.abs(c.pcm.astype(int)).max()) for c in loud) <= 0.991 * 32767                   # baland ovoz kesilib qolmaydi
 
 
+def test_a_border_that_leaves_a_line_almost_silent_is_not_trusted():
+    u = units("Yangi mavsum", "yangi narxlar")
+    near = g._slice(tone(-0.1, 0.12, -0.2, 1.25, -0.5), u, "tez:0")                                   # birinchi qatorga faqat nafas ovozi tushgan
+    assert [c.joined for c in near] == [False, True] and near[0].speech == pytest.approx(1.61, abs=0.06)
+    assert [c.joined for c in g._slice(tone(-0.1, 0.65, -0.2, 0.7, -0.5), u, "tez:0")] == [False, False]
+
+
 def test_whole_breath_is_read_once_and_a_faulty_one_sentence_by_sentence(local, monkeypatch):
     u = units("Bugun havo juda iliq, hamma bola bog\u02bbda, biz ham.", "Erta esa qor yog\u02bbar, bir oz sovuq, kiyim oling.")
     clips = ENGINE._read(u, True, threading.Event())
-    assert [c["text"] for c in local.calls] == [breath.flow([one.text for one in u])] and not any(c.faults for c in clips)
+    assert [c["text"] for c in local.calls] == [breath.flow(u)] and not any(c.faults for c in clips)
     assert clips[0].breath == clips[1].breath != ""
 
     faults = lambda n: lambda x, *a, **k: type("R", (), {"faults": ["shovqin"] * n(len(x) / RATE), "score": 10.0 * n(len(x) / RATE)})()  # noqa: E731
@@ -112,6 +168,55 @@ def test_whole_breath_is_read_once_and_a_faulty_one_sentence_by_sentence(local, 
         stop = threading.Event()
         stop.set()
         ENGINE._read(u, True, stop)
+    local.calls.clear()
+    wrapped = planned(WRAPPED)[:2]                                                                   # bitta gap ikki qatorda: yarmi alohida o'qilmaydi, ogohlantirish yo'qolmaydi
+    clips = ENGINE._read(wrapped, True, threading.Event())
+    assert {c["text"] for c in local.calls} == {breath.flow(wrapped)} and [c.faults for c in clips] == [["shovqin"], []] and clips[1].joined
+
+
+def test_any_line_of_a_breath_can_be_read_differently(local):
+    u = planned(WRAPPED)[:2]
+    for n in range(2):
+        one = [replace(x, take=777 if i == n else 0) for i, x in enumerate(u)]
+        local.calls.clear()
+        ENGINE._read(one, True, threading.Event())
+        assert [c["seed"] for c in local.calls] == [777]                                             # ilgari ikkinchi qatorda "Qayta" xuddi o'sha ovozni berardi
+
+
+def test_joined_lines_are_read_again_when_only_one_of_them_changes(local):
+    async def go():
+        head, tail = WRAPPED.splitlines()[:2]
+        first = await render(f"{head}\n{tail}", "gapiring", "f1")
+        assert [c.joined for c in first.clips] == [False, True]
+        for changed, fresh in ((f"{head}\n{tail}", 0), (f"{head}\n[tezlik 1.3]{tail}", 2), (f"{head}\n[balandlik +4]{tail}", 2), (f"{head}\n\n{tail}", 2)):
+            again = await render(changed, "gapiring", "f1", stock=first.stock())
+            assert again.fresh == fresh, changed
+    asyncio.run(go())
+
+
+def test_start_counts_the_joined_lines_that_will_be_read_again(local, tmp_path, monkeypatch):
+    """Kunlik hisob va aytiladigan vaqt ham o'sha qoidada: bitta qatorga tezlik qo'yilsa, unga ulangan qator ham qayta o'qiladi."""
+    from fastapi.testclient import TestClient
+
+    import app.main as main
+    from app import studio
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
+    spent, real = [], studio.spend
+    monkeypatch.setattr(studio, "spend", lambda engine, address, chars: (spent.append(chars), real(engine, address, chars)))
+    head, tail = WRAPPED.splitlines()[:2]
+    with TestClient(main.app) as c:
+        def make(text, **k):
+            job = c.post("/api/jobs", json={"text": text, "engine": "gapiring", **k}).json()
+            for _ in range(400):
+                state = c.get(f"/api/jobs/{job['id']}").json()
+                if state["state"] in ("done", "error"):
+                    return state
+                time.sleep(0.05)
+        first = make(f"{head}\n{tail}")
+        again = make(f"{head}\n[tezlik 1.3]{tail}", base=first["id"])
+        assert first["state"] == again["state"] == "done" and again["result"]["fresh"] == 2
+    assert spent == [len(head) + len(tail)] * 2
 
 
 # ====================================================================== juda qisqa matn
