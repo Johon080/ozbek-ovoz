@@ -231,15 +231,15 @@ def around(text: str) -> str:
 def middle(x: np.ndarray, text: str) -> np.ndarray | None:
     """around(text) o'qilgan ovozdan matnning o'zini kesib oladi; joyi aniq topilmasa None.
 
-    Oxirgi yordamchi gap boshidagisidan qisqa (0,48-0,9): uzunroq chiqsa, unga matnning oxirgi so'zi qo'shilib ketgan
-    yoki model o'zidan so'z qo'shgan. 256 o'qishda birorta ham noto'g'ri kesish bu tekshiruvdan o'tmagan."""
+    Oxirgi yordamchi gap boshidagisidan uzun bo'lmaydi (145 o'qishdan 144 tasida): uzunroq chiqsa, unga matnning oxirgi so'zi
+    qo'shilib ketgan yoki model o'zidan so'z qo'shgan."""
     texts = [AROUND[0], *_SENTENCE.split(text), AROUND[1]]                         # har gap alohida: pauzalar soni ham mos kelsin
     spans, _ = cut(x, RATE, texts, rests=[stops(t) for t in texts])
     if not spans:
         return None
     (_, before), (start, _), (_, end), (after, _), voiced = spans[0], spans[1], spans[-2], spans[-1], activity(x, RATE)
     first, last = voiced[:round(before * 100)].sum(), voiced[round(after * 100):].sum()
-    if not 0.45 * first <= last <= 0.9 * first:
+    if not 0.45 * first <= last <= first:
         return None
     return x[int(max(before, start - 0.04) * RATE):int(max(end + 0.02, after - 0.04) * RATE)]
 

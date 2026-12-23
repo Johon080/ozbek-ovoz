@@ -405,6 +405,7 @@ class Speaker:
         usual, parts = length(texts[0], style, pace) if len(texts) == 1 and breath.brief(text) and not whole else 0.0, []
         for part in texts:
             sound: list[np.ndarray] = []
+            most = RATE * (1.6 * length(part, style, pace) + 1) if whole else math.inf                # bundan nariga so'zlab ketgan
             self.signs.clear()
             for piece in self.tts.stream(part, voice, m.role, m.manner, seed, **marks):
                 if stop.is_set():
@@ -412,6 +413,8 @@ class Speaker:
                 sound.append(piece)
                 if usual and (end := breath.said(so_far := np.concatenate(sound), part, usual, self.signs, PACE.get(style, 1) > 1.55)):
                     sound = [breath.ending(so_far, end)]
+                    break
+                if (most := most - len(piece)) < 0:
                     break
             parts.append(np.concatenate(sound) if sound else np.zeros(0, np.float32))
         x, self.used = breath.join(parts, texts), time.monotonic()
