@@ -228,7 +228,7 @@ const Til = (() => {
     return null;
   }
   /* Nomlar, raqamlar va belgilar tarjima talab qilmaydi */
-  function note(s) { if (/\p{L}{2,}/u.test(s) && !/^(?:[A-Z][a-z]*(?: [A-Z][a-z0-9]*)*|[A-Z]\d|[A-Z ]+\d*|CC BY.*|an adaptation of|, (?:MIT|Apache-2\.0)\.|Silero v5|uzinfocom-edu-ai .*|Gapiring .*|Kyutai .*|Gemini TTS|\[.*\]|.*\.(?:md|mp3|docx))$/.test(s)) missing.add(s); }
+  function note(s) { if (/\p{L}{2,}/u.test(s) && !/^(?:[A-Z][a-z]*(?: [A-Z][a-z0-9]*)*|[A-Z]\d|[A-Z ]+\d*|CC.BY.*|an adaptation of|, (?:MIT|Apache-2\.0)\.|Silero v5|uzinfocom-edu-ai .*|Gapiring .*|Kyutai .*|Gemini TTS|\[.*\]|.*\.(?:md|mp3|docx))$/.test(s)) missing.add(s); }
   function say(uz) {
     if (lang === "uz" || !uz) return uz;
     const s = uz.replace(/\s+/g, " ").trim();
