@@ -1365,9 +1365,18 @@ async function copyLink(res) {
 }
 
 /* ====================================================================== ovozlarim */
+/* Sekin internetda javoblar soʻralgan tartibda kelmaydi: kechikkan eski roʻyxat yangisini yopib qoʻymasin (oʻrniga null) */
+function newest(ask) {
+  let asked = 0, shown = 0;
+  return async () => { const turn = ++asked, got = await ask(); return turn < shown ? null : (shown = turn, got); };
+}
+const askMine = newest(() => api("/api/history"));
 async function loadMine() {
-  try { S.mine = await api("/api/history"); } catch (e) { return; }
-  S.limit = S.mine.limit;
+  let got;
+  try { got = await askMine(); } catch (e) { return; }
+  if (!got) return;
+  S.mine = got;
+  S.limit = got.limit;
   drawMine();
   drawVariants();
 }

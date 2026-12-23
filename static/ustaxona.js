@@ -258,8 +258,9 @@ async function saveProject() {
     toast(shared() ? `«${got.name}» saqlandi.` : `«${got.name}» shu brauzerda saqlandi.`, "info", 4200, opened ? { label: "Nusxa qilib saqlash", run: () => { S.project = null; saveProject(); } } : null);
   } catch (e) { toast(e.message, "error"); }
 }
+const askProjects = newest(() => shelf.list());
 async function loadProjects() {
-  try { S.projects = await shelf.list(); } catch (e) { S.projects = S.projects || []; }
+  try { S.projects = await askProjects() || S.projects; } catch (e) { S.projects = S.projects || []; }
   drawShelf();
 }
 /* «Audiolarim» va «Loyihalar» bitta joyda, ikki yorliq boʻlib turadi */
