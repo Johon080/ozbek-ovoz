@@ -127,6 +127,16 @@ def reuse(units: list[Unit], stock: Stock, redo: set[str], alone: bool = False) 
     return out
 
 
+def keep_as_was(units: list[Unit], lines: list[dict]) -> None:
+    """Saqlangan audioning gaplari o'sha paytdagi kaliti va uslubini oladi (lines - uning meta["lines"] i).
+
+    Kalit uslub va modeldan hisoblanadi: odatdagi uslub yoki model keyin almashgan bo'lsa ham eski audioning tayyor gaplari
+    topiladi. Matn yoki ovoz boshqa bo'lsa, hech narsa o'zgarmaydi."""
+    if len(lines) == len(units) and all(u.source == x["text"] and u.voice == x["voice"] for u, x in zip(units, lines)):
+        for u, x in zip(units, lines):
+            u.key, u.emotion = x["key"], x.get("emotion")
+
+
 FIT = (0.85, 1.25)           # berilgan soniyaga sig'dirishda tezlikning tabiiy eshitiladigan chegarasi
 
 
@@ -138,7 +148,7 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
                  on_progress=None, check: bool = True, keep: Stock | None = None, fresh_ok: bool = True,
                  wav: str | None = None, model: str | None = None, pace: str | None = None, timbre: float | None = None,
                  ambience: str | None = None, ambience_volume: float = 0.3, effects_volume: float = 0.6,
-                 voice_volume: float = 0.0, only: str | None = None) -> Render:
+                 voice_volume: float = 0.0, only: str | None = None, lines: list[dict] | None = None) -> Render:
     """Matn -> tayyor audio. on_progress(tayyor belgilar, jami belgilar, bosqich).
 
     stock - oldingi audiodagi gaplar: o'zgarmagani qayta o'qitilmaydi. keep - ro'yxat: ish yarmida to'xtasa ham
@@ -149,6 +159,7 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
     model, pace - model tanlash va sur'at (shuni biladigan dvigatelda). ambience - fon tovushi (app/scene.py).
     voice_volume - ovoz odatdagidan necha dB baland yoki past; musiqa va fon o'z joyida qoladi.
     only - bitta trek: "ovoz" (musiqa va fonsiz), "fon" (ovozsiz), "asl" (ishlov berilmagan ovoz).
+    lines - saqlangan audioning gaplari: o'sha audio qayta yig'ilganda yoki bitta gapi qayta o'qilganda (keep_as_was).
     """
     engine = get_engine(engine_name)
     limit = max_chars or engine.max_chars
@@ -160,6 +171,7 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
                      read_numbers=read_numbers or engine.local,      # lokal modellar raqamni o'zi o'qiy olmaydi
                      lexicon=lexicon, salt=engine_name, dialect=engine.dialect, pace=pace, model=model or "")
     units = plan.units
+    keep_as_was(units, lines or [])
     clips = reuse(units, stock or [], redo or set(), engine.local)
     need = [i for i, c in enumerate(clips) if c is None]
     if need and fresh_ok:

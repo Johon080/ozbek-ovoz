@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import time
 import wave
 
@@ -530,6 +531,45 @@ def test_result_has_ogg_and_separate_tracks(client):
     assert client.get(res["wav"] + "?trek=boshqa").status_code == 400
     plain = make(client, "Oddiy gap.")
     assert not plain["tracks"] and client.get(plain["wav"] + "?trek=fon").status_code == 400
+
+
+def test_older_audio_survives_a_new_default_style_and_model(client, local, monkeypatch):
+    """Yangilanishda odatdagi uslub va model almashdi: eski audioning treklari ochiladi, bitta gapi qayta o'qilsa qolgani o'zgarmaydi."""
+    text = "Birinchi gap shu yerda turadi.\nIkkinchi gap ham shu yerda.\n[ertak] Uchinchisi ertak bo\u02bbladi.\nTo\u02bbrtinchisi eng oxirgisi."
+    with monkeypatch.context() as before:
+        before.setattr(ENGINE, "default_style", "assistant-neutral")
+        before.setattr(g, "DEFAULT_QUALITY", "yengil")
+        old = make(client, text, ambience="dengiz")
+    assert [x["emotion"] for x in old["lines"]] == ["assistant-neutral", "assistant-neutral", "narrator-tale", "assistant-neutral"]
+    for url in (old["wav"], *(old["wav"] + f"?trek={t}" for t in ("ovoz", "fon", "asl"))):
+        assert client.get(url).status_code == 200, url
+    local.calls.clear()
+    new = make(client, **{**old["request"], "base": old["id"], "redo": [old["lines"][1]["key"]]})
+    assert new["fresh"] == 1 and [(c["text"], c["style"]) for c in local.calls] == [("Ikkinchi gap ham shu yerda.", "assistant-neutral")]
+    assert [x["key"] for x in new["lines"]] == [x["key"] for x in old["lines"]] and [x["emotion"] for x in new["lines"]] == [x["emotion"] for x in old["lines"]]
+    assert client.get(new["wav"] + "?trek=ovoz").status_code == 200
+    local.calls.clear()
+    other = make(client, **{**old["request"], "style": "narrator-news", "base": old["id"], "redo": [old["lines"][1]["key"]]})
+    assert other["fresh"] == 4 and {c["style"] for c in local.calls} == {"narrator-news", "narrator-tale"}   # boshqa uslub so'raldi: eskisi qolmaydi
+    local.calls.clear()
+    whole = make(client, text, ambience="dengiz", base=new["id"])                       # "Ovozlashtirish": hammasi yangi uslub va modelda
+    assert whole["fresh"] == 4 and {c["style"] for c in local.calls} == {"assistant-warm", "narrator-tale"}
+
+
+def test_music_store_is_smaller_on_a_small_disk(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(settings, "PERSONAL", False)
+    (tmp_path / "music").mkdir()
+    for n in range(5):
+        f = tmp_path / "music" / f"{n}.mp3"
+        f.write_bytes(b"\0" * 1024 * 1024)
+        os.utime(f, (time.time() - 100 + n,) * 2)
+    monkeypatch.setattr(settings, "RENDER_STORE_MB", 260)
+    studio.sweep_music()
+    assert len(list((tmp_path / "music").iterdir())) == 5
+    monkeypatch.setattr(settings, "RENDER_STORE_MB", 9)
+    studio.sweep_music()
+    assert sorted(f.name for f in (tmp_path / "music").iterdir()) == ["2.mp3", "3.mp3", "4.mp3"]
 
 
 def test_long_audio_still_has_ogg(client, monkeypatch):

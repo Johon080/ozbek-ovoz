@@ -178,7 +178,7 @@ PRESETS = [
     Preset("reklama", "Reklama", "jonli, baland kayfiyat", {"style": "assistant-cheerful"}, {"style": "reklama"}),
     # operator-cheerful emas: u har 6-8 gapdan bittasining boshiga ortiqcha tovush qo'shadi (sinovda 48 gapda 7 ta), bu uslubda 24 gapda 0
     Preset("quvnoq-reklama", "Quvnoq reklama", "bayram va aksiya uchun", {"style": "assistant_formal-cheerful"}, {"style": "xursand"}),
-    Preset("youtube", "YouTube", "video uchun do\u02bbstona suhbat", {"style": "emotional-friendly"}, {"style": "xursand"}),
+    Preset("youtube", "YouTube", "video uchun jonli suhbat", {"style": "emotional-friendly"}, {"style": "xursand"}),
     Preset("podkast", "Podkast", "o\u02bbylab, tabiiy gapiradi", {"style": "assistant-neutral-hesitant"}, {"style": ""}),
     Preset("yangiliklar", "Yangiliklar", "diktor o\u02bbqishi", {"style": "narrator-news"}, {"style": "jiddiy"}),
     Preset("ertak", "Ertak", "bolalarga, shoshilmasdan", {"style": "narrator-tale"}, {"style": "hikoya"}),

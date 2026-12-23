@@ -335,7 +335,7 @@ function drawTray() {
     const cells = S.group === PRESETS
       ? S.presets.map((p) => (p.available ? cell(p.label, p.key, "", S.wholeText && presetOn(p), "preset", p.note)
         : `<div class="cell off"><button type="button" class="pick" data-lack="${esc(p.key)}">${esc(p.label)}<small>bu tizimda yoʻq</small></button></div>`))
-      : [...(S.group === names[0] ? [usual ? cell("Odatdagi", "", toneSample(usual), S.wholeText && !S.set.tone, "tone", `${usual.label.toLowerCase()} ohang`)
+      : [...(S.group === names[0] ? [usual ? cell("Odatdagi", S.wholeText || !S.set.tone ? "" : usual.write, toneSample(usual), S.wholeText && !S.set.tone, "tone", `${usual.label.toLowerCase()} ohang`)
         : cell("Oddiy", "", "", S.wholeText && !S.set.tone, "tone")] : []),
         ...S.tones.filter((t) => (t.group || "Ohanglar") === S.group).map((t) => cell(t.label, t.write, toneSample(t), on(t), "tone", t.note))];
     box.innerHTML = `<div class="tray-top"><div class="choice"><label><input type="radio" name="where" value="here" ${S.wholeText ? "" : "checked"}><span>Shu gapga</span></label><label><input type="radio" name="where" value="all" ${S.wholeText ? "checked" : ""}><span>Butun matnga</span></label></div>

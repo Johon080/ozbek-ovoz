@@ -29,7 +29,8 @@ function rowHtml(line, i) {
   const role = S.set.dialog && who && ((S.check && S.check.roles) || []).some((r) => plain(r.name) === plain(who));
   const main = voiceOf(S.set.voice) || { name: "" }, own = role ? voiceOf(roleVoice(who)) : null;
   const voices = [["", role ? `${who}: ${own ? own.name : ""}` : `Umumiy: ${main.name}`, "", role], ...S.voices.map((v) => [v.id, `${v.name}${v.real === false ? " (effekt)" : ""}`, v.group])];
-  const tones = [["", `Umumiy: ${toneName(S.set.tone) || "oddiy"}`], ...S.tones.map((t) => [t.write, t.group ? cap(t.write) : t.label, t.group])];
+  const usual = S.tones.find((t) => t.usual);
+  const tones = [["", `Umumiy: ${toneName(S.set.tone || (usual && usual.key)) || "oddiy"}`], ...S.tones.map((t) => [t.write, t.group ? cap(t.write) : t.label, t.group])];
   const tone = x.tone && sameTone(x.tone);
   if (tone === "oddiy") tones.splice(1, 0, ["oddiy", "Oddiy"]);
   if (x.tone && !tone) tones.splice(1, 0, [x.tone, `${cap(x.tone)}: bu tizimda yoʻq`]);

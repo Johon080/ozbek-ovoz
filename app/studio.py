@@ -40,8 +40,8 @@ from .library import ID, library, new_id, public_id
 from .memory import give_back, memory_mb
 from .normalize import cyr_to_lat, normalize
 from .scene import AMBIENCE
-from .tts import (DEFAULT_ENGINE, ENGINES, Plan, Render, Stock, TTSError, get_engine, home, make_plan, reading_changes,
-                  render, reuse)
+from .tts import (DEFAULT_ENGINE, ENGINES, Plan, Render, Stock, TTSError, get_engine, home, keep_as_was, make_plan,
+                  reading_changes, render, reuse)
 from .tts.base import RATE, TTSEngine
 from .tts.render import breather
 from .tts.gemini import PACE, clock, limited_until, make_runs
@@ -51,7 +51,7 @@ log = logging.getLogger("ozbek-ovoz.studio")
 router = APIRouter()
 custom_voices = lambda engine: []  # noqa: E731   main.py bazadagi (rozilik bilan qo'shilgan) ovozlarni ulaydi
 V1_STYLES = {"tabiiy": None, "oddiy": None, "diktor": "jiddiy"}
-MUSIC_DAYS, MUSIC_MB = 7, 90                     # umumiy serverda; o'z kompyuterida musiqa loyihalar bilan birga turadi
+MUSIC_DAYS, MUSIC_MB = 7, 90                     # umumiy serverda (kichik diskda audio omborining uchdan biri); o'z kompyuterida musiqa loyihalar bilan birga turadi
 
 
 # ====================================================================== so'rovlar
@@ -276,11 +276,26 @@ async def _prepare(req: TTSRequest) -> tuple[Plan, list]:
 CHAIN = 300                                      # shuncha oldingi audiogacha qidiriladi: har bir qator alohida sinab eshitilgan bo'lishi mumkin
 
 
-async def _pieces(req: JobRequest, plan: Plan) -> tuple[Stock, set[str]]:
+READING = ("text", "engine", "voice", "style", "model", "pace", "dialog", "speakers", "read_numbers", "lexicon")
+
+
+def _old_lines(req: JobRequest) -> list[dict]:
+    """Audioning bitta gapi qayta o'qilyapti (matn va sozlama o'sha): qolgan gaplari eski uslub va kalitida qoladi."""
+    old = library.meta(req.base) if req.base and req.redo and "*" not in req.redo else None
+    try:
+        was = TTSRequest(**old["request"]) if old else None
+    except (KeyError, ValueError):
+        return []
+    return old.get("lines") or [] if was and all(getattr(req, k) == getattr(was, k) for k in READING) else []
+
+
+async def _pieces(req: JobRequest, plan: Plan) -> tuple[Stock, set[str], list[dict]]:
     """Oldingi audiodan olinadigan gaplar. Unda yo'q gap undan ham oldingi variantlardan qidiriladi."""
+    lines = _old_lines(req)
+    keep_as_was(plan.units, lines)
     redo = {u.key for u in plan.units} if "*" in req.redo else set(req.redo)
     if not req.base:
-        return [], redo
+        return [], redo, lines
     want = {u.key for u in plan.units} - redo
     stock: Stock = []
     rid, seen = req.base, set()
@@ -293,7 +308,7 @@ async def _pieces(req: JobRequest, plan: Plan) -> tuple[Stock, set[str]]:
             stock += await library.stock(rid)
             want -= {k for keys, _ in stock for k in keys}
         rid = meta.get("base")
-    return stock, redo
+    return stock, redo, lines
 
 
 def _music(req: TTSRequest) -> bytes | None:
@@ -374,14 +389,14 @@ def result_view(meta: dict) -> dict:
                   "tracks": has_background(meta["request"])}
 
 
-async def _work(job: Job, stock: Stock, redo: set[str], scene: dict, voices: list) -> None:
+async def _work(job: Job, stock: Stock, redo: set[str], lines: list[dict], scene: dict, voices: list) -> None:
     """Ishning o'zi. Holat eng oxirida yoziladi: mehmon "xato"ni ko'rganda tayyor gaplar allaqachon saqlangan bo'ladi."""
     req, state = job.req, "error"
     try:
         async with _turn(req.text):
             job.began, job.state = time.time(), "reading"
             r = await render(req.text, req.engine, job.voice, speed=req.tempo(), seconds=req.seconds, stock=stock,
-                             redo=redo, on_progress=job.step, keep=job.keep, **scene, **req.options())
+                             redo=redo, on_progress=job.step, keep=job.keep, lines=lines, **scene, **req.options())
             job.state = "mixing"
             meta = make_meta(job.id, job.owner, req, r, voices, _parent(req.base))
             meta["base"] = req.base                                            # gaplar undan (sinovdan ham) olinadi
@@ -537,7 +552,7 @@ async def api_start(req: JobRequest, request: Request, owner: str = Depends(visi
     start_limiter.check(address)
     plan, voices = await _prepare(req)
     engine, scene = get_engine(req.engine), req.scene()
-    stock, redo = await _pieces(req, plan)
+    stock, redo, lines = await _pieces(req, plan)
     need = [i for i, c in enumerate(reuse(plan.units, stock, redo)) if c is None]
     for voice in {plan.units[i].voice for i in need}:
         engine.ready(req.model, voice)
@@ -553,7 +568,7 @@ async def api_start(req: JobRequest, request: Request, owner: str = Depends(visi
     job = Job(new_id(), owner, req, headline(plan), plan.voice, time.time(), estimate(plan, need, engine, req.model),
               total=max(1, plan.chars), address=address)
     jobs[job.id] = job
-    job.task = asyncio.create_task(_work(job, stock, redo, scene, voices))
+    job.task = asyncio.create_task(_work(job, stock, redo, lines, scene, voices))
     return job_view(job)
 
 
@@ -692,7 +707,7 @@ async def _wav(folder: Path, only: str = "", opus: bool = False) -> IO[bytes]:
             options = req.options()                                            # rollar o'sha paytdagi ovozida qoladi, yangi model yuklangan bo'lsa ham
             options["speakers"] = {r["name"]: r["voice"] for r in meta.get("roles") or []} | options["speakers"]
             await render(req.text, req.engine, req.voice, speed=meta.get("speed", 1.0), stock=await library.stock(meta["id"]),
-                         fresh_ok=False, wav=path, only=only or None, **req.scene(), **options)
+                         fresh_ok=False, wav=path, only=only or None, lines=meta.get("lines"), **req.scene(), **options)
         except (KeyError, ValueError, TTSError, AudioError, HTTPException) as e:
             if only:                                                           # alohida trek faqat bo'laklardan yig'iladi
                 raise e if isinstance(e, HTTPException) else HTTPException(
@@ -740,7 +755,7 @@ def sweep_music() -> None:
         except OSError:
             pass
     total = sum(size for _, size, _ in files)
-    days, most = (36500, 5000) if settings.PERSONAL else (MUSIC_DAYS, MUSIC_MB)
+    days, most = (36500, 5000) if settings.PERSONAL else (MUSIC_DAYS, min(MUSIC_MB, settings.RENDER_STORE_MB / 3))
     for mtime, size, f in sorted(files, key=lambda x: x[0])[:-1]:
         if mtime < time.time() - days * 86400 or total > most * 1024 * 1024 or f.suffix != ".mp3":
             f.unlink(missing_ok=True)
