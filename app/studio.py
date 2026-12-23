@@ -220,8 +220,7 @@ def estimate(plan: Plan, need: list[int], engine: TTSEngine | None = None, model
     """Kutish vaqti: Google bir so'rovga 7-37 soniya sarflaydi (uzunligiga qarab), bir vaqtda uchta so'rov ketadi.
     Shu kompyuterdagi modelda esa o'lchangan tezligidan hisoblanadi."""
     if engine and engine.local:
-        ours = sum(engine.seconds(plan.units[i], weight(plan.units[i].text)) for i in need)
-        return (engine.estimate(ours, len(need), model) if need else 0) + 2 + 0.0008 * plan.chars
+        return (engine.estimate([plan.units[i] for i in need], model) if need else 0) + 2 + 0.0008 * plan.chars
     chars = sum(len(plan.units[i].text) for i in need)
     voices = len({plan.units[i].voice for i in need}) or 1
     runs = max(chars / 1500, 1, voices if voices > 2 else 1)

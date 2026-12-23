@@ -227,6 +227,7 @@ def local(monkeypatch, tmp_path):
     monkeypatch.setattr(engine.store, "folder", lambda quality: None if quality == "quloq" else tmp_path)      # quloq ixtiyoriy
     monkeypatch.setattr(engine.speaker, "load", load)
     monkeypatch.setattr(engine.speaker, "say", model.say)
+    monkeypatch.setattr(engine.speaker, "among", model.say)          # yordamchi gaplar: tests/test_breath.py
     monkeypatch.setattr(engine.speaker, "say_saida",
                         lambda folder, text, pace, seed: model.say(text, "saida", engine.default_style, pace, seed, threading.Event()))
     monkeypatch.setattr(engine.speaker, "quality", "")

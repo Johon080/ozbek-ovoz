@@ -145,7 +145,8 @@ def read(text, takes, monkeypatch, heard=None, voice="f1"):
     """_read ni navbatdagi tayyor "o'qishlar" bilan ishlatadi. heard - quloq har safar nima eshitgani."""
     asked, notes = [], iter(heard or ())
     monkeypatch.setattr(ENGINE, "_prepare", lambda unit: "f1")
-    monkeypatch.setattr(ENGINE.speaker, "say", lambda text, voice, style, pace, seed, stop: asked.append(seed) or takes[len(asked) - 1])
+    for how in ("say", "among"):
+        monkeypatch.setattr(ENGINE.speaker, how, lambda text, voice, style, pace, seed, stop: asked.append(seed) or takes[len(asked) - 1])
     monkeypatch.setattr(ENGINE.store, "folder", lambda quality: "papka" if quality == "quloq" and heard else None)
     monkeypatch.setattr(ENGINE.speaker, "hear", lambda folder, x, text: ear.judge(text, next(notes)))
     return ENGINE._read([Unit([], text, text, voice, "assistant-neutral")], True, threading.Event())[0], len(asked)

@@ -388,14 +388,21 @@ class Speaker:
         log.info("Gapiring xotirada: %s, %.1f soniyada yuklandi", q.key if not own else folder.name, time.perf_counter() - started)
         return self.tts
 
-    def say(self, text: str, voice: str, style: str, pace: str | None, seed: int, stop: threading.Event) -> np.ndarray:
-        """float32 24 kHz. Har 0,24 soniyalik bo'lakdan keyin to'xtatish so'ralganini tekshiradi."""
+    def among(self, text: str, voice: str, style: str, pace: str | None, seed: int, stop: threading.Event) -> np.ndarray | None:
+        """Qisqa matn ikki yordamchi gap orasida o'qiladi va o'rtasi kesib olinadi; joyi aniq topilmasa None.
+
+        "Muzdek.", "Tez. Arzon. Sifatli." kabi matnni yolg'iz o'qiganda katta model boshini buzadi yoki oxiriga so'z qo'shadi:
+        32 o'qishdan 21 tasi toza chiqqan, shu usulda 64 tadan 62 tasi."""
+        return breath.middle(self.say(breath.around(text), voice, style, pace, seed, stop, whole=True), text)
+
+    def say(self, text: str, voice: str, style: str, pace: str | None, seed: int, stop: threading.Event, whole: bool = False) -> np.ndarray:
+        """float32 24 kHz. Har 0,24 soniyalik bo'lakdan keyin to'xtatish so'ralganini tekshiradi. whole - oxirigacha o'qiladi."""
         m, text = MANNERS[style], breath.stress(breath.respell(text))
         marks = {"serious": m.mark == "serious", "hesitant": m.mark == "hesitant"}
         if native_pace(style, pace):
             marks["pace"] = {"tez": "fast", "sekin": "slow"}[pace]
         started, texts = time.perf_counter(), [breath.sums(part) for part in breath.pieces(text, m.role)]
-        usual, parts = length(texts[0], style, pace) if len(texts) == 1 and breath.brief(text) else 0.0, []
+        usual, parts = length(texts[0], style, pace) if len(texts) == 1 and breath.brief(text) and not whole else 0.0, []
         for part in texts:
             sound: list[np.ndarray] = []
             self.signs.clear()
@@ -625,10 +632,15 @@ class GapiringEngine(TTSEngine):
             return 0.127 * weight / saida.PACES.get(unit.pace or "", 1.0) / unit.rate
         return length(unit.text, unit.emotion or "", unit.pace) / unit.rate
 
-    def estimate(self, seconds: float, units: int, model: str) -> float:
-        """Shuncha gapli, shuncha soniyalik ovozni tayyorlash vaqti."""
-        q = QUALITIES[model or usual()]
-        return (seconds + TAIL * units) / self.speaker.rate.get(q.key, q.speed) + (0 if self.speaker.quality == q.key else 4)
+    def estimate(self, units: list[Unit], model: str) -> float:
+        """Shu gaplarni tayyorlash vaqti: birga o'qiladiganlari - bitta o'qish, juda qisqasi yordamchi gaplar bilan o'qiladi."""
+        q, total = QUALITIES[model or usual()], 0.0
+        for run in breath.runs(units):
+            first = units[run[0]]
+            total += TAIL + sum(self.seconds(units[i], weight(units[i].text)) for i in run)
+            if q.key != "yengil" and first.voice != "saida" and breath.brief(" ".join(units[i].text for i in run)):
+                total += TAIL + length(" ".join(breath.AROUND), first.emotion or "", first.pace)
+        return total / self.speaker.rate.get(q.key, q.speed) + (0 if self.speaker.quality == q.key else 4)
 
     # ------------------------------------------------------------------ o'qish
     async def speak(self, units: list[Unit], on_done=None, check: bool = True) -> list[Clip]:
@@ -677,13 +689,18 @@ class GapiringEngine(TTSEngine):
         usual = self.seconds(replace(unit, rate=1.0), weight(unit.text))
         most = 1.6 * usual + 0.1 if short else 1.8 * usual + 0.5 + 1.5 * unit.text.count("[")      # bundan uzuni: o'zidan so'z qo'shgan
         drawn = re.search(r"([^\W\d_])\1\1", unit.text)         # "Vooooy": bu yerda uzun tovush matnning o'zida bor
+        among = short and check and self.speaker.quality != "yengil"      # yengil modelga foydasi yo'q, faqat sekinlashtiradi
         listener, notes = self.store.folder("quloq") if check and "quloq" in offered() else None, set()
         for n in range(tries if check else 1):
-            if n > 1 and len(run) > 1 or n > 2 and not short and listen.NUMBER not in best.faults:     # summa noto'g'ri bo'lsa, ko'proq urinadi
+            if best and (n > 1 and len(run) > 1 or n > 2 and not short and listen.NUMBER not in best.faults):     # summa noto'g'ri bo'lsa, ko'proq urinadi
                 break
             seed = unit.take + 7919 * n
-            x = (self.speaker.say_saida(folder, unit.text, unit.pace, seed) if folder
-                 else self.speaker.say(unit.text, voice, style, unit.pace, seed, stop))
+            x = self.speaker.among(unit.text, voice, style, unit.pace, seed, stop) if among and n < 3 else None
+            if x is None:
+                if among and n < 2:                        # boshqa urinishda joyi topiladi
+                    continue
+                x = (self.speaker.say_saida(folder, unit.text, unit.pace, seed) if folder
+                     else self.speaker.say(unit.text, voice, style, unit.pace, seed, stop))
             clip, doubt = _clip(x, unit, seed), False
             if check:
                 report = listen.check(x, RATE, [unit.text.replace("[", "<").replace("]", ">")], None,
