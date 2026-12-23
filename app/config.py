@@ -83,6 +83,7 @@ class Settings:
         # Gapiring: shu kompyuterda ishlaydigan bepul o'zbekcha ovoz (app/tts/gapiring.py)
         self.MODELS_DIR = Path(e("MODELS_DIR", str(self.DATA_DIR / "modellar")))
         self.MODELS_URL = e("MODELS_URL", "https://huggingface.co").rstrip("/")
+        self.MODELS_TEMP = [x.strip() for x in e("MODELS_TEMP", "").split(",") if x.strip()]     # doimiy diskka sig'maganlari: har ishga tushganda qayta yuklanadi
         self.GAPIRING_THREADS = _int(e("GAPIRING_THREADS"), 0)            # 0 - yadrolar soniga qarab o'zi tanlaydi (app/tts/cores.py)
         self.GAPIRING_MODELS = [x.strip() for x in e("GAPIRING_MODELS", "").split(",") if x.strip()]      # masalan "yengil,saida"; bo'sh - hammasi
         self.TIGHT = False                                               # kam xotirali server (sayt ochilganda o'lchanadi: app/studio.py)

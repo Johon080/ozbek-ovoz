@@ -148,7 +148,7 @@ def read(text, takes, monkeypatch, heard=None, voice="f1"):
     monkeypatch.setattr(ENGINE.speaker, "say", lambda text, voice, style, pace, seed, stop: asked.append(seed) or takes[len(asked) - 1])
     monkeypatch.setattr(ENGINE.store, "folder", lambda quality: "papka" if quality == "quloq" and heard else None)
     monkeypatch.setattr(ENGINE.speaker, "hear", lambda folder, x, text: ear.judge(text, next(notes)))
-    return ENGINE._read(Unit([], text, text, voice, "assistant-neutral"), True, threading.Event()), len(asked)
+    return ENGINE._read([Unit([], text, text, voice, "assistant-neutral")], True, threading.Event())[0], len(asked)
 
 
 def test_too_long_too_short_and_humming_takes_are_read_again(monkeypatch):

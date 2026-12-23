@@ -16,7 +16,7 @@ import numpy as np
 
 from ..cutter import activity, weight
 from ..listen import NUMBERS, counting
-from .base import RATE
+from .base import RATE, Unit
 
 PIECE = {"narrator": (280, 340)}                      # bir nafasda: (gaplar shu uzunlikkacha birlashadi, bitta gap shundan uzun bo'lsa bo'linadi)
 USUAL = (150, 240)
@@ -30,6 +30,7 @@ _CLAUSE = re.compile(r"(?<=[,;:])\s+|\s+[\u2014\u2013-]\s+")
 _NUMERIC = re.compile(rf"(?:{'|'.join(NUMBERS)})(?:i?nchi|ta|tadan|dan|lab|lik)?")
 _OPENS = {"va", "hamda", "lekin", "ammo", "biroq", "chunki", "yoki", "balki", "agar", "shuningdek", "negaki", "ya'ni", "garchi"}
 _INNER = re.compile(r"[,;:.!?\u2026](?=[\"\u201d\u00bb)]*\s+\S)|\s[\u2014\u2013-]\s")
+_STOPPED = re.compile(r"[.!?\u2026,;:\]\u2014\u2013-][\"\u201d\u00bb)]*$")
 _SHUT = re.compile(r"[bdgkpqt]['\u02bb\u02bc\u2018\u2019`]?(?:(?:ch|[bdgkpqt])[aeiou]['\u02bb\u02bc\u2018\u2019`]?)?\W*$", re.I)
 _CLOSES = re.compile(r"(?:esa|uchun|bilan|deb|keyin|so'ng|sababli|tufayli|bo'yicha|haqida|.{2,}(?:ib|gach|kach|qach|ganda|kanda|qanda|guncha|sa|gani|ligi))")
 
@@ -156,6 +157,66 @@ def pieces(text: str, role: str = "") -> list[str]:
     return out
 
 
+def _together(a: Unit, b: Unit) -> bool:
+    """Ikki gap orasida hech narsa o'zgarmaydimi: ovoz, uslub va sur'at o'sha, aniq pauza, effekt yoki yangi abzats yo'q."""
+    look = lambda u: (u.voice, u.speaker, u.emotion, u.pace, u.model, u.rate, u.gain)  # noqa: E731
+    return look(a) == look(b) and a.pause is None and not a.soft and not a.effects
+
+
+def runs(units: list[Unit]) -> list[list[int]]:
+    """Qaysi gaplar birga, bir nafasda o'qiladi.
+
+    Har gap alohida o'qilsa, ohang har safar noldan boshlanadi: nutq vokzaldagi e'londek uzuq-yuluq chiqadi. Shuning uchun
+    bir xil ovoz va uslubdagi gaplar model bemalol ko'taradigan uzunlikkacha birlashadi (guruhlar uzunligi bir-biriga yaqin)."""
+    out: list[list[int]] = []
+    at = 0
+    while at < len(units):
+        end = at + 1
+        while end < len(units) and units[at].voice != "saida" and _together(units[end - 1], units[end]):
+            end += 1
+        limit = PIECE.get((units[at].emotion or "").split("-")[0], USUAL)[0]
+        out += [[at + i for i in run] for run in _balance(units[at:end], limit)]
+        at = end
+    return out
+
+
+def _balance(units: list[Unit], limit: int) -> list[list[int]]:
+    """Gaplarni kam va teng guruhlarga bo'ladi; guruh iloji bo'lsa qator oxirida tugaydi."""
+    best, back = [0.0] + [math.inf] * len(units), [0] * (len(units) + 1)
+    for j in range(1, len(units) + 1):
+        size = -1
+        for i in range(j - 1, -1, -1):
+            size += len(units[i].text) + 1
+            if size > limit and i < j - 1:
+                break
+            line = j == len(units) or units[j].line != units[j - 1].line
+            price = best[i] + 0.4 + (1 - min(size, limit) / limit) ** 2 + (0 if line else 0.15)
+            if price < best[j]:
+                best[j], back[j] = price, i
+    out, j = [], len(units)
+    while j:
+        out.append(list(range(back[j], j)))
+        j = back[j]
+    return out[::-1]
+
+
+def flow(texts: list[str]) -> str:
+    """Birga o'qiladigan gaplardan bitta matn. Tinish belgisiz tugagan qatordan keyin ham to'xtaladi: sarlavha va ro'yxat
+    qatorlari bir-biriga yopishib ketmasin. Keyingisi kichik harfdan boshlansa, gap davom etyapti."""
+    out = ""
+    for text, after in zip(texts, [*texts[1:], ""]):
+        out += text
+        if after:
+            goes = after[0].islower()
+            out += " " if _STOPPED.search(text) or goes and len(text) >= 40 else ", " if goes else ". "
+    return out
+
+
+def stops(text: str) -> int:
+    """Gap ichida nechta joyda to'xtaladi: vergul, tire, birga yozilgan gaplar orasidagi nuqta."""
+    return len(_INNER.findall(text))
+
+
 def brief(text: str) -> bool:
     """Qisqa gapmi (tovush belgisi bo'lsa, yo'q: kulgi ham alohida bo'lak bo'lib eshitiladi)."""
     return "[" not in text and len(re.findall(r"[^\W\d_]", text)) < BRIEF
@@ -244,6 +305,16 @@ def said(x: np.ndarray, text: str, seconds: float, signs: list[float], slow: boo
         if done and quiet > 0.17 or not shut and quiet > 0.12 and share > 0.75 and sign > -8.5:
             return end
     return None
+
+
+def ending(x: np.ndarray, end: float) -> np.ndarray:
+    """Gap aytib bo'lingach o'qish to'xtatilganda: oxirgi tovushning so'nishi va xona jimligi qoladi, keyingi tovushgacha."""
+    on = activity(x, RATE)
+    more = np.flatnonzero(on[int(round((end + 0.05) * 100)):])
+    stop = min(len(x), int((end + 0.05 + (more[0] * 0.01 - 0.03 if len(more) else 9.0)) * RATE))
+    x, soft = x[:max(stop, int((end + 0.03) * RATE))].copy(), int(0.05 * RATE)
+    x[-soft:] *= np.linspace(1, 0, soft, dtype=np.float32)[-len(x[-soft:]):]
+    return np.concatenate([x, np.zeros(max(0, int((end + 0.4) * RATE) - len(x)), np.float32)])
 
 
 def _bank(size: int = 512, bands: int = 24) -> np.ndarray:

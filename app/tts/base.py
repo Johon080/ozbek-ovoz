@@ -98,6 +98,7 @@ class Clip:
     score: float = 0.0              # kichik - yaxshi
     joined: bool = False            # ovozi oldingi bo'lak ichida (chegarasi topilmagan)
     model: str = ""
+    breath: str = ""                # bir nafasda o'qilgan gaplarda bir xil: orasidagi pauza va balandlik farqi modelniki, o'zgartirilmaydi
 
     @property
     def tail(self) -> float:

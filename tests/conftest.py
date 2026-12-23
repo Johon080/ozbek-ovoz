@@ -205,7 +205,9 @@ class FakeModel:
             t = np.arange(int(RATE * (0.06 + 0.06 * len(w)))) / RATE
             pitch = 2 * np.pi * (110 if voice == "m1" else 210) * (1 + 0.3 * rng.random()) * t
             out.append((np.sin(pitch) + 0.4 * np.sin(2 * pitch)) * np.hanning(len(t)) ** 0.5 * 0.2)
-        x = np.concatenate([*out, np.zeros(int(RATE * 0.5))]).astype(np.float32)
+            if w[-1] in ".!?":                # gap oxirida haqiqiy model ham to'xtaydi: 0,3-0,5 soniya
+                out.append(np.zeros(int(RATE * (0.3 + 0.2 * rng.random())), np.float32))
+        x = np.concatenate([*out, np.zeros(int(RATE * 0.4))]).astype(np.float32)
         x += rng.normal(0, 0.02 if self.broken > 0 else 1e-4, len(x)).astype(np.float32)
         self.broken -= 1
         self.calls.append({"text": text, "voice": voice, "style": style, "pace": pace, "seed": seed})

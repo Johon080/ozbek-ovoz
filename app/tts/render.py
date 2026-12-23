@@ -163,7 +163,12 @@ def assemble(units: list[Unit], clips: list[Clip], lead: int = 0) -> Track:
             groups[-1].append(i)
         else:
             groups.append([i])
-    levels = {g[0]: _level(to_float(clips[g[0]].pcm[:int(clips[g[0]].speech * RATE)])) for g in groups}
+    takes: dict[str, list[int]] = {}
+    for g in groups:                                               # bir nafasda o'qilganlar birga o'lchanadi: ular orasidagi farq tabiiy
+        takes.setdefault(clips[g[0]].breath or str(g[0]), []).append(g[0])
+    levels: dict[int, float] = {}
+    for ids in takes.values():
+        levels |= dict.fromkeys(ids, _level(np.concatenate([to_float(clips[i].pcm[:int(clips[i].speech * RATE)]) for i in ids])))
     solid = [v for v in levels.values() if v > -50]
     ref = float(np.median(solid)) if solid else -20.0
     at = int(RATE * (lead / 1000 + 0.05))
@@ -194,8 +199,9 @@ def assemble(units: list[Unit], clips: list[Clip], lead: int = 0) -> Track:
         else:
             after = units[groups[n + 1][0]]
             turn = after.speaker != last.speaker or after.voice != last.voice
-            floor = 0.22 if turn or after.line != last.line else 0.08
-            gap = min(max(natural, floor), 0.55 if turn else max(limit, rest(after.emotion)))
+            same = bool(clip.breath) and clips[groups[n + 1][0]].breath == clip.breath
+            floor = 0.0 if same else 0.22 if turn or after.line != last.line else 0.08
+            gap = min(max(natural, floor), 0.55 if turn else max(limit, rest(after.emotion)) + (0.2 if same else 0.0))
         keep = min(len(tail) / RATE, gap)
         sound = _fade(np.concatenate([body, tail[:int(keep * RATE)]]) * gain, 0.006, 0.02)
         out[at:at + len(sound)] = sound

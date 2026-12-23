@@ -65,11 +65,13 @@ def _by_words(inner: list[tuple[float, float]], lead: float, tail: float,
 
 
 def cut(x: np.ndarray, rate: int, texts: list[str], slow: list[float] | None = None,
-        starts: list[tuple[float, float] | None] | None = None) -> tuple[list[tuple[float, float]] | None, list[float]]:
+        starts: list[tuple[float, float] | None] | None = None,
+        rests: list[int] | None = None) -> tuple[list[tuple[float, float]] | None, list[float]]:
     """Audioni `texts` gaplariga bo'ladi.
 
     slow   - har gapning sekinligi (1 = odatdagi), masalan pichirlash 1.2
     starts - har gapning birinchi va oxirgi so'zi boshlangan vaqt (nutqni tanishdan), bilinmasa None
+    rests  - har gap ichida nechta tinish belgisi bor: sekin uslubda verguldagi pauza ham gap oxiridagidek uzun bo'ladi
     Qaytaradi: [(boshi, oxiri)] soniyada va har bir chegaraga ishonch (0..1); bo'lib bo'lmasa (None, []).
     """
     count = len(texts)
@@ -99,6 +101,7 @@ def cut(x: np.ndarray, rate: int, texts: list[str], slow: list[float] | None = N
     median = max(0.12, float(np.median(size[1:-1])))
     bonus = -2.2 * np.log1p(size / median)
     bonus[0] = bonus[-1] = 0.0
+    long = np.cumsum(size >= 0.15)
     spoken_to, spoken_from = at(begin), at(end)
     cost = np.full((count + 1, k), 1e9)
     back = np.zeros((count + 1, k), int)
@@ -109,6 +112,9 @@ def cut(x: np.ndarray, rate: int, texts: list[str], slow: list[float] | None = N
         for j in ([k - 1] if i == count else range(1, k - 1)):
             real = spoken_to[j] - spoken_from[:j]
             value = cost[i - 1, :j] + ((real - want[i - 1]) / (0.22 * want[i - 1] + 0.25)) ** 2 + bonus[j]
+            if rests is not None:
+                spare = (long[j - 1] - long[:j]) - rests[i - 1]      # gap ichidagi pauzalar uning tinish belgilaridan ko'p yoki kam
+                value = value + np.where(spare > 0, 0.8 * spare, -0.3 * spare)
             if i < count:
                 if after and end[j] > after[0] + 0.2:                # so'z ichidan kesib qo'yamiz
                     value = value + 40 + 20 * (end[j] - after[0])

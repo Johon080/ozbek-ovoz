@@ -88,7 +88,7 @@ class Library:
         for keys, clips in stock:
             head = clips[0]
             rows.append({"keys": list(keys), "size": len(head.pcm), "speech": head.speech, "marks": head.marks,
-                         "faults": head.faults, "missing": head.missing, "score": head.score, "model": head.model})
+                         "faults": head.faults, "missing": head.missing, "score": head.score, "model": head.model, "breath": head.breath})
             sound.append(head.pcm)
         flac = await encode_flac(sound, RATE) if sound else b""
         await asyncio.to_thread(self._write, rid, meta, rows, flac, audio, srt)
@@ -137,7 +137,7 @@ class Library:
         at = 0
         for r in rows:
             clip = Clip(pcm[at:at + r["size"]], r["speech"], [(float(t), str(p)) for t, p in r["marks"]], r["faults"],
-                        r["missing"], r["score"], model=r["model"])
+                        r["missing"], r["score"], model=r["model"], breath=r.get("breath", ""))
             at += r["size"]
             rest = [Clip(EMPTY, joined=True, model=r["model"]) for _ in r["keys"][1:]]
             out.append((tuple(r["keys"]), [clip, *rest]))
