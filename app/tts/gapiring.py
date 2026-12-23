@@ -563,6 +563,9 @@ class GapiringEngine(TTSEngine):
         self.speaker.pool.submit(self.speaker.forget)
 
     # ------------------------------------------------------------------ ovozlar va uslublar
+    def owns(self, voice: str) -> bool:
+        return any(v.id == voice for v in VOICES) or voice in own_voices()
+
     async def voices(self) -> list[Voice]:
         ours = [replace(v, here=bool(self.store.folder("saida"))) if v.id == "saida" else v for v in VOICES if v.id != "saida" or "saida" in offered()]
         return [*(v for v in ours if v.real), *(o.voice for o in own_voices().values()), *(v for v in ours if not v.real)]

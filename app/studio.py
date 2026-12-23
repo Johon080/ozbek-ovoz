@@ -29,7 +29,7 @@ from xml.etree import ElementTree
 import numpy as np
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .audio import AudioError, clean_music, mp3_to_wav, to_opus
 from .config import settings
@@ -40,8 +40,8 @@ from .library import ID, library, new_id, public_id
 from .memory import give_back, memory_mb
 from .normalize import cyr_to_lat, normalize
 from .scene import AMBIENCE
-from .tts import (DEFAULT_ENGINE, ENGINES, Plan, Render, Stock, TTSError, get_engine, make_plan, reading_changes, render,
-                  reuse)
+from .tts import (DEFAULT_ENGINE, ENGINES, Plan, Render, Stock, TTSError, get_engine, home, make_plan, reading_changes,
+                  render, reuse)
 from .tts.base import RATE, TTSEngine
 from .tts.render import breather
 from .tts.gemini import PACE, clock, limited_until, make_runs
@@ -57,7 +57,7 @@ MUSIC_DAYS, MUSIC_MB = 7, 90                     # umumiy serverda; o'z kompyute
 # ====================================================================== so'rovlar
 class TTSRequest(BaseModel):
     text: str = Field(..., max_length=200_000, description="O'zbekcha matn (lotin yoki kirill), ohang teglari bilan")
-    engine: str = Field(DEFAULT_ENGINE, max_length=20)
+    engine: str = Field("", max_length=20, description="gapiring | gemini; bo'sh bo'lsa tanlangan ovoz qaysi tizimniki bo'lsa, o'sha")
     voice: str | None = Field(None, max_length=100, description="Ovoz id (bo'sh bo'lsa standart ovoz)")
     style: str | None = Field(None, max_length=30, description="Butun matn ohangi: xursand, reklama, pichirlab ...")
     speed: float = Field(1.0, ge=0.5, le=2.0)
@@ -79,6 +79,11 @@ class TTSRequest(BaseModel):
     ambience_volume: float = Field(0.3, ge=0.0, le=1.0)
     effects_volume: float = Field(0.6, ge=0.0, le=1.0, description="[effekt: ...] tovushlarining balandligi")
     voice_volume: float = Field(0.0, ge=-12, le=6, description="Ovoz odatdagidan necha dB baland (musiqa va fon o'z joyida qoladi)")
+
+    @model_validator(mode="after")
+    def _whose_voice(self):
+        self.engine = self.engine or home(self.voice, *self.speakers.values())
+        return self
 
     def options(self) -> dict:
         """make_plan uchun."""
@@ -443,15 +448,27 @@ def examples(kind: str = "misol-") -> dict:
     return {k: url for k in EXAMPLES if (url := sample(kind + k))}
 
 
-@router.get("/api/voices", dependencies=[Depends(admin)])
-async def api_voices(engine: str = DEFAULT_ENGINE):
-    eng = get_engine(engine)
-    voices = [v.as_dict() | {"preview": sample("ovoz-" + v.id.lstrip("@").lower())} for v in await eng.voices()]
-    known = {v["id"] for v in voices}
+async def voice_rows(engine: str) -> list[dict]:
+    """Bitta tizimning ovozlari: o'ziniki va egasining roziligi bilan qo'shilganlari."""
+    rows = [v.as_dict() | {"engine": engine, "preview": sample("ovoz-" + v.id.lstrip("@").lower())}
+            for v in await get_engine(engine).voices()]
+    known = {v["id"] for v in rows}
     for row in custom_voices(engine):
         if row["voice_id"] not in known:
-            voices.insert(0, {"id": row["voice_id"], "name": row["name"], "gender": "", "note": "sizning ovozingiz",
-                              "cloned": True, "tone": "", "group": "Sizning ovozlaringiz", "tags": [], "preview": None})
+            rows.insert(0, {"id": row["voice_id"], "name": row["name"], "gender": "", "note": "sizning ovozingiz", "engine": engine,
+                            "cloned": True, "tone": "", "group": "Sizning ovozlaringiz", "tags": [], "preview": None})
+    return rows
+
+
+@router.get("/api/voices", dependencies=[Depends(admin)])
+async def api_voices(engine: str = ""):
+    """Tizim yozilmasa hamma tizimning ovozlari qaytadi (boshqa dasturlar uchun): qaysi biriniki - har ovozning "engine" ida."""
+    everyone, engine = not engine, engine or DEFAULT_ENGINE
+    eng, voices = get_engine(engine), await voice_rows(engine)
+    for name, other in ENGINES.items() if everyone else ():
+        if name != engine and other.available():
+            with contextlib.suppress(TTSError):                  # bittasining xizmati javob bermasa ham qolganlari ko'rinadi
+                voices += await voice_rows(name)
     default = None
     if voices:
         try:

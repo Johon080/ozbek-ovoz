@@ -43,7 +43,8 @@ EMOTION_HELP = (
     "[reklama] radio-ad announcer, [hikoya] storyteller, [tez] fast, [sekin] slow. "
     "Sounds at one point in the text: [kulgi] laugh, [yengil kulgi] chuckle, [qiqirlash] giggle, [xorsinib] sigh, "
     "[entikish] gasp, [hiqillash] sob, [nafas] deep breath, [yotal] cough, [tomoq qirish] throat clearing, "
-    "[esnash] yawn, [pauza 1s] pause. A word in CAPITALS is stressed."
+    "[esnash] yawn, [pauza 1s] pause. A word in CAPITALS is stressed. "
+    "Whispering, shouting, crying and most sounds need a Google voice (Kore and the others)."
 )
 
 TOOL_SCHEMA = {
@@ -51,8 +52,8 @@ TOOL_SCHEMA = {
     "description": (
         "Turns Uzbek text (Latin or Cyrillic) into natural speech and saves an MP3 plus SRT subtitles. "
         "Use it to voice videos, ads, announcements or messages in Uzbek. Numbers, dates, sums and phone "
-        "numbers are read as words automatically. " + EMOTION_HELP + " Voices: female Kore, Zephyr, Leda, "
-        "Aoede, Sulafat; male Puck, Charon, Fenrir, Orus, Algieba; characters @bola (boy), @qizaloq (girl), "
+        "numbers are read as words automatically. " + EMOTION_HELP + " Voices: native Uzbek f1 (woman, "
+        "the default), m1 (man) and saida (woman); Google voices: female Kore, Zephyr, Leda, Aoede, Sulafat; male Puck, Charon, Fenrir, Orus, Algieba; characters @bola (boy), @qizaloq (girl), "
         "@bobo (grandfather), @buvi (grandmother), @yogon (movie trailer), @reklama_erkak and @reklama_ayol "
         "(commercial announcers), @multfilm (cartoon). GET /api/voices lists them all."
     ),
@@ -60,8 +61,8 @@ TOOL_SCHEMA = {
         "type": "object",
         "properties": {
             "text": {"type": "string", "description": "Uzbek text, optionally with emotion tags."},
-            "engine": {"type": "string", "enum": ["edge", "gemini", "elevenlabs", "aisha"],
-                       "description": "Speech engine. Omit it to use the server's own."},
+            "engine": {"type": "string", "enum": ["gapiring", "gemini", "edge", "elevenlabs", "aisha"],
+                       "description": "Speech engine. Omit it: the server finds it by the voice."},
             "voice": {"type": "string", "description": "Voice id. Omit to use the engine's default voice."},
             "style": {"type": "string",
                       "description": "One emotion for the whole text, e.g. reklama, xursand, jiddiy, pichirlab."},

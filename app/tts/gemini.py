@@ -357,6 +357,9 @@ class GeminiEngine(TTSEngine):
     def available(self) -> bool:
         return bool(gemini_keys())
 
+    def owns(self, voice: str) -> bool:
+        return voice in CHARACTERS or any(voice == v[0] for v in VOICES)
+
     async def voices(self) -> list[Voice]:
         out = [Voice(n, n, g, d, tone=_tone(n, g), group="Ayol ovozlari" if g == "ayol" else "Erkak ovozlari",
                      tags=t.split(), license=LICENSE, age=_AGES.get(n, "")) for n, g, d, t in VOICES]

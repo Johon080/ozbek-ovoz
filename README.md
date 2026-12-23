@@ -225,8 +225,11 @@ Oʻz kompyuteringizda kalit kerak emas. Parol yoki `API_KEY` qoʻyilgan serverda
 | `GET /api/models`, `POST` va `DELETE /api/models/{nomi}` | Lokal modellar: holati, yuklab olish, oʻchirish |
 | `POST /api/check` | Matnni oldindan tekshirish: soʻzlovchilar, xato teglar, sonlar qanday oʻqilishi, taxminiy davomiylik |
 | `POST /api/tts`, `POST /api/tts/full` | Kutib turib MP3 yoki havola, SRT va `audio_base64` olish |
+| `GET /api/voices` | Hamma tizimlarning ovozlari, har birida `engine` nomi (`?engine=gemini` — bittasiniki) |
 | `POST /api/agent/chat` | Agent bilan bitta xabar almashish |
 | `POST /api/campaigns`, `GET /api/calls` | Kampaniya, qoʻngʻiroqlar va natijalar |
+
+`engine` yozilmasa, sayt uni ovoz nomidan aniqlaydi: `Kore` — Google, `f1` — Gapiring. Ovoz ham yozilmasa, F1 oʻqiydi (Gapiring oʻrnatilmagan boʻlsa, roʻyxatdagi keyingi tizim).
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/synthesis -H "Content-Type: application/json" \

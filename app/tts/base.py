@@ -153,6 +153,10 @@ class TTSEngine:
         """Shu ovozlar uchun yuklab olinishi kerak bo'lgan model fayllari."""
         return []
 
+    def owns(self, voice: str) -> bool:
+        """Bu ovoz shu dvigatelnikimi (tarmoqqa chiqmasdan bilinsa)."""
+        return False
+
     async def voices(self) -> list[Voice]:
         return []
 

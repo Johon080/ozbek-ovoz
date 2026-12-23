@@ -31,6 +31,9 @@ class EdgeEngine(TTSEngine):
     emotion_support = "imitation"
     description = "Kalit kerak emas. Ravon o'zbekcha, lekin emotsiyalar faqat taqlid (tezlik/ohang)."
 
+    def owns(self, voice: str) -> bool:
+        return voice in VOICES
+
     async def voices(self) -> list[Voice]:
         return [Voice(k, v[1], v[2]) for k, v in VOICES.items()]
 

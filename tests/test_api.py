@@ -13,7 +13,8 @@ from starlette.websockets import WebSocketDisconnect
 import app.main as main
 from app.audio import encode_wav, ulaw_encode
 from app.config import settings
-from app.tts import ENGINES
+from app.studio import TTSRequest
+from app.tts import DEFAULT_ENGINE, ENGINES
 from app.tts.base import AudioChunk, TTSEngine, Voice
 from conftest import FakeBrain, FakeSTT, tone
 
@@ -92,6 +93,42 @@ def test_tts_endpoints(client, beep):
     assert client.get("/api/renders/../../etc/passwd").status_code == 404
     v1 = client.post("/api/tts/full", json={"text": "Salom", "engine": "beep", "rate": "+10%"}).json()
     assert base64.b64decode(v1["audio_base64"])[:3] in (b"ID3", b"\xff\xfb", b"\xff\xf3")
+
+
+# Boshqa dasturlar ko'pincha tizimni yozmaydi: {"text": ..., "voice": "Kore"}. Ularga jimgina boshqa odamning ovozi chiqmasin
+@pytest.mark.parametrize("body, engine", [
+    ({"voice": "Kore"}, "gemini"), ({"voice": "@bobo"}, "gemini"), ({"voice": "m1"}, "gapiring"), ({"voice": "saida"}, "gapiring"),
+    ({"voice": "f1-yogon"}, "gapiring"), ({"speakers": {"Ali": "Puck", "Vali": "Charon"}}, "gemini"),
+    ({"voice": "m1", "engine": "gemini"}, "gemini"), ({"voice": "yo'q ovoz"}, DEFAULT_ENGINE), ({}, DEFAULT_ENGINE)])
+def test_voice_tells_the_engine(body, engine):
+    assert TTSRequest(text="Salom", **body).engine == engine
+
+
+def test_script_without_engine_gets_the_voice_it_asked_for(client, monkeypatch):
+    heard = []
+
+    class Named(BeepEngine):
+        def owns(self, voice):
+            return voice in ("v1", "v2")
+
+        async def synth_segment(self, seg, voice, opts):
+            heard.append(voice)
+            return await super().synth_segment(seg, voice, opts)
+
+    monkeypatch.setitem(ENGINES, "beep", Named())
+    assert client.post("/api/tts", json={"text": "Salom", "voice": "v2"}).status_code == 200 and heard == ["v2"]
+    r = client.post("/api/tts", json={"text": "Salom", "voice": "Kore"})             # kalit yo'q: F1 emas, aniq javob
+    assert r.status_code >= 400 and "kalit" in r.json()["detail"] and heard == ["v2"]
+
+
+def test_all_voices_are_listed_when_no_engine_is_named(client, beep, monkeypatch):
+    monkeypatch.setattr(ENGINES["gemini"], "available", lambda: True)
+    got = client.get("/api/voices").json()
+    whose = {v["id"]: v["engine"] for v in got["voices"]}
+    assert (whose["Kore"], whose["@bobo"], whose["v1"]) == ("gemini", "gemini", "beep") and got["engine"]["name"] == DEFAULT_ENGINE
+    assert {v["engine"] for v in client.get("/api/voices?engine=gemini").json()["voices"]} == {"gemini"}
+    monkeypatch.setattr(ENGINES["gemini"], "available", lambda: False)
+    assert "Kore" not in {v["id"] for v in client.get("/api/voices").json()["voices"]} or DEFAULT_ENGINE == "gemini"
 
 
 def test_music_upload_and_mix(client, beep):

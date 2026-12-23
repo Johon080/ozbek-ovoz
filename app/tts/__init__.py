@@ -39,7 +39,7 @@ DEFAULT_ENGINE = next((n for n in ("gapiring", "edge") if n in ENGINES and ENGIN
 if settings.CALL_TTS_ENGINE not in ENGINES:            # agent o'chirib qo'yilgan xizmat ovozida qolib ketmasin
     settings.CALL_TTS_ENGINE, settings.CALL_TTS_VOICE = DEFAULT_ENGINE, ""
 
-__all__ = ["ENGINES", "ALL_ENGINES", "DEFAULT_ENGINE", "get_engine", "render", "render_script", "speak_pcm", "TTSError",
+__all__ = ["ENGINES", "ALL_ENGINES", "DEFAULT_ENGINE", "get_engine", "home", "render", "render_script", "speak_pcm", "TTSError",
            "Voice", "AudioChunk", "SynthOptions", "Clip", "Unit", "Plan", "Render", "close_http", "make_srt", "make_plan",
            "find_dialog", "reading_changes", "Stock", "make_stock", "reuse"]
 
@@ -49,6 +49,13 @@ def get_engine(name: str) -> TTSEngine:
     if eng is None:
         raise TTSError(f"Noma\u02bclum dvigatel: {name}. Mavjudlari: {', '.join(ENGINES)}", "text")
     return eng
+
+
+def home(*voices: str | None) -> str:
+    """Tizimi yozilmagan so'rov qaysi dvigatelga: ovoz kimniki bo'lsa, o'shaniki; ovoz ham aytilmagan bo'lsa - standarti.
+
+    Boshqa dasturlar ko'pincha faqat "voice": "Kore" deb yuboradi. Ularga jimgina boshqa odamning ovozi chiqmasin."""
+    return next((n for v in voices if v for n, e in ENGINES.items() if e.owns(v)), DEFAULT_ENGINE)
 
 
 LONG = 240                                           # soniya: kam xotirali serverda shundan uzun audioni yig'ishga joy bo'shatiladi
