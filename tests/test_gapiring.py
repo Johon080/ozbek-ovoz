@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import json
 import os
+import tempfile
 import time
 import wave
 
@@ -12,7 +13,7 @@ from aiohttp import web
 from fastapi.testclient import TestClient
 
 import app.main as main
-from app import local_api, manners, studio
+from app import audio, local_api, manners, studio
 from app.config import settings
 from app.emotions import EMOTIONS, EVENTS, Segment, fold, parse_script, tone_names
 from app.listen import letters
@@ -570,6 +571,23 @@ def test_music_store_is_smaller_on_a_small_disk(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "RENDER_STORE_MB", 9)
     studio.sweep_music()
     assert sorted(f.name for f in (tmp_path / "music").iterdir()) == ["2.mp3", "3.mp3", "4.mp3"]
+
+
+def test_background_sounds_do_not_fill_the_disk_of_a_shared_server(local, tmp_path, monkeypatch):
+    """Fon tovushlari (6 tasi 46 MB) qayta yasasa bo'ladigan kesh: umumiy serverda vaqtinchalik diskda turadi, eskisi o'chadi."""
+    disk, temp = tmp_path / "disk", tmp_path / "vaqtincha"
+    for d in (disk / "sahna", temp):
+        d.mkdir(parents=True)
+    (disk / "sahna" / "dengiz-1.wav").write_bytes(b"RIFF")
+    monkeypatch.setattr(settings, "DATA_DIR", disk)
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))
+    monkeypatch.setattr(settings, "PERSONAL", True)
+    assert audio.scene_folder() == disk / "sahna"                                       # o'z kompyuterida loyihalar yonida
+    monkeypatch.setattr(settings, "PERSONAL", False)
+    with TestClient(main.app):
+        assert not list((disk / "sahna").iterdir())
+        out, _ = asyncio.run(audio.master(np.zeros(RATE, np.int16) + 300, RATE, scene=audio.Scene("dengiz", 0.3, [], 0.6)))
+    assert out and [f.name for f in (temp / "ovoz-sahna").iterdir()] == ["dengiz-1.wav"] and not list((disk / "sahna").iterdir())
 
 
 def test_long_audio_still_has_ogg(client, monkeypatch):

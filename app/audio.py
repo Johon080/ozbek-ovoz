@@ -240,6 +240,11 @@ def effects_end(effects: list[tuple[float, str]]) -> float:
     return max((at + effect_seconds(name) for at, name in effects), default=0.0)
 
 
+def scene_folder() -> Path:
+    """Fon tovushlari keshi (hammasi 46 MB). Istalgan payt qayta yasaladi: umumiy serverda doimiy diskni egallamaydi."""
+    return settings.DATA_DIR / "sahna" if settings.PERSONAL else Path(tempfile.gettempdir()) / "ovoz-sahna"
+
+
 async def master(voice: np.ndarray, rate: int, *, speed: float = 1.0, pitch: float = 0.0, music: bytes | None = None,
                  music_volume: float = 0.25, wav: str | None = None, scene: Scene | None = None,
                  only: str | None = None, volume: float = 0.0) -> tuple[bytes, float]:
@@ -300,7 +305,7 @@ async def _master(data, rate: int, length: float, chain: str, music: bytes | Non
             inputs += ["-i", path]
             mix.append("[bed]")
         if ambient:                                               # fon gapirilayotganda pasaymaydi: doim bir tekis eshitiladi
-            path = str(await asyncio.to_thread(ambience_file, ambient, settings.DATA_DIR / "sahna"))
+            path = str(await asyncio.to_thread(ambience_file, ambient, scene_folder()))
             own = await loudness(path)
             lift = LOUDNESS - 32 + 24 * max(0.0, min(1.0, scene.volume)) - (own if own is not None else -20.0)
             graph.append(f"[{len(mix)}:a]{loop},volume={lift:.2f}dB,afade=t=in:d=0.8,afade=t=out:st={max(0.0, total - 1.6):.3f}:d=1.6[amb]")

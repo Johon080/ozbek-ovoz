@@ -911,6 +911,9 @@ async def start() -> None:
     await asyncio.to_thread(library.load)
     (settings.DATA_DIR / "music").mkdir(parents=True, exist_ok=True)
     sweep_music()
+    if not settings.PERSONAL:                                                  # endi vaqtinchalik diskda (audio.scene_folder): eski nusxasi joy olmasin
+        for f in (settings.DATA_DIR / "sahna").glob("*-*.wav"):
+            f.unlink(missing_ok=True)
     _cleaner = asyncio.create_task(_hourly())
     _warmers[:] = [asyncio.create_task(_warm(e)) for e in ENGINES.values() if e.local]
 
