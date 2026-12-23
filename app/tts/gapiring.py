@@ -611,7 +611,7 @@ class GapiringEngine(TTSEngine):
             self.speaker.forget()
             with contextlib.suppress(RuntimeError):                       # server to'xtayapti
                 loop.call_soon_threadsafe(free.set)
-            done.wait(900)
+            done.wait(3600)                                               # eng uzun ertakni sekin serverda yig'ish 10 daqiqadan oshishi mumkin
         self.speaker.pool.submit(hold)
         try:
             await free.wait()
