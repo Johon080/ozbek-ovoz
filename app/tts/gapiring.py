@@ -617,7 +617,7 @@ class GapiringEngine(TTSEngine):
     def styles(self, sample=None) -> list[dict]:
         """43 ta uslub va belgilari, guruhlari bilan. pace - tez/sekin gapirishni modelning o'zi biladi."""
         rows = [{"key": m.key, "group": m.group, "label": m.label, "write": m.write, "note": m.note, "text": m.sample,
-                 "pace": [p for p in ("tez", "sekin") if native_pace(m.key, p)],
+                 "usual": m.key == self.default_style, "pace": [p for p in ("tez", "sekin") if native_pace(m.key, p)],
                  "previews": {v: sample(f"uslub-{v}-{m.key}") for v in ("f1", "m1")} if sample else {}} for m in MANNERS.values()]
         return sorted(rows, key=lambda r: GROUPS.index(r["group"]))
 
