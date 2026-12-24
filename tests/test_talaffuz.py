@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -42,6 +43,29 @@ def say(text, own=()):
     ("Yozib yuboring, tashlab yubordi.", "Yozvoring, tashlavordi."),
     ("O'zingiz ham, ular ham.", "O'zizam, ulayam."),
     ("Uning uyi, ularning ishi.", "Uni uyi, ulani ishi."),
+    ("Kampir yig'lar edi, chol ishlar edi, ular do'stlar edi.", "Kampir yig'lardi, chol ishlardi, ula do'stlardi."),
+    ("Olib kelganlar edi, kattalar emas.", "Opkelganlardi, kottalarmas."),
+    ("Uyni tozalayotgan, devorni o'lchayotgan, sovuqdan titrayotgan edi.", "Uyni tozalavotgan, devorni o'lchavotgan, sovuqdan titravotgandi."),
+    ("Tuzalayotgan, bo'layotgan, yuksaltayotgan, tortayotgan.", "Tuzalvotgan, bo'lvotgan, yuksaltvotgan, tortvotgan."),
+    ("Kelayapti, qilayapman, chidayapti, o'ynayapti.", "Kelvotti, qilvomman, chidavotti, o'ynavotti."),      # ko'pchilik shunday yozadi
+    ("Shifokor bo'lib ishlaydi, ega bo'lib oldi.", "Shifokor bo'p ishliydi, ega bo'p oldi."),
+    ("Senlar ham kelinglar, chapga bursangiz.", "Sanlayam kelingla, chapga bursez."),
+    ("Men-ku bilaman, sen-chi?", "Man-ku bilaman, san-chi?"),
+    ("Mahallangiz, reklamangiz, narsangiz.", "Mahallayiz, reklamayiz, narsayiz."),
+    ("Kvartirangiz, opachangiz, buyurtmalaringiz.", "Kvartirayiz, opachayiz, buyurtmalariz."),
+    ("Domlalar, villalar, katta-katta binolar.", "Domlala, villala, kotta-kotta binola."),
+    ("Qidirayotgan, to'xtayotgan, silayotgan, ko'mayotgan.", "Qidirvotgan, to'xtavotgan, silavotgan, ko'mvotgan."),
+    ("Yozib turmoqda edi, kelmoqda ekan.", "Yozib turvotgandi, kelvotgan ekan."),
+    ("Men ham sen ham boramiz.", "Manam sanam boramiz."),                                      # juft "ham" - faqat "ham u, ham bu"da
+    ("Arzon ham emas, kerak ham emas.", "Arzonammas, kere ham emas."),
+    ("Narxi ham, sifati ham yaxshi.", "Narxiyam, sifatiyam yaxshi."),
+    ("Jahon chempioni bo'lib qaytdi, qo'shni bo'lib qoldik, xursand bo'lib berdi.",
+     "Jahon chempioni bo'p qaytdi, qo'shni bo'p qoldik, xursand bo'p berdi."),
+    ("Sovg'a olib kelingan, uyga olib chiqib qo'ying, olib borgim keldi.", "Sovg'a opkelingan, uyga opchiqib qo'ying, oborgim keldi."),
+    ("Olib qo'y dedi. Olib bor uyga.", "Opqo'y dedi. Obor uyga."),
+    ("O'qib yuboring, haydab yubordi, so'rab yuboraman.", "O'qivoring, haydavordi, so'ravoraman."),
+    ("Film qiziq emas, u yosh emas.", "Film qiziqmas, u yoshmas."),
+    ("U ham keldi, MEN ham.", "Uyam keldi, MANAM."),
 ])
 def test_everyday_speech(written, spoken):
     assert say(written) == spoken
@@ -52,6 +76,23 @@ def test_everyday_speech(written, spoken):
     "Hamma chunki juda agar boshqa masalan sizga sizni.", "Ham arzon, ham sifatli.", "Dollar kursi, dengiz bo'yi.",
     "Foydalaning, o'rganing, tinglang.", "Bo'lar gap bo'ldi.", "Talab yubordi, sabab bo'ldi.", "Qanday desam ekan.", "Ko'paydi, kuchaydi.",
     "Kelgandayman, bilgandaysiz.", "Ishlamayapti.",
+    "O'n ikki oyga bo'lib to'lang, foizsiz!", "Bo'lib to'lash mumkin.", "Olmani ikkiga bo'lib yedi, teng bo'lib oldi.",      # "bo'p" - faqat "bo'lmoq"dan
+    "Pari Sen-Jermen yutdi.", "O'rgimchak-men, Old Spice For Men.",                                                     # nom va brend
+    "Polar, Angular, Stellar, Caterpillar, Velar.", "Salar kanali.", "Spinning, Manning, Browning.",
+    "Pulni Habib yubordi, Najib yuborgan.", "Raqib yubordi.",
+    "Qiz jilmaydi, bola iljaydi, talab zo'raydi, yuzi kichraydi.", "Bo'lsaydi, qilsaydi.",
+    "Kiringiz, o'tiringiz, xavotir olmangiz, yashangiz, qarangiz, tinglangiz.", "Chekining, cho'mining, isining, silkining.",
+    "Bola uxlar ekan, qiz o'ylar ekan.", "Kitob olib kelajak haqida o'yladi.", "Axlatni olib chiqindi qutisiga tashladi.",
+    # notanish yoki boshqa ma'nodagi so'z: qisqartirilsa ma'nosi o'zgaradi
+    "Tomoqda og'riq, barmoqda uzuk, tarmoqda uzilish, muzqaymoqda, qamoqda edi.", "Qozon qaynoqda.",
+    "Logining va parol, o'yining zo'r, matning tayyor, jiyaning keldi, qo'shning uyda, taqining, artining!", "Molekular, perpendikular, Interstellar, kardiovaskular.", "Yulduz charaqlar, bola emaklar, suv toshar, ko'prik buzilar.",
+    "Changiz, Mehrangiz va Zarrangiz.", "Kattaxo'jayev, Kattabog', Katta Qo'rg'on.", "Sen Pol, Parijdagi Sen daryosi.",
+    "Nivea Men, for men.", "Pul to'lang, kitob o'qingiz, yuk tashingiz.", "Baho qulaydi, daraxt quladi.",
+    "Bu tush emas, hali kech emas, qornim och emas.", "Dam olib ketdi, nafas olib chiqdi, qasos olib keldi.",
+    "Nonni bo'lib bering, gapimni bo'lib qo'ydi, foizsiz bo'lib beriladi.", "Bo'lib beramiz!",
+    "Gulni olib Borijonga berdi, sotib Olmazordan ketdi, sotib olmaxonday yashadi.", "Olib bor kuchi bilan ketdi, olib kir mashinasiga soldi.",
+    "Olib chiqish eshigi, olib kelishuv bo'yicha.", "Ismi Olmas edi, tog'am Habib yubordi, Tolib yubordi.", "Sizga atab yubordi.", "Pulni adashib yuboribdi, qaytib yubormang.",
+    "Boshlar-boshlamas, ishlar-ishlamas.", "Telefon arzon, ham sifatli.", "Telefonim ham arzon, ham sifatli.",
 ])
 def test_words_that_stay_as_written(same):
     assert say(same) == same
@@ -86,6 +127,23 @@ def test_own_dictionary_wins():
 def test_capitals_and_line_breaks_stay():
     assert say("DO'STLAR!\nMen Ham boraman") == "DO'STLA!\nManam boraman"
     assert say("KERAK EMAS") == "KEREMAS"
+    for text in ("AQSH ham keldi.", "9-B emas, 9-A."):                                         # harflab o'qiladi: keyingi so'z qo'shilmaydi
+        assert aytilishi(text, "toshkent") == text
+    assert aytilishi("BU AQSH HAM EMAS", "toshkent") != "BU AQSH HAM EMAS"                     # hammasi bosh harfda - bu oddiy baland yozuv
+
+
+def test_unknown_words_are_left_alone():
+    """O'zagi ro'yxatda bo'lmagan so'z yozilganicha qoladi: adabiy o'qilishi har doim to'g'ri."""
+    for word in ("blorayotgan", "prostaydi", "Shrekning uyi"):
+        assert aytilishi(word, "toshkent") == word.replace("ning", "ni"), word
+
+
+def test_strange_text_is_quick():
+    """Tugamaydigan so'z yoki bitta so'zning minglab takrori sahifani to'xtatib qo'ymaydi."""
+    began = time.time()
+    for text in ("ishlash" * 3000, "o'tir" * 4000 + "lar", "lantir" * 3000 + "ingiz", "ham " * 20000, "olib " * 20000, "u ham, ham " * 5000):
+        aytilishi(text, "toshkent")
+    assert time.time() - began < 10
 
 
 def test_preview_shows_words_and_numbers_together():
