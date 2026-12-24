@@ -80,6 +80,8 @@ class TTSRequest(BaseModel):
     ambience_volume: float = Field(0.3, ge=0.0, le=1.0)
     effects_volume: float = Field(0.6, ge=0.0, le=1.0, description="[effekt: ...] tovushlarining balandligi")
     voice_volume: float = Field(0.0, ge=-12, le=6, description="Ovoz odatdagidan necha dB baland (musiqa va fon o'z joyida qoladi)")
+    talaffuz: str | None = Field(None, pattern="^(diktor|toshkent)$",
+                                 description="diktor - adabiy, professional diktordek; toshkent - jonli suhbatdagidek: 'men ham' - 'manam'")
 
     @model_validator(mode="after")
     def _whose_voice(self):
@@ -88,9 +90,9 @@ class TTSRequest(BaseModel):
 
     def options(self) -> dict:
         """make_plan uchun."""
-        engine = get_engine(self.engine)
+        engine, style = get_engine(self.engine), V1_STYLES.get(self.style or "", self.style)
         return {"dialog": self.dialog, "speakers": self.speakers, "read_numbers": self.read_numbers or engine.local,
-                "style": engine.style(V1_STYLES.get(self.style, self.style) if self.style else None),
+                "style": engine.style(style) if style else None, "talaffuz": self.talaffuz,
                 "lexicon": {k: v for k, v in self.lexicon.items() if k.strip() and v.strip() and len(k) + len(v) < 200},
                 "pace": self.pace if engine.dialect else None, "model": engine.quality(self.model)}
 
@@ -278,7 +280,7 @@ async def _prepare(req: TTSRequest) -> tuple[Plan, list]:
 CHAIN = 300                                      # shuncha oldingi audiogacha qidiriladi: har bir qator alohida sinab eshitilgan bo'lishi mumkin
 
 
-READING = ("text", "engine", "voice", "style", "model", "pace", "dialog", "speakers", "read_numbers", "lexicon")
+READING = ("text", "engine", "voice", "style", "model", "pace", "dialog", "speakers", "read_numbers", "lexicon", "talaffuz")
 
 
 def _old_lines(req: JobRequest) -> list[dict]:
@@ -350,10 +352,11 @@ def make_meta(rid: str, owner: str, req: TTSRequest, r: Render, voices: list, ba
     title = headline(r.plan)
     name = f"{slug(title)}_{slug(who)}" + (f"_v{version}" if version > 1 else "")
     warn = {n["key"]: n["text"] for n in r.notes if n.get("key")}
-    label = get_engine(req.engine).tone_label
+    label, dialect, origin = get_engine(req.engine).tone_label, get_engine(req.engine).dialect, {v.id: v.base or v.id for v in voices}
+    unasked = lambda u: not req.style and dialect and u.emotion == dialect.manner(req.talaffuz, origin.get(u.voice, u.voice))  # noqa: E731
     lines = [{"key": u.key, "text": u.source, "start": round(a, 3), "end": round(b, 3), "voice": u.voice,
               "voice_name": names.get(u.voice, u.voice), "speaker": u.speaker, "emotion": u.emotion, "line": u.line,
-              "tone": label(u.emotion) if u.emotion else "",
+              "tone": label(u.emotion) if u.emotion and not unasked(u) else "",
               "joined": c.joined, "warn": warn.get(u.key, "")}
              for u, (a, b), c in zip(r.plan.units, r.spans, r.clips)]
     return {"id": rid, "owner": owner, "created": time.time(), "title": title, "name": name, "voice": who,
@@ -494,6 +497,7 @@ async def api_voices(engine: str = ""):
         except TTSError:
             default = voices[0]["id"]
     return {"engine": eng.info(), "voices": voices, "default": default, "styles": eng.styles(sample), "presets": eng.presets(),
+            "speech": eng.dialect.speech if eng.dialect else {},      # uslub tanlanmaganda talaffuzga qarab qaysi biri ishlashi
             "names": tone_names(eng.dialect), "sounds": eng.sounds(sample), "examples": examples("gmisol-" if eng.local else "misol-")}
 
 
@@ -517,7 +521,7 @@ async def api_check(req: JobRequest, request: Request):
         return {"problem": str(e), "code": e.code, "units": 0, "seconds": 0, "roles": [], "unknown": [], "changes": [],
                 "dialog": False, "fresh": 0, "chars": len(req.text), "limit": limit, "cannot": [], "weak": [], "flat": [], "needs": []}
     options, engine = req.options(), get_engine(req.engine)
-    changes = await asyncio.to_thread(reading_changes, req.text, options["read_numbers"], options["lexicon"], engine.dialect)
+    changes = await asyncio.to_thread(reading_changes, req.text, options["read_numbers"], options["lexicon"], engine.dialect, req.talaffuz)
     out = {"problem": "", "chars": len(req.text), "units": len(plan.units),
            "seconds": round(spoken_seconds(plan, engine) / req.tempo(), 1),
            "dialog": plan.dialog, "roles": [vars(r) for r in plan.roles], "unknown": plan.unknown, "cannot": plan.cannot, "weak": plan.weak, "flat": plan.flat,

@@ -62,6 +62,12 @@ def test_messages_of_the_page_have_russian():
     assert not missing
 
 
+def test_hints_of_the_two_pronunciations_have_russian():
+    code = (STATIC / "studio.js").read_text(encoding="utf-8")
+    hints = re.findall(r'(?:diktor|toshkent|""): "([^"]+)",', code[code.index("const SPEECH = {"):code.index("const THREADS")])
+    assert len(hints) == 3 and not [h for h in hints if h not in dictionary()]
+
+
 def test_styles_and_sounds_have_russian():
     from app import manners, scene
     from app.emotions import EMOTIONS, EVENTS

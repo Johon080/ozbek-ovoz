@@ -69,8 +69,14 @@ const AGES = [["ogil", "Oʻgʻil bola"], ["qiz", "Qiz bola"], ["osmir", "Oʻsmir
 const TIMBRES = [["ingichka", "Ingichka"], ["oʻrta", "Oʻrtacha"], ["yoʻgʻon", "Yoʻgʻon"]];
 const USES = [["reklama", "Reklama"], ["yangilik", "Diktor, yangilik"], ["hikoya", "Hikoya, ertak"], ["video", "Video"], ["podkast", "Podkast"], ["taqdimot", "Taqdimot"], ["dialog", "Dialog"], ["tabrik", "Tabrik"], ["multfilm", "Multfilm"]];
 const PAUSES = [["0,5 soniya", "[pauza 0.5s]"], ["1 soniya", "[pauza 1s]"], ["2 soniya", "[pauza 2s]"], ["3 soniya", "[pauza 3s]"]];
-const DEFAULTS = { engine: "", per: {}, voice: "", tone: "", speed: 1, pace: "", pitch: 0, timbre: 0, seconds: 0, numbers: true, dialog: true, cast: {}, lexicon: [],
+/* talaffuz: "diktor" - yozilganidek, adabiy; "toshkent" - jonli suhbatdagidek; "" - talaffuz tanlovi boʻlmagan paytdagi audio va loyihalar */
+const DEFAULTS = { engine: "", per: {}, talaffuz: "diktor", voice: "", tone: "", speed: 1, pace: "", pitch: 0, timbre: 0, seconds: 0, numbers: true, dialog: true, cast: {}, lexicon: [],
   music: null, musicVolume: 0.25, ambience: "", ambienceVolume: 0.3, effectsVolume: 0.6, model: "", swap: null, volume: 0 };
+const SPEECH = {
+  diktor: "Professional diktordek: adabiy, aniq va ravon.",
+  toshkent: "Jonli suhbatdek: «men ham» emas, «manam» deydi. Doʻstona reklama va dialogga mos.",
+  "": "Bu audio talaffuz tanlanmasdan tayyorlangan. Birini tanlasangiz, matn yangidan oʻqiladi.",
+};
 const THREADS = ["--cobalt", "--ishkor", "--anor", "--zafar"];
 const PAGE = 40;                                                 // kutubxonada bir marta shuncha audio chiziladi: minglab boʻlsa ham sahifa sekinlashmaydi
 const TAG = /\[([^\[\]\n]{1,40})\]/g;
@@ -79,7 +85,7 @@ const NAME = /^(\p{L}[\p{L}\p{N}_ ʻʼ'’‘`-]{0,39}?)\s*:\s+/u;
 
 const S = {
   set: { ...DEFAULTS }, voices: [], stars: new Set(), chip: 0, find: "", age: "", timbre: "", use: "", role: "", wholeText: false, tray: "", group: "",
-  catalogs: {}, tones: [], names: {}, presets: [], sounds: [], view: "matn",
+  catalogs: {}, tones: [], speech: {}, names: {}, presets: [], sounds: [], view: "matn",
   check: null, job: null, result: null, demo: null, mine: null, uploading: null, limit: null, ready: false, linesOpen: false, findMine: "", mineShown: PAGE,
 };
 const engine = () => S.set.engine;
@@ -317,6 +323,11 @@ function drawTools() {
   $("#tray").hidden = !S.tray;
   if (!S.tray && hearing && $$("#tray [data-hear]").some((b) => b.dataset.hear === hearing)) $("#preview").pause();
 }
+/* Uslub tanlanmasa qaysi biri ishlaydi: talaffuz va ovozga qarab (server ham shuni qoʻyadi) */
+function usualTone() {
+  const ways = S.speech[S.set.talaffuz] || {}, v = voiceOf(S.role ? roleVoice(S.role) : S.set.voice) || {}, key = ways[v.base || v.id] || ways[""];
+  return S.tones.find((t) => (key ? t.key === key : t.usual));
+}
 /* Uslub namunasi hozir tanlangan ovozda (F1 yoki M1) eshitiladi */
 function toneSample(t) {
   if (!t.previews) return t.preview;
@@ -330,7 +341,7 @@ function drawTray() {
   if (S.tray === "tones") {
     const names = [...new Set(S.tones.map((t) => t.group || "Ohanglar"))], groups = S.presets.length ? [PRESETS, ...names] : names;
     if (!groups.includes(S.group)) S.group = local() ? groups[0] : names[0];
-    const usual = S.tones.find((t) => t.usual);
+    const usual = usualTone();
     const on = (t) => S.wholeText && S.set.tone === t.key, flat = [voiceOf(S.role ? roleVoice(S.role) : S.set.voice)].find((v) => v && v.plain);
     const cells = S.group === PRESETS
       ? S.presets.map((p) => (p.available ? cell(p.label, p.key, "", S.wholeText && presetOn(p), "preset", p.note)
@@ -440,13 +451,13 @@ function request() {
     // Google ovozida tembr ton bilan birga suriladi (null), surgich shu joydan boshlab oʻzgartiradi; Gapiringda ikkalasi alohida
     model: own ? s.model : "", pace: own ? s.pace || null : null, timbre: own ? s.timbre : s.timbre ? Math.max(-6, Math.min(6, s.pitch + s.timbre)) : null,
     ambience: s.ambience || null, ambience_volume: s.ambienceVolume, effects_volume: s.effectsVolume, voice_volume: s.volume,
-    text: text(), engine: engine(), voice: S.set.voice || null, style: S.set.tone || null, speed: S.set.seconds ? 1 : S.set.speed, pitch: S.set.pitch,
+    talaffuz: s.talaffuz || null, text: text(), engine: engine(), voice: S.set.voice || null, style: S.set.tone || null, speed: S.set.seconds ? 1 : S.set.speed, pitch: S.set.pitch,
     seconds: S.set.seconds || null, dialog: S.set.dialog ? null : false, speakers: cast, read_numbers: S.set.numbers, lexicon,
     music_id: S.set.music ? S.set.music.id : null, music_name: S.set.music ? S.set.music.name : "", music_volume: S.set.musicVolume,
   };
 }
 /* Tayyor audio hozirgi matn va sozlamalarga mosmi? Eski audiolarda yangi sozlamalar yozilmagan: ular odatiy hisoblanadi. */
-const OLD_REQUEST = { model: "", pace: null, timbre: null, ambience: null, ambience_volume: 0.3, effects_volume: 0.6, voice_volume: 0 };
+const OLD_REQUEST = { talaffuz: null, model: "", pace: null, timbre: null, ambience: null, ambience_volume: 0.3, effects_volume: 0.6, voice_volume: 0 };
 function sameAs(res) {
   if (!res || !res.request) return false;
   const now = request(), was = { ...OLD_REQUEST, ...res.request };
@@ -498,7 +509,7 @@ function drawCheck() {
     (c.weak || []).slice(0, 2).forEach((name) => parts.push(`<div class="tip"><p><b translate="no">[${esc(typed(name))}]</b> Gapiringda koʻpincha eshitilmaydi.</p><button type="button" class="btn secondary small" data-lose="${esc(name)}">Oʻchirish</button></div>`));
     c.unknown.slice(0, 5).forEach((u, i) => parts.push(`<div class="tip"><p>${u.suggest ? `<b translate="no">${esc(u.tag)}</b> tushunarsiz. <b translate="no">[${esc(u.suggest)}]</b> boʻlsa kerak.` : `<b translate="no">${esc(u.tag)}</b> tushunarsiz, oʻqilmaydi.`}</p>${u.suggest ? `<button type="button" class="btn secondary small" data-fix="${i}">Tuzatish</button>` : `<button type="button" class="btn secondary small" data-drop="${i}">Oʻchirish</button>`}</div>`));
     if (c.changes.length) {
-      parts.push(`<details class="reads" ${S.readsOpen ? "open" : ""}><summary>Qanday oʻqiladi: ${c.changes.length} ta son va qisqartma</summary><ul>${c.changes.map((x) => `<li><b translate="no">${esc(x.from)}</b><span translate="no">${esc(x.to)}</span><button type="button" class="icon" data-say="${esc(x.from)}" data-as="${esc(x.to)}" aria-label="${esc(x.from)}: boshqacha oʻqitish">${icon("edit")}</button></li>`).join("")}</ul></details>`);
+      parts.push(`<details class="reads" ${S.readsOpen ? "open" : ""}><summary>Qanday oʻqiladi: ${c.changes.length} ta ${S.set.talaffuz === "toshkent" ? "soʻz va son" : "son va qisqartma"}</summary><ul>${c.changes.map((x) => `<li><b translate="no">${esc(x.from)}</b><span translate="no">${esc(x.to)}</span><button type="button" class="icon" data-say="${esc(x.from)}" data-as="${esc(x.to)}" aria-label="${esc(x.from)}: boshqacha oʻqitish">${icon("edit")}</button></li>`).join("")}</ul></details>`);
     }
   }
   box.hidden = !parts.length;
@@ -817,9 +828,9 @@ function setupSettings() {
   $("#music-file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) addMusic(f); });
   $("#music-remove").addEventListener("click", () => { S.set.music = null; changed(); $("#music-add").focus(); });
   $("#reset").addEventListener("click", () => {
-    const { engine: name, per, voice, tone, cast, model } = S.set;
+    const { engine: name, per, talaffuz, voice, tone, cast, model } = S.set;
     const before = JSON.stringify(S.set);
-    S.set = { ...structuredCloneSafe(DEFAULTS), engine: name, per, voice, tone, cast, model };
+    S.set = { ...structuredCloneSafe(DEFAULTS), engine: name, per, talaffuz, voice, tone, cast, model };
     S.ownLength = false;
     drawLexicon(); changed();
     toast("Sozlamalar asliga qaytdi.", "info", 6000, { label: "Qaytarish", run: () => { S.set = JSON.parse(before); drawLexicon(); changed(); } });
@@ -1414,7 +1425,7 @@ async function openTake(id, edit) {
       const r = res.request, was = snapshot(), away = await joinSystem(r.engine), own = r.engine === "gapiring";
       const cast = {};
       for (const role of res.roles) if (voiceOf(role.voice)) cast[role.name] = role.voice;
-      replaceText(r.text, { voice: voiceOf(r.voice) ? r.voice : S.set.voice, tone: S.tones.some((t) => t.key === r.style) ? r.style : "", swap: null, speed: r.speed, pitch: r.pitch, seconds: r.seconds || 0,
+      replaceText(r.text, { talaffuz: r.talaffuz || "", voice: voiceOf(r.voice) ? r.voice : S.set.voice, tone: S.tones.some((t) => t.key === r.style) ? r.style : "", swap: null, speed: r.speed, pitch: r.pitch, seconds: r.seconds || 0,
         pace: r.pace || "", timbre: r.timbre == null ? 0 : own ? r.timbre : r.timbre - r.pitch, ambience: r.ambience || "", ambienceVolume: r.ambience_volume ?? 0.3, effectsVolume: r.effects_volume ?? 0.6, volume: r.voice_volume || 0, model: r.model || S.set.model, dialog: r.dialog !== false, cast: { ...cast, ...r.speakers }, numbers: r.read_numbers,
         lexicon: Object.entries(r.lexicon), music: r.music_id ? { id: r.music_id, name: r.music_name || "musiqa" } : null, musicVolume: r.music_volume }, `Matn va sozlamalar ochildi.${away}`, was);
       drawEverything();
@@ -1484,6 +1495,7 @@ async function useSystem(name) {
   S.presets = now.presets || [];
   S.sounds = now.sounds || STATUS.emotions.events;
   S.tones = now.styles && now.styles.length ? now.styles : STATUS.emotions.emotions.map((e) => ({ ...e, write: e.key }));
+  S.speech = now.speech || {};
   S.names = now.names || {};                                   // boshqa tizimda yozilgan belgi ham taniladi
   if (!voiceOf(set.voice)) set.voice = now.default || (S.voices[0] || {}).id || "";
   if (set.tone && !S.tones.some((t) => t.key === set.tone)) set.tone = "";
@@ -1516,7 +1528,22 @@ async function switchSystem(name) {
 }
 const tellLimit = () => { if (S.limit && !S.job && !local()) fault(`Bugungi limit tugagan. Yangi limit soat ${hour(S.limit.until)} da ochiladi.`, true); };
 function drawEverything() {
-  drawSystems(); drawStarts(); drawTools(); if (S.tray) drawTray(); drawVoices(); drawWho(); drawSettings(); drawLexicon(); drawHome(); drawCheck(); onText(); drawRows(true);
+  drawSystems(); drawSpeech(); drawStarts(); drawTools(); if (S.tray) drawTray(); drawVoices(); drawWho(); drawSettings(); drawLexicon(); drawHome(); drawCheck(); onText(); drawRows(true);
+}
+/* Bir matn ikki xil aytiladi: diktordek (yozilganidek) yoki Toshkentda gaplashilgandek */
+function drawSpeech() {
+  const now = S.set.talaffuz;
+  $("#speech").hidden = !S.ready;
+  $$("#speech input").forEach((x) => { x.checked = x.value === now; });
+  $("#speech-note").textContent = SPEECH[now];
+}
+function setupSpeech() {
+  $("#speech").addEventListener("change", (e) => {
+    S.set.talaffuz = e.target.value;
+    drawSpeech(); changed();
+    if (S.tray) drawTray();
+    say(SPEECH[S.set.talaffuz]);
+  });
 }
 function setupSystems() {
   const box = $("#systems");
@@ -1567,7 +1594,7 @@ async function showDemo() {
 
 function startPage() {
   load();
-  setupSystems(); setupTools(); setupText(); setupCheck(); setupVoices(); setupPanel(); setupSettings(); setupGo(); setupResult(); setupMine(); setupHearing(); setupWorkshop();
+  setupSystems(); setupSpeech(); setupTools(); setupText(); setupCheck(); setupVoices(); setupPanel(); setupSettings(); setupGo(); setupResult(); setupMine(); setupHearing(); setupWorkshop();
   $("#offline button").addEventListener("click", connect);
   const ownDraft = () => { try { return sessionStorage.getItem("ovoz.draft"); } catch (e) { return null; } };
   $("#text").value = $("#text").value || (ownDraft() ?? store("draft") ?? "");

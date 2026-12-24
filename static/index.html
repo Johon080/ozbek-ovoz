@@ -75,6 +75,14 @@
   <div class="work">
     <div class="left">
       <section class="editor" aria-label="Matn">
+        <div class="speech" id="speech" hidden>
+          <span class="set-name" id="speech-title">Talaffuz</span>
+          <div class="choice" role="radiogroup" aria-labelledby="speech-title" aria-describedby="speech-note">
+            <label><input type="radio" name="speech" value="diktor" checked><span>Diktorcha</span></label>
+            <label><input type="radio" name="speech" value="toshkent"><span>Toshkentcha</span></label>
+          </div>
+          <p class="hint" id="speech-note"></p>
+        </div>
         <div class="tools" id="tools">
           <div class="tool-row" role="group" aria-label="Matnni bezash">
             <button type="button" class="tool" data-tray="tones" aria-expanded="false" aria-controls="tray"><svg class="i"><use href="#i-tone"/></svg><span id="tone-label">Ohang</span></button>

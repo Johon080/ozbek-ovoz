@@ -16,6 +16,7 @@ import numpy as np
 
 from .. import listen
 from ..normalize import normalize
+from ..talaffuz import aytilishi
 from .base import RATE
 from .cores import threads, tune
 from .saida import respell
@@ -106,14 +107,16 @@ def _misheard(want: list[str], got: list[str]) -> bool:
     return True
 
 
-def judge(text: str, heard: str) -> Heard:
-    """Eshitilganini matn bilan solishtiradi. Son va summa so'zma-so'z to'g'ri kelishi shart: "milliard" o'rniga "million" bo'lmaydi."""
+def judge(text: str, heard: str, talaffuz: str | None = None) -> Heard:
+    """Eshitilganini matn bilan solishtiradi. Son va summa so'zma-so'z to'g'ri kelishi shart: "milliard" o'rniga "million" bo'lmaydi.
+
+    talaffuz - matn aytilishicha yozilgan bo'lsa: tinglovchi adabiy yozgan so'zlar ham shunga o'giriladi."""
     want = words(text)
     if century := re.search(r"((?:\S+ ){1,2})asr", " ".join(want)):
         said = _CENTURY.sub(" ".join(listen.counts(century[1].split())), heard)
     else:
         said = heard
-    got = words(normalize(said))
+    got = words(aytilishi(normalize(said), talaffuz))
     if _LAST_DAY.search(" ".join(want)) and "\u00f6ttiz bir" not in " ".join(got):          # "31-yanvar"ni doim "o'ttiz-yanvar" deb yozadi, aytilishi to'g'ri
         want = _LAST_DAY.sub(r"\1 ", " ".join(want)).split()
     out, extra = Heard(heard, listen.distance("".join(want), "".join(got)), max(1, len("".join(want)))), []
@@ -158,12 +161,12 @@ class Ear:
         blank = len(self.signs) - 1
         return "".join(self.signs[t] for t, before in zip(best, [blank, *best[:-1]]) if t != blank and t != before).strip()
 
-    def check(self, x: np.ndarray, text: str) -> Heard:
+    def check(self, x: np.ndarray, text: str, talaffuz: str | None = None) -> Heard:
         """Matn eshitildimi. Shubha bo'lsa, chetidagi jimlikni o'zgartirib yana eshitadi: tinglovchi ham adashadi."""
         best = None
         for pad in PADS:
             quiet = np.zeros(int(pad * RATE), np.float32)
-            now = judge(text, self.write(np.concatenate([quiet, x, quiet])))
+            now = judge(text, self.write(np.concatenate([quiet, x, quiet])), talaffuz)
             if best is None or (listen.NUMBER in now.faults, now.wrong) < (listen.NUMBER in best.faults, best.wrong):
                 best = now
             if not best.doubt and not best.faults:

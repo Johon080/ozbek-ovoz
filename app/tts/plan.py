@@ -9,6 +9,7 @@ from ..emotions import EMOTIONS, EVENTS, Dialect, Segment, fold, name_alone, par
 from ..names import gender, is_person, role
 from ..normalize import changes, cyr_to_lat, normalize
 from ..scene import effect_seconds
+from ..talaffuz import aytilishi, farqlar
 from .base import TTSError, Unit, Voice, chunk_text, sentences
 
 SHORT, LONG = 26, 170        # bo'lak uzunligi: juda qisqa gap keyingisiga qo'shiladi
@@ -138,12 +139,20 @@ def _split(seg: Segment) -> list[Segment]:
     return [replace(seg, text=g, source=g) for g in groups]
 
 
-def _spoken(segments: list[Segment], read_numbers: bool, lexicon: dict | None, sounds: dict[str, str | None] | None = None) -> str:
-    """O'qiladigan matn. sounds - dvigatelning o'z tovush belgilari ("kulgi" -> "[laugh]")."""
+def _written(text: str, read_numbers: bool, lexicon: dict | None) -> str:
+    """Matnning so'z bilan yozilgan ko'rinishi: son va qisqartmalar ochilgan, bezak belgilar olingan."""
+    return _calm_caps(_clean(normalize(text, read_numbers, lexicon)))
+
+
+def _spoken(segments: list[Segment], read_numbers: bool, lexicon: dict | None, sounds: dict[str, str | None] | None = None,
+            talaffuz: str | None = None, own: tuple[str, ...] = ()) -> str:
+    """O'qiladigan matn. sounds - dvigatelning o'z tovush belgilari ("kulgi" -> "[laugh]").
+
+    talaffuz - yozilishi yoki aytilishi (app/talaffuz.py). own - foydalanuvchi lug'atidagi o'qilishlar: ularga tegilmaydi."""
     out = []
     for s in segments:
         if s.kind == "text":
-            s.text = _calm_caps(_clean(normalize(s.text, read_numbers, lexicon)))
+            s.text = aytilishi(_written(s.text, read_numbers, lexicon), talaffuz, own)
             out.append(s.text)
         elif s.kind == "event":
             out.append((sounds.get(s.text) or "") if sounds is not None else EVENTS.get(s.text, {}).get("tag", ""))
@@ -173,9 +182,11 @@ def voice_names(voices: list[Voice]) -> dict[str, str]:
 def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | None = None,
               speakers: dict[str, str] | None = None, style: str | None = None, read_numbers: bool = True,
               lexicon: dict[str, str] | None = None, salt: str = "", dialect: Dialect | None = None,
-              pace: str | None = None, model: str = "") -> Plan:
-    """dialog: True/False - foydalanuvchi aytgan, None - matnga qarab aniqlanadi. style - butun matn ohangi."""
+              pace: str | None = None, model: str = "", talaffuz: str | None = None) -> Plan:
+    """dialog: True/False - foydalanuvchi aytgan, None - matnga qarab aniqlanadi. style - butun matn ohangi (None - tanlanmagan).
+    talaffuz: "diktor" | "toshkent", None - tanlanmagan (dastur orqali kelgan so'rov): hammasi avvalgidek."""
     text = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    own_words = tuple((lexicon or {}).values())
     lexicon = _words(text, lexicon, dialect)
     names = find_dialog(text)
     on = bool(names) if dialog is None else dialog
@@ -193,16 +204,18 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
 
     def add(group: list[Segment]) -> None:
         who = group[0].speaker
+        own = next((s.voice for s in group if s.voice), None) or (voice_of.get(who, default) if who else default)
         mood = tone(next((s.emotion for s in group if s.emotion), None)) or style
+        if not mood and dialect:
+            mood = dialect.manner(talaffuz, origin.get(own, own))
         raw = [replace(s, emotion=mood, speaker=who) for s in group]
-        spoken = _spoken(raw, read_numbers, lexicon, dialect.sounds if dialect else None)
+        spoken = _spoken(raw, read_numbers, lexicon, dialect.sounds if dialect else None, talaffuz, own_words)
         if not re.search(r"\w", spoken):                         # o'qiladigan so'z yo'q: "—", emoji
             if plan.units and any(re.search(r"\.\.|\u2026", s.source or s.text) for s in raw):
                 plan.units[-1].pause = (plan.units[-1].pause or 0) + SILENCE       # "Bola: ..." - u jim qoldi
             return
         source = re.sub(r"\s+", " ", " ".join(s.source for s in raw if s.source)).strip()
-        own = next((s.voice for s in raw if s.voice), None) or (voice_of.get(who, default) if who else default)
-        plan.units.append(Unit(raw, spoken, source, own, mood, who, raw[0].line, model=model,
+        plan.units.append(Unit(raw, spoken, source, own, mood, who, raw[0].line, model=model, talaffuz=talaffuz,
                                pace=next((s.pace for s in raw if s.pace), pace),
                                rate=next((s.rate for s in raw if s.rate != 1.0), 1.0),
                                gain=next((s.gain for s in raw if s.gain), 0.0)))
@@ -247,20 +260,20 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
     _attach_sounds(plan.units)
     if not any(_has_voice(u) for u in plan.units):
         raise TTSError("Matn yozing: o\u02bbqiladigan so\u02bbz topilmadi.", "text")
-    plan.flat = _flatten(plan.units, {v.id: v.name for v in voices if v.plain}, dialect.usual if dialect else None)
+    plan.flat = _flatten(plan.units, {v.id: v.name for v in voices if v.plain}, dialect)
     for u in plan.units:                                     # effekt va tezlik oxirida beriladi: ular o'zgarsa qayta o'qitilmaydi
         own = [salt, origin.get(u.voice, u.voice), u.emotion or "", u.text] + ([u.pace or "", u.model] if u.pace or u.model else [])
         u.key = hashlib.sha1("\x1f".join(own).encode()).hexdigest()[:16]
     return plan
 
 
-def _flatten(units: list[Unit], plain: dict[str, str], usual: str | None) -> list[str]:
+def _flatten(units: list[Unit], plain: dict[str, str], dialect: Dialect | None) -> list[str]:
     """Uslubi bitta ovozning bo'laklaridan ohang va tovush belgilarini oladi; so'ralgan bo'lsa, shu ovozlar nomini qaytaradi."""
     out = []
     for u in units:
         if u.voice in plain:
             text = re.sub(r"\s*\[[a-z]+\]\s*", " ", u.text).strip()
-            if u.emotion not in (None, usual) or text != u.text:
+            if u.emotion not in (None, *((dialect.usual, dialect.manner(u.talaffuz, u.voice)) if dialect else ())) or text != u.text:
                 out.append(plain[u.voice])
             u.text, u.emotion = text, None
             u.segments = [replace(s, emotion=None) for s in u.segments if s.kind == "text"]
@@ -310,8 +323,10 @@ def _attach_sounds(units: list[Unit]) -> None:
         units.pop(i)
 
 
-def reading_changes(text: str, read_numbers: bool = True, lexicon: dict | None = None, dialect: Dialect | None = None) -> list[dict]:
-    """Foydalanuvchiga ko'rsatish uchun: qaysi yozuv qanday o'qiladi ("50%" -> "ellik foiz")."""
+def reading_changes(text: str, read_numbers: bool = True, lexicon: dict | None = None, dialect: Dialect | None = None,
+                    talaffuz: str | None = None) -> list[dict]:
+    """Foydalanuvchiga ko'rsatish uchun: qaysi yozuv qanday o'qiladi ("50%" -> "ellik foiz", "men ham" -> "manam")."""
+    own = tuple((lexicon or {}).values())
     lexicon = _words(text, lexicon, dialect)
     names = find_dialog(text)
     script = parse_script(text, bool(names), set(names), dialect)
@@ -320,7 +335,14 @@ def reading_changes(text: str, read_numbers: bool = True, lexicon: dict | None =
     for seg in script.segments:
         if seg.kind != "text":
             continue
-        for c in changes(seg.text, read_numbers, lexicon):
+        found = changes(seg.text, read_numbers, lexicon)
+        for c in farqlar(_written(seg.text, read_numbers, lexicon), talaffuz, own):
+            opened = next((x for x in found if c["from"] in x["to"]), None)     # "iPhone'lar" -> "ayfonlar" -> "ayfonla": bitta qatorda ko'rinadi
+            if opened:
+                opened["to"] = opened["to"].replace(c["from"], c["to"], 1)
+            else:
+                found.append(c)
+        for c in found:
             key = (c["from"], c["to"])
             if key not in seen:
                 seen.add(key)

@@ -231,7 +231,8 @@ DEFECTS = {"bo\u02bbsh audio", "shovqin", "xirillash", "uzilish", "bir xil ohang
 
 
 def _style(emotion: str | None, voice: str) -> str:
-    """Google uchun ko'rsatma: personaj fe'li + ohang. Oddiy ovoz va oddiy ohangda ko'rsatma berilmaydi."""
+    """Google uchun ko'rsatma: personaj fe'li + ohang. Oddiy ovoz va oddiy ohangda ko'rsatma berilmaydi: talaffuz uchun ham
+    ("diktordek o'qi", "toshkentchasiga gapir") berilmaydi - sinovda pauza ko'paydi, so'zlar noaniqroq chiqdi."""
     manner = CHARACTERS[voice][3] if voice in CHARACTERS else ""
     mood = EMOTIONS.get(emotion or "", {}).get("style", "")
     return ", ".join(p for p in (manner, mood) if p)
@@ -453,13 +454,13 @@ class GeminiEngine(TTSEngine):
         texts = [u.text for u in run]
         moods = {u.emotion for u in run}
         flags = {"quiet_style": moods <= {"pichirlab", "sokin", "charchab", "gamgin", "nafas"} and None not in moods,
-                 "loud_style": bool(moods & {"baqirib", "reklama", "hayajon", "jahl"})}
+                 "loud_style": bool(moods & {"baqirib", "reklama", "hayajon", "jahl"}), "talaffuz": run[0].talaffuz}
         if check:
             report, words = await listen.inspect(x, RATE, texts, **flags)
         else:
             report, words = listen.Report(), None
         slow = [PACE.get(u.emotion or "", 1.0) for u in run]
-        spans, trust = cut(x, RATE, texts, slow, listen.locate(texts, words) if words else None)
+        spans, trust = cut(x, RATE, texts, slow, listen.locate(texts, words, run[0].talaffuz) if words else None)
         hard = [n for n in range(len(run) - 1) if run[n].pause is not None or ids[n + 1] != ids[n] + 1]
         lost = hard if spans is None else [n for n in hard if trust[n] < 0.35]
         if lost:
@@ -522,7 +523,7 @@ def _clips(x: np.ndarray, run: list[Unit], spans, trust: list[float], words, rep
         if words:
             text = " ".join(u.text for u in run[first:after])
             near = [w for w in words if start - 0.25 <= w.start < stop - 0.02]
-            lost, extra, _ = listen.compare(text, near)
+            lost, extra, _ = listen.compare(text, near, run[0].talaffuz)
             missing = lost if report.missing else []                # hamma so'z bor bo'lsa, faqat chegara surilgan
             if listen.serious(missing, text) or (worded and extra):
                 faults += worded or [listen.LOST]

@@ -7,7 +7,7 @@ const PACES = [["", "Oddiy tezlik"], ["sekin", "Sekin"], ["tez", "Tez"], ["0.8",
 const GAINS = [["", "Balandlik"], ["baland", "Baland"], ["balandroq", "Balandroq"], ["pastroq", "Pastroq"], ["past", "Past"]];
 const R = { from: "", draft: null, playing: -1, order: () => 0 };
 /* Qatorlar shulardan chiziladi: biri oʻzgarsa, qayta chiziladi */
-const rowsKey = () => JSON.stringify([text(), engine(), S.set.voice, S.set.tone, S.set.dialog, ((S.check && S.check.roles) || []).map((r) => [r.name, roleVoice(r.name)])]);
+const rowsKey = () => JSON.stringify([text(), engine(), S.set.voice, S.set.tone, S.set.talaffuz, S.set.dialog, ((S.check && S.check.roles) || []).map((r) => [r.name, roleVoice(r.name)])]);
 
 function optionList(items, chosen) {
   return items.map(([value, label, , own]) => `<option value="${esc(value)}" ${value === chosen ? "selected" : ""}${own ? " translate=\"no\"" : ""}>${esc(label)}</option>`).join("");
@@ -29,7 +29,7 @@ function rowHtml(line, i) {
   const role = S.set.dialog && who && ((S.check && S.check.roles) || []).some((r) => plain(r.name) === plain(who));
   const main = voiceOf(S.set.voice) || { name: "" }, own = role ? voiceOf(roleVoice(who)) : null;
   const voices = [["", role ? `${who}: ${own ? own.name : ""}` : `Umumiy: ${main.name}`, "", role], ...S.voices.map((v) => [v.id, `${v.name}${v.real === false ? " (effekt)" : ""}`, v.group])];
-  const usual = S.tones.find((t) => t.usual);
+  const usual = usualTone();
   const tones = [["", `Umumiy: ${toneName(S.set.tone || (usual && usual.key)) || "oddiy"}`], ...S.tones.map((t) => [t.write, t.group ? cap(t.write) : t.label, t.group])];
   const tone = x.tone && sameTone(x.tone);
   if (tone === "oddiy") tones.splice(1, 0, ["oddiy", "Oddiy"]);
@@ -286,6 +286,7 @@ async function openProject(id) {
     const p = await shelf.open(id), d = p.data || {}, was = snapshot(), away = await joinSystem(d.engine);
     const set = {};
     for (const key of Object.keys(DEFAULTS)) if (d.set && typeof d.set[key] === typeof DEFAULTS[key] && !["engine", "per"].includes(key)) set[key] = d.set[key];
+    if (d.set && d.set.talaffuz === undefined) set.talaffuz = "";     // talaffuz tanlovi yoʻq paytda saqlangan: audiosi eskicha qoladi
     if (d.set && d.set.music && d.set.music.id) set.music = d.set.music;
     if (set.voice && !voiceOf(set.voice)) delete set.voice;
     if (set.tone && !S.tones.some((t) => t.key === set.tone)) delete set.tone;

@@ -86,6 +86,7 @@ class Unit:
     take: int = 0                   # 0 - odatdagi o'qish, boshqasi - "boshqacha o'qib ber"
     model: str = ""                 # qaysi model bilan: tez | toliq | yengil (tanlash mumkin bo'lgan dvigatelda)
     effects: list[tuple[int, str]] = field(default_factory=list)      # gap tugagach necha ms o'tib qaysi effekt chalinadi
+    talaffuz: str | None = None     # "diktor" | "toshkent" (app/talaffuz.py): text shunga moslab yozilgan
 
 
 @dataclass

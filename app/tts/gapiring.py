@@ -431,12 +431,12 @@ class Speaker:
         self.used = time.monotonic()
         return self.saida.say(breath.stress(text), pace, seed)
 
-    def hear(self, folder: Path, x: np.ndarray, text: str) -> ear.Heard | None:
+    def hear(self, folder: Path, x: np.ndarray, text: str, talaffuz: str | None = None) -> ear.Heard | None:
         """Gapni eshitadi. Quloq ishlamasa (xotira yetmadi, fayl buzildi) - None."""
         try:
             if not self.deaf and (self.ear is None or self.ear.folder != folder):
                 self.ear = ear.Ear(folder)
-            return None if self.deaf else self.ear.check(x, text)
+            return None if self.deaf else self.ear.check(x, text, talaffuz)
         except Exception as e:                        # yordamchi tekshiruv tufayli tayyor ovoz yo'qolmasin
             log.warning("quloq ishlamadi: %s: %s", type(e).__name__, e)
             self.ear, self.deaf = None, True
@@ -500,8 +500,11 @@ class GapiringEngine(TTSEngine):
     license_url = "https://creativecommons.org/licenses/by/4.0/"
     description = "Haqiqiy o\u02bbzbekcha ovoz. Saytning o\u02bbzida ishlaydi: kalit, to\u02bblov va tashqi xizmat kerak emas."
     default_style = "assistant-warm"                  # modelni yaratganlarning birinchi misoli ham shu uslubda
+    # Talaffuz tanlanib, uslub tanlanmagan bo'lsa. Diktorlar matnida "yangilik" uslubi qo'shimchalarni to'liq aytadi, sur'ati va pauzasi
+    # diktorlarnikiga eng yaqin chiqqan; "operator" uslublari esa so'z oxirini yutadi ("bozorlarda" - "bozorlada")
+    speech = {"diktor": {"": "narrator-news"}, "toshkent": {"": "emotional-friendly", "m1": "assistant-cheerful"}}
     dialect = Dialect(styles={fold(m.write): k for k, m in MANNERS.items()}, write={k: m.write for k, m in MANNERS.items()},
-                      tones=TONES, sounds=SOUNDS, weak=WEAK, usual=default_style, paces=True, words=breath.WHOLE)
+                      tones=TONES, sounds=SOUNDS, weak=WEAK, usual=default_style, speech=speech, paces=True, words=breath.WHOLE)
 
     def __init__(self) -> None:
         self.store, self.speaker = Store(), Speaker()
@@ -762,7 +765,7 @@ class GapiringEngine(TTSEngine):
                         clip.faults.append(HUM)
                         clip.score += 10 + 20 * drone
                 if listener and clip.faults != ["bo\u02bbsh audio"]:
-                    doubt = self._listen(listener, x, unit.text, clip, notes)
+                    doubt = self._listen(listener, x, unit, clip, notes)
             if best is None or clip.score < best.score:
                 best, sound = clip, x
             if not clip.faults and (not doubt or n > 1):
@@ -777,11 +780,11 @@ class GapiringEngine(TTSEngine):
             clip.faults, clip.missing, clip.score = one.faults, one.missing, one.score
         return clips
 
-    def _listen(self, folder: Path, x: np.ndarray, text: str, clip: Clip, notes: set[str]) -> bool:
+    def _listen(self, folder: Path, x: np.ndarray, unit: Unit, clip: Clip, notes: set[str]) -> bool:
         """Gapni eshitib, nuqsonini yozib qo'yadi. True - aniq xato emas, lekin yana bir marta o'qib ko'rishga arziydi.
 
         Ikki xil o'qish bir xil eshitilsa, bu tinglovchining o'z imlosi (brend, ism): gap buzilgan deyilmaydi, vaqt ham ketmaydi."""
-        if not (got := self.speaker.hear(folder, x, text)):
+        if not (got := self.speaker.hear(folder, x, unit.text, unit.talaffuz)):
             return False
         same, doubt = " ".join(ear.words(got.text)), got.doubt
         if same in notes:

@@ -10,6 +10,11 @@ const Til = (() => {
     "Matndan jonli ovoz": "Живой голос из текста", "Ovoz tizimi": "Система озвучивания", "Haqiqiy oʻzbekcha ovoz": "Настоящий узбекский голос",
     "bepul, cheksiz, shu kompyuterda": "бесплатно, без лимита, на этом компьютере", "internet orqali, kunlik limiti bor": "через интернет, есть дневной лимит",
     "30 ta ovoz va 10 ta personaj": "30 голосов и 10 персонажей", "Qayta ulanish": "Подключиться снова", "hali oʻrnatilmagan": "ещё не установлен", "kalit qoʻshilmagan": "ключ не добавлен",
+    /* talaffuz */
+    "Talaffuz": "Произношение", "Diktorcha": "Дикторское", "Toshkentcha": "Ташкентское",
+    "Professional diktordek: adabiy, aniq va ravon.": "Как профессиональный диктор: литературно, чётко и плавно.",
+    "Jonli suhbatdek: «men ham» emas, «manam» deydi. Doʻstona reklama va dialogga mos.": "Как в живой беседе: не «men ham», а «manam». Для дружеской рекламы и диалогов.",
+    "Bu audio talaffuz tanlanmasdan tayyorlangan. Birini tanlasangiz, matn yangidan oʻqiladi.": "Это аудио сделано без выбора произношения. Если выбрать, весь текст прочитается заново.",
     /* asboblar */
     "Ohang": "Тон", "Tovush": "Звуки", "Pauza": "Пауза", "Urgʻu": "Выделить", "Matnni bezash": "Оформление текста", "Belgilangan soʻzni kuchliroq aytadi": "Выделенное слово звучит сильнее",
     "Matnni shu yerga yozing yoki qoʻying": "Введите или вставьте текст", "Matn": "Текст", "Shu gapga": "Для фразы", "Butun matnga": "Для всего текста",
@@ -191,6 +196,7 @@ const Til = (() => {
     [/^Navbatda: (\d+)-oʻrin$/, (m) => `В очереди: ${m[1]}-е место`], [/^Oʻqilyapti, (\d+)%$/, (m) => `Читаем, ${m[1]}%`],
     [/^(Matn|Sozlama) oʻzgardi, bu audio esa eskisi\. .+$/, (m) => `${m[1] === "Matn" ? "Текст изменился" : "Настройки изменились"}, а аудио прежнее. Нажмите «Озвучить», чтобы обновить.`],
     [/^Qanday oʻqiladi: (\d+) ta son va qisqartma$/, (m) => `Как прочитается: числа и сокращения, ${m[1]}`],
+    [/^Qanday oʻqiladi: (\d+) ta soʻz va son$/, (m) => `Как прочитается: слова и числа, ${m[1]}`],
     [/^(pastroq|balandroq), ([−+]\d+) dB$/, (m) => `${m[1] === "pastroq" ? "тише" : "громче"}, ${m[2]} дБ`],
     [/^(pastroq|balandroq|yoʻgʻonroq|ingichkaroq), (.+)$/, (m) => `${{ pastroq: "ниже", balandroq: "выше", "yoʻgʻonroq": "ниже", ingichkaroq: "тоньше" }[m[1]]}, ${m[2]}`],
     [/^«(.+)» uslubi qoʻyildi\.(?: (.+))?$/, (m, t) => `Стиль «${t(m[1])}» включён.${m[2] ? ` ${t(m[2])}` : ""}`], [/^«(.+)» saqlandi\.$/, (m) => `«${m[1]}» сохранён.`], [/^«(.+)» shu brauzerda saqlandi\.$/, (m) => `«${m[1]}» сохранён в этом браузере.`], [/^(.+) ovozida ton effekti yoʻq: F1 yoki M1 ni tanlang\.$/, (m) => `У голоса ${m[1]} нет эффекта тона: выберите F1 или M1.`],

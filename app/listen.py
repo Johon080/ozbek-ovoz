@@ -20,6 +20,7 @@ import numpy as np
 from .audio import encode_wav
 from .cutter import activity, bare, weight
 from .normalize import cyr_to_lat, normalize
+from .talaffuz import aytilishi
 
 log = logging.getLogger("ozbek-ovoz.listen")
 MODELS = ("gemini-transcribe-1", "gemini-3.5-transcribe")
@@ -272,9 +273,11 @@ def _heard_text(words: list[Word]) -> str:
     return normalize(" ".join(w.text for w in words))
 
 
-def compare(expected: str, words: list[Word]) -> tuple[list[str], list[str], float]:
-    """(eshitilmagan so'zlar, ortiqcha so'zlar, moslik). Yozilishi sal farq qilgan so'z xato hisoblanmaydi."""
-    want, got = _words(expected), _words(_heard_text(words))
+def compare(expected: str, words: list[Word], talaffuz: str | None = None) -> tuple[list[str], list[str], float]:
+    """(eshitilmagan so'zlar, ortiqcha so'zlar, moslik). Yozilishi sal farq qilgan so'z xato hisoblanmaydi.
+
+    talaffuz - matn aytilishicha yozilgan bo'lsa ("olvotti"): tanish modeli adabiy yozadi ("olyapti"), u ham shunga o'giriladi."""
+    want, got = _words(expected), _words(aytilishi(_heard_text(words), talaffuz))
     missing, extra, wrong = [], [], 0
     for op, a, b, c, d in difflib.SequenceMatcher(None, want, got, autojunk=False).get_opcodes():
         if op == "equal":
@@ -297,7 +300,7 @@ def compare(expected: str, words: list[Word]) -> tuple[list[str], list[str], flo
     return missing, extra, max(0.0, 1 - wrong / max(1, len(want)))
 
 
-def locate(texts: list[str], words: list[Word]) -> list[tuple[float, float] | None]:
+def locate(texts: list[str], words: list[Word], talaffuz: str | None = None) -> list[tuple[float, float] | None]:
     """Har bir gapning birinchi va oxirgi so'zi qachon boshlangan (harflar bo'yicha moslab)."""
     heard, own, i = "", [], 0
     groups: list[Word] = []                                        # "125" "000" -> bitta son
@@ -309,7 +312,7 @@ def locate(texts: list[str], words: list[Word]) -> list[tuple[float, float] | No
         groups.append(Word(normalize(text) if re.search(r"\d", text) else text, words[i].start))
         i = j
     for n, w in enumerate(groups):
-        one = letters(w.text)
+        one = letters(aytilishi(w.text, talaffuz))
         heard += one
         own += [n] * len(one)
     wanted = [letters(t) for t in texts]
@@ -332,7 +335,7 @@ def locate(texts: list[str], words: list[Word]) -> list[tuple[float, float] | No
 
 
 def check(x: np.ndarray, rate: int, texts: list[str], words: list[Word] | None, *, quiet_style: bool = False,
-          loud_style: bool = False) -> Report:
+          loud_style: bool = False, talaffuz: str | None = None) -> Report:
     """Bitta audioga xulosa. texts - unda aytilishi kerak bo'lgan gaplar (o'qiladigan ko'rinishda)."""
     m = measure(x, rate)
     r = Report(measures=m)
@@ -355,7 +358,7 @@ def check(x: np.ndarray, rate: int, texts: list[str], words: list[Word] | None, 
         if spoken and not 0.065 * weight(" ".join(texts)) <= dur <= len(spoken) / 4 + 8:      # yarmi kesilgan bo'lsa ham
             r.faults.append("davomiylik matnga mos emas")
         return r
-    r.missing, r.extra, r.match = compare(" ".join(texts), words)
+    r.missing, r.extra, r.match = compare(" ".join(texts), words, talaffuz)
     total = max(1, len(_words(" ".join(texts))))
     if len(r.missing) >= 3 or (len(r.missing) >= 2 and len(r.missing) / total > 0.08) \
             or (total <= 5 and serious(r.missing, " ".join(texts))):
@@ -390,7 +393,7 @@ WORD_FAULTS = {LOST, "ortiqcha yoki takror soʻz", NUMBER}
 
 
 async def inspect(x: np.ndarray, rate: int, texts: list[str], *, quiet_style: bool = False, loud_style: bool = False,
-                  timeout: float | None = None) -> tuple[Report, list[Word] | None]:
+                  timeout: float | None = None, talaffuz: str | None = None) -> tuple[Report, list[Word] | None]:
     """Audioni eshitib, xulosa va so'zlar vaqtini qaytaradi.
 
     Bitta model so'zni eshitmay qolishi mumkin (odam yozuvlarida 60 tadan 3 tasida shunday bo'lgan), shuning uchun
@@ -399,11 +402,11 @@ async def inspect(x: np.ndarray, rate: int, texts: list[str], *, quiet_style: bo
     """
     end = time.monotonic() + (timeout or min(40.0, 14 + 0.35 * len(x) / rate))
     words = await hear(x, rate, MODELS[0], end - time.monotonic())
-    first = await asyncio.to_thread(check, x, rate, texts, words, quiet_style=quiet_style, loud_style=loud_style)
+    first = await asyncio.to_thread(check, x, rate, texts, words, quiet_style=quiet_style, loud_style=loud_style, talaffuz=talaffuz)
     if words is None or not WORD_FAULTS & set(first.faults):
         return first, words
     again = await hear(x, rate, MODELS[1], max(6.0, end - time.monotonic()))
     if again is None:
         return first, words
-    second = await asyncio.to_thread(check, x, rate, texts, again, quiet_style=quiet_style, loud_style=loud_style)
+    second = await asyncio.to_thread(check, x, rate, texts, again, quiet_style=quiet_style, loud_style=loud_style, talaffuz=talaffuz)
     return (second, again) if second.score < first.score else (first, words)

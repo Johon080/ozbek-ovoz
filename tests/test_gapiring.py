@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import wave
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -253,7 +254,7 @@ def test_amount_on_the_phone_is_checked(local, monkeypatch, tmp_path):
     """Telefonda gap kutilmaydi, lekin qarz summasi noto'g'ri aytilmasin: sonli gap eshitib tekshiriladi, ko'pi bilan 3 marta o'qiladi."""
     heard = []
     monkeypatch.setattr(ENGINE.store, "folder", lambda quality: tmp_path)
-    monkeypatch.setattr(ENGINE.speaker, "hear", lambda folder, x, text: heard.append(text) or ear.judge(text, text.replace("milliard", "million")))
+    monkeypatch.setattr(ENGINE.speaker, "hear", lambda folder, x, text, talaffuz: heard.append(text) or ear.judge(text, text.replace("milliard", "million")))
     say = lambda text: asyncio.run(ENGINE.synth_line([Segment("text", text)], "f1", SynthOptions()))  # noqa: E731
     assert say("Assalomu alaykum, sizni bezovta qilyapmanmi?") and heard == []
     assert say("Qarzingiz ikki milliard so\u02bbm.") and len(heard) == 3
@@ -267,7 +268,7 @@ def test_big_amount_comes_with_a_warning_until_the_ear_is_there(local, monkeypat
     assert said("Loyiha qiymati 5 milliard so\u02bbm.") == ["sum"] and said("Qoldiq 2 500 000 so\u02bbm.") == ["sum"]
     assert said("Narxi 527 000 so\u02bbm.") == [] and said("Bugun havo yaxshi.") == []
     monkeypatch.setattr(ENGINE.store, "folder", lambda quality: tmp_path)
-    monkeypatch.setattr(ENGINE.speaker, "hear", lambda folder, x, text: ear.judge(text, text))
+    monkeypatch.setattr(ENGINE.speaker, "hear", lambda folder, x, text, talaffuz: ear.judge(text, text))
     assert said("Loyiha qiymati 5 milliard so\u02bbm.") == []
 
 
@@ -591,7 +592,7 @@ def test_older_audio_survives_a_new_default_style_and_model(client, local, monke
     """Yangilanishda odatdagi uslub va model almashdi: eski audioning treklari ochiladi, bitta gapi qayta o'qilsa qolgani o'zgarmaydi."""
     text = "Birinchi gap shu yerda turadi.\nIkkinchi gap ham shu yerda.\n[ertak] Uchinchisi ertak bo\u02bbladi.\nTo\u02bbrtinchisi eng oxirgisi."
     with monkeypatch.context() as before:
-        before.setattr(ENGINE, "default_style", "assistant-neutral")
+        before.setattr(ENGINE, "dialect", replace(ENGINE.dialect, usual="assistant-neutral"))
         before.setattr(g, "DEFAULT_QUALITY", "yengil")
         old = make(client, text, ambience="dengiz")
     assert [x["emotion"] for x in old["lines"]] == ["assistant-neutral", "assistant-neutral", "narrator-tale", "assistant-neutral"]

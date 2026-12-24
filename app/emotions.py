@@ -184,8 +184,14 @@ class Dialect:
     sounds: dict[str, str | None] = field(default_factory=dict)     # umumiy tovush -> matndagi belgisi; None - chiqara olmaydi
     weak: tuple[str, ...] = ()                                      # belgisi bor, lekin ko'pincha eshitilmaydigan tovushlar
     usual: str | None = None                                        # uslub tanlanmaganda shu kalit qo'yiladi
+    speech: dict[str, dict[str, str]] = field(default_factory=dict)         # ... talaffuz tanlangan bo'lsa: {"diktor": {ovoz: uslub, "": qolganlariga}}
     paces: bool = False                                             # [tez], [sekin] alohida ohang emas, tanlangan ohangning sur'ati
     words: dict[str, str] = field(default_factory=dict)             # shu dvigatel buzib o'qiydigan yozuv -> o'rniga aytiladigani
+
+    def manner(self, talaffuz: str | None, voice: str) -> str | None:
+        """Uslub tanlanmaganda qaysi biri qo'yiladi."""
+        ways = self.speech.get(talaffuz or "", {})
+        return ways.get(voice) or ways.get("") or self.usual
 
 
 @dataclass
