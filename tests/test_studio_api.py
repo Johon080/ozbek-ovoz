@@ -268,7 +268,7 @@ def test_errors_are_clear(client, google, monkeypatch):
 
 def test_day_limit_is_told_before_starting(client, google, monkeypatch):
     until = time.time() + 7200
-    monkeypatch.setattr(studio, "limited_until", lambda model: until)
+    monkeypatch.setattr(gemini, "limited_until", lambda model, only="": until)
     r = start(client)
     assert r.status_code == 429 and r.json()["code"] == "limit_day" and r.json()["until"] == until
     assert client.get("/api/history").json()["limit"] == {"until": until}

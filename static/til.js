@@ -9,12 +9,18 @@ const Til = (() => {
     "Oʻzbek Ovoz": "Oʻzbek Ovoz", "Oʻzbek Ovoz: matndan jonli ovoz": "Oʻzbek Ovoz: живой голос из текста", "YouTube": "YouTube", ", an adaptation of": ", an adaptation of", "Tayyorlanyapti": "Готовим", "tanlanmoqda": "выбирается", "Studiya": "Студия", "Agent": "Агент", "Qoʻngʻiroqlar": "Звонки", "Audiolarim": "Мои аудио", "Til": "Язык", "Boʻlimlar": "Разделы",
     "Matndan jonli ovoz": "Живой голос из текста", "Ovoz tizimi": "Система озвучивания", "Haqiqiy oʻzbekcha ovoz": "Настоящий узбекский голос",
     "bepul, cheksiz, shu kompyuterda": "бесплатно, без лимита, на этом компьютере", "internet orqali, kunlik limiti bor": "через интернет, есть дневной лимит",
-    "30 ta ovoz va 10 ta personaj": "30 голосов и 10 персонажей", "Qayta ulanish": "Подключиться снова", "hali oʻrnatilmagan": "ещё не установлен", "kalit qoʻshilmagan": "ключ не добавлен",
+    "Qayta ulanish": "Подключиться снова", "hali oʻrnatilmagan": "ещё не установлен", "kalit qoʻshilmagan": "ключ не добавлен",
     /* talaffuz */
     "Talaffuz": "Произношение", "Diktorcha": "Дикторское", "Toshkentcha": "Ташкентское",
     "Professional diktordek: adabiy, aniq va ravon.": "Как профессиональный диктор: литературно, чётко и плавно.",
     "Jonli suhbatdek: «men ham» emas, «manam» deydi. Doʻstona reklama va dialogga mos.": "Как в живой беседе: не «men ham», а «manam». Для дружеской рекламы и диалогов.",
-    "Bu audio talaffuz tanlanmasdan tayyorlangan. Birini tanlasangiz, matn yangidan oʻqiladi.": "Это аудио сделано без выбора произношения. Если выбрать, весь текст прочитается заново.",
+    "Bu audio talaffuz tanlanmasdan tayyorlangan. Birini tanlasangiz, matn qayta oʻqilishi mumkin.": "Это аудио сделано без выбора произношения. Если выбрать, текст может прочитаться заново.",
+    /* yaratilgan diktorlar */
+    "Diktorlar": "Дикторы", "Jonli suhbat ovozlari": "Голоса для живой беседы", "Gemini TTS": "Gemini TTS", "tavsifdan yaratilgan": "создан по описанию", "jiddiy": "серьёзный", "ravon": "плавный", "mehribon": "ласковый", "kunlik limiti kichikroq": "дневной лимит меньше", "hozir ishlamayapti": "сейчас не работает", "Ovoz tanlash": "Выбрать голос", "Belgini oʻchirish": "Удалить из текста", "Saqlangan ovoz hozir yoʻq, oʻrniga boshqasi qoʻyildi.": "Сохранённый голос сейчас недоступен, вместо него выбран другой.",
+    "Teleyangilik diktori (erkak)": "Диктор теленовостей (мужчина)", "Teleyangilik diktori (ayol)": "Диктор теленовостей (женщина)", "Diktor (ayol)": "Диктор (женщина)", "Diktor (erkak)": "Диктор (мужчина)",
+    "TV reklama diktori (ayol)": "Диктор ТВ-рекламы (женщина)", "TV reklama diktori (erkak)": "Диктор ТВ-рекламы (мужчина)", "Hujjatli film diktori": "Диктор документальных фильмов",
+    "Radio boshlovchisi (qiz)": "Радиоведущая (девушка)", "Radio boshlovchisi (yigit)": "Радиоведущий (парень)", "Toshkentlik qiz": "Девушка из Ташкента", "Toshkentlik yigit": "Парень из Ташкента",
+    "Katta yoshli ayol": "Женщина в возрасте", "Katta yoshli erkak": "Мужчина в возрасте",
     /* asboblar */
     "Ohang": "Тон", "Tovush": "Звуки", "Pauza": "Пауза", "Urgʻu": "Выделить", "Matnni bezash": "Оформление текста", "Belgilangan soʻzni kuchliroq aytadi": "Выделенное слово звучит сильнее",
     "Matnni shu yerga yozing yoki qoʻying": "Введите или вставьте текст", "Matn": "Текст", "Shu gapga": "Для фразы", "Butun matnga": "Для всего текста",
@@ -211,6 +217,13 @@ const Til = (() => {
     [/^Matn ([\d\s]+) belgi, koʻpi bilan ([\d\s]+) belgi boʻlsin\. .+$/, (m) => `В тексте ${chars(m[1])}, можно не больше ${m[2]}. Озвучьте его по частям.`],
     [/^Ovoz tayyor, (.+)$/, (m, t) => `Аудио готово, ${t(m[1])}`], [/^Server yangilandi\. (\d+) ta gap tayyor: .+$/, (m) => `Сервер обновился. Готово: ${phrases(m[1])}. Нажмите «Озвучить», чтобы продолжить с этого места.`],
     [/^Toʻxtatildi\. Tayyor boʻlgan (\d+) ta gap saqlandi\.$/, (m) => `Остановлено. Сохранено: ${phrases(m[1])}.`], [/^(.+) (\d+) ta gap tayyor, davom ettirsangiz qayta oʻqilmaydi\.$/, (m, t) => `${t(m[1])} Готово: ${phrases(m[2])}, при продолжении они не читаются заново.`],
+    [/^(\d+) ta ovoz va (\d+) ta personaj$/, (m) => `${m[1]} ${many(m[1], "голос", "голоса", "голосов")} и ${m[2]} ${many(m[2], "персонаж", "персонажа", "персонажей")}`],
+    [/^(\d+) ta diktor, (.+)$/, (m, t) => `${m[1]} ${many(m[1], "диктор", "диктора", "дикторов")}, ${t(m[2])}`],
+    [/^(.+): bugungi limiti tugadi, yangisi soat (\S+) da ochiladi\. .+$/, (m, t) => `${t(m[1])}: дневной лимит закончился, новый откроется в ${m[2]}. Пока выберите голос из групп «Женские голоса» или «Мужские голоса».`],
+    [/^«(.+)» ovozining bugungi limiti tugadi\. Yangi limit soat (\S+) da ochiladi\. .+$/, (m, t) => `Дневной лимит голоса «${t(m[1])}» закончился. Новый откроется в ${m[2]}. Пока выберите голос из групп «Женские голоса» или «Мужские голоса».`],
+    [/^(.+ ochildi\.) (.+ hozir yoʻq, oʻrniga boshqasi qoʻyildi\.)$/, (m, t) => `${t(m[1])} ${t(m[2])}`],
+    [/^(.+): hozir ishlamayapti$/, (m, t) => `${t(m[1])}: сейчас не работает`],
+    [/^«(.+)» ovozi hozir ishlamayapti\. Boshqa ovozni tanlang\.$/, (m, t) => `Голос «${t(m[1])}» сейчас не работает. Выберите другой голос.`],
     [/^Bugungi limit (?:tugadi|tugagan)\. Yangi limit soat (\S+) da ochiladi\.$/, (m) => `Дневной лимит закончился. Новый откроется в ${m[1]}.`], [/^Google limiti tugadi\. (\d+) daqiqadan keyin qayta bosing\.$/, (m) => `Лимит Google закончился. Нажмите ещё раз через ${through(min(m[1]))}.`],
     [/^(?:Taxminan (.+)da tayyor boʻladi|Yana biroz qoldi)\. Sahifani .+$/, (m, t) => `${m[1] ? `Будет готово примерно через ${through(t(m[1]))}.` : "Осталось немного."} Страницу можно закрыть, работа продолжится.`],
     [/^«(.+)» toifasida haqiqiy ovoz hali yoʻq: .+$/, (m, t) => `Настоящего голоса «${t(m[1])}» пока нет: в этой системе только F1, M1 и Saida, их возраст официально не указан.`], [/^«(.+)» toifasiga aniq mos keladigan ovoz yoʻq: .+$/, (m, t) => `Точного голоса «${t(m[1])}» нет: Google не указывает возраст голосов.`],
@@ -285,6 +298,7 @@ const Til = (() => {
     document.documentElement.lang = lang;
     document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
     walk(document.body);
+    document.dispatchEvent(new Event("til"));                    // tarjimani oʻzi yozadigan joylar qayta chiziladi
     const title = document.querySelector("title");
     if (title && title.firstChild) text(title.firstChild);
   }

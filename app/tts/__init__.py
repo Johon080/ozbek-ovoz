@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import secrets
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
@@ -24,6 +25,8 @@ from .gapiring import GapiringEngine
 from .gemini import GeminiEngine
 from .plan import Plan, find_dialog, make_plan, reading_changes
 from .render import Track, assemble, make_srt
+
+log = logging.getLogger("ozbek-ovoz.tts")
 
 ALL_ENGINES: dict[str, TTSEngine] = {
     "gapiring": GapiringEngine(),
@@ -172,7 +175,7 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
     limit = max_chars or engine.max_chars
     if len(text or "") > limit:
         raise TTSError(f"Matn {limit:,} belgidan oshmasin.".replace(",", " "), "text")
-    voices = await engine.voices()
+    voices = await engine.voices() + engine.missing()
     default = voice or await engine.default_voice()
     plan = make_plan(text, voices, default, dialog=dialog, speakers=speakers, style=engine.style(style) if style else None,
                      read_numbers=read_numbers or engine.local,      # lokal modellar raqamni o'zi o'qiy olmaydi
@@ -181,8 +184,8 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
     keep_as_was(units, lines or [])
     clips = reuse(units, stock or [], redo or set(), engine.local)
     need = [i for i, c in enumerate(clips) if c is None]
-    if need and fresh_ok:
-        engine.ready(model, default)
+    for name in {units[i].voice for i in need} if fresh_ok else ():      # tayyor gaplar uchun ovozning o'zi kerak emas
+        engine.ready(model, name)
     before = {keys[0]: clips[0].model for keys, clips in stock or []}
     for i in need:
         if units[i].key in (redo or ()):                           # "Qayta" bosilgan: boshqacha o'qilsin
@@ -312,12 +315,24 @@ _CACHE: OrderedDict[tuple, np.ndarray] = OrderedDict()
 
 async def speak_pcm(text: str, engine_name: str, voice: str | None, rate: int = 8000, speed: float = 1.0) -> np.ndarray:
     """Bitta javob jumlasini telefon formatidagi PCM ga aylantiradi (ohang teglari ishlaydi)."""
-    key = (engine_name, voice, text, rate, speed)
+    engine = get_engine(engine_name)
+    want = voice or await engine.default_voice()
+    who = await engine.phone_voice(want)
+    try:
+        return await _phone_line(engine, text, who, rate, speed)
+    except TTSError as e:                                          # diktor aynan shu gapda to'xtagan bo'lishi mumkin
+        other = await engine.phone_voice(want)
+        if other == who:
+            raise
+        log.warning("telefon: %s o'rniga %s gapiradi: %s", who, other, e)
+        return await _phone_line(engine, text, other, rate, speed)
+
+
+async def _phone_line(engine: TTSEngine, text: str, v: str, rate: int, speed: float) -> np.ndarray:
+    key = (engine.name, v, text, rate, speed)
     if key in _CACHE:
         _CACHE.move_to_end(key)
         return _CACHE[key]
-    engine = get_engine(engine_name)
-    v = voice or await engine.default_voice()
     groups: list = []
     for seg in parse_script(text, dialect=engine.dialect).segments:
         if seg.kind == "effect":                                   # telefonda faqat ovoz

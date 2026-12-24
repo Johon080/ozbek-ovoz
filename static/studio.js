@@ -61,7 +61,7 @@ Malika: [yordamchi samimiy] Unda bugun choyga kel, maza qilib gaplashamiz.` },
 ];
 const starts = () => (local() ? LOCAL_STARTS : STARTS);
 const CHIPS = [
-  ["Hammasi", () => true], ["Sevimli", (v) => S.stars.has(v.id)],
+  ["Hammasi", () => true], ["Sevimli", (v) => S.stars.has(v.id)], ["Diktorlar", (v) => v.group === "Diktorlar"],
   ["Ayol", (v) => v.gender === "ayol"], ["Erkak", (v) => v.gender === "erkak"], ["Bolalar", (v) => v.gender === "bola"],
 ];
 /* Yosh toifalari toʻliq turadi: bunday ovoz boʻlmasa, sahifa buni yashirmaydi va nima qilish mumkinligini aytadi */
@@ -75,11 +75,12 @@ const DEFAULTS = { engine: "", per: {}, talaffuz: "diktor", voice: "", tone: "",
 const SPEECH = {
   diktor: "Professional diktordek: adabiy, aniq va ravon.",
   toshkent: "Jonli suhbatdek: «men ham» emas, «manam» deydi. Doʻstona reklama va dialogga mos.",
-  "": "Bu audio talaffuz tanlanmasdan tayyorlangan. Birini tanlasangiz, matn yangidan oʻqiladi.",
+  "": "Bu audio talaffuz tanlanmasdan tayyorlangan. Birini tanlasangiz, matn qayta oʻqilishi mumkin.",
 };
 const THREADS = ["--cobalt", "--ishkor", "--anor", "--zafar"];
 const PAGE = 40;                                                 // kutubxonada bir marta shuncha audio chiziladi: minglab boʻlsa ham sahifa sekinlashmaydi
 const TAG = /\[([^\[\]\n]{1,40})\]/g;
+const VOICE_TAG = /^ovoz\s*[:=]?\s*(.+)$/i;
 const LINE_HEAD = /^\s*(?:(?:\[[^\[\]\n]{1,40}\]\s*)*)(\p{L}[\p{L}\p{N}_ ʻʼ'’‘`-]{0,39}?)\s*:\s+/u;
 const NAME = /^(\p{L}[\p{L}\p{N}_ ʻʼ'’‘`-]{0,39}?)\s*:\s+/u;
 
@@ -93,7 +94,9 @@ const system = () => STATUS.engines.find((e) => e.name === S.set.engine) || STAT
 const local = () => Boolean(STATUS && S.set.engine && system().local);
 const maxChars = () => (STATUS && S.set.engine ? system().max_chars : 20000);
 const text = () => $("#text").value;
-const voiceOf = (id) => S.voices.find((v) => v.id === id);
+/* Diktor hozir topilmayotgan boʻlsa ham tanlangani va ismi saqlanadi: tayyor audiosi ishlayveradi, yangi gap oʻqitilsa, bu oldindan aytiladi */
+const missing = () => (S.catalogs[engine()] || {}).missing || {};
+const voiceOf = (id) => S.voices.find((v) => v.id === id) || (missing()[id] ? { id, name: missing()[id], note: "hozir ishlamayapti", gone: true, gender: "", tone: "", group: "", tags: [] } : undefined);
 const icon = (name) => `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const wide = window.matchMedia("(min-width: 1001px)");
 const calmMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -267,7 +270,7 @@ function onText() {
   clearTimeout(checkTimer);
   if (!n) { S.check = null; if (checkRun) checkRun.abort(); drawCheck(); drawWho(); }
   else if (S.ready) checkTimer = setTimeout(check, 450);
-  if (S.textFault && (S.textFault === "empty" ? t.trim() : n <= max)) fault("");
+  if (S.textFault === "empty" ? t.trim() : S.textFault === "long" && n <= max) fault("");
   drawGo();
 }
 
@@ -466,19 +469,21 @@ function sameAs(res) {
   return Object.keys(now).every((k) => idle[k] || flat(now[k]) === flat(was[k]));
 }
 
+/* Tayyor gaplar shu audiodan olinadi: toʻxtagan ish yoki sinab eshitilgan qator eng yangisi */
+const baseId = () => S.partial || (S.result && !S.result.demo ? S.result.id : null);
 async function check() {
   const t = text();
   if (!t.trim() || t.length > maxChars()) { S.check = null; drawCheck(); return; }
   if (checkRun) checkRun.abort();
   checkRun = new AbortController();
-  const base = S.result && !S.result.demo ? S.result.id : null;
   try {
-    const got = await api("/api/check", { json: { ...request(), base }, signal: checkRun.signal });
+    const got = await api("/api/check", { json: { ...request(), base: baseId() }, signal: checkRun.signal });
     if (text() !== t) return;
     const names = (got.roles || []).map((r) => r.name).join();
     const before = ((S.check && S.check.roles) || []).map((r) => r.name).join();
     S.check = { ...got, for: t };
     S.limit = got.limit;
+    if (S.textFault === "voice" && !got.problem && !got.limit) fault("");      // boshqa ovoz tanlandi: eski ogohlantirish turib qolmasin
     if (names !== before && Object.keys(S.set.cast).length) { check(); return; }      // saqlangan rollar endi hisobga olinadi
     if (S.role && !got.roles.some((r) => r.name === S.role)) { S.role = ""; drawVoices(); }
     drawCheck(); drawMarks(); onCount(); drawGo(); drawWho(); drawRows();
@@ -504,6 +509,14 @@ function drawCheck() {
   const box = $("#advice"), parts = [], tags = [...text().matchAll(TAG)].map((m) => m[1].trim());
   const typed = (name) => tags.find((x) => plain(x) === plain(name)) || name;      // belgi foydalanuvchi yozgandek koʻrinadi
   if (c) {
+    // aybdor belgi matnda yozilgan boʻlsa, oʻsha oʻchiriladi; rol yoki umumiy ovoz boʻlsa, roʻyxatdan boshqasi tanlanadi
+    const nameOf = (id) => (voiceOf(id) || { name: id }).name;
+    const other = (id) => {
+      const tag = tags.find((x) => { const m = VOICE_TAG.exec(x); return m && [id, nameOf(id)].some((n) => plain(n) === plain(m[1])); }), r = c.dialog && c.roles.find((x) => x.voice === id);
+      return `<button type="button" class="btn secondary small" ${tag ? `data-lose="${esc(tag)}">Belgini oʻchirish` : `data-other="${r ? esc(r.name) : ""}">Ovoz tanlash`}</button>`;
+    };
+    (c.lost || []).slice(0, 3).forEach((id) => parts.push(`<div class="tip"><p>«${esc(nameOf(id))}» ovozi hozir ishlamayapti. Boshqa ovozni tanlang.</p>${other(id)}</div>`));
+    if (c.limit && c.limit.voice) parts.push(`<div class="tip"><p>${esc(nameOf(c.limit.voice))}: bugungi limiti tugadi, yangisi soat ${hour(c.limit.until)} da ochiladi. Hozircha «Ayol ovozlari» yoki «Erkak ovozlari» dan birini tanlang.</p>${other(c.limit.voice)}</div>`);
     (c.cannot || []).slice(0, 4).forEach((name) => parts.push(`<div class="tip"><p><b translate="no">[${esc(typed(name))}]</b> Gapiring modelida yoʻq: shu joy oddiy oʻqiladi, soxta effekt qoʻyilmaydi.</p><button type="button" class="btn secondary small" data-lose="${esc(name)}">Oʻchirish</button></div>`));
     (c.flat || []).forEach((name) => parts.push(`<div class="tip"><p><b translate="no">${esc(name)}</b> bitta uslubda oʻqiydi: tanlangan uslub va tovushlar bu ovozda ishlamaydi.</p></div>`));
     (c.weak || []).slice(0, 2).forEach((name) => parts.push(`<div class="tip"><p><b translate="no">[${esc(typed(name))}]</b> Gapiringda koʻpincha eshitilmaydi.</p><button type="button" class="btn secondary small" data-lose="${esc(name)}">Oʻchirish</button></div>`));
@@ -522,7 +535,8 @@ function setupCheck() {
   $("#advice").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.lose) {
+    if (b.dataset.other !== undefined) openPanel("voices", b.dataset.other);
+    else if (b.dataset.lose) {
       const m = [...text().matchAll(TAG)].find((x) => plain(x[1]) === plain(b.dataset.lose)) || [...text().matchAll(/<[^<>\n]{1,40}>/g)].find((x) => plain(x[0]).includes(plain(b.dataset.lose).replace(/[<>]/g, "")));
       if (m) put("", m.index, m.index + m[0].length + (text()[m.index + m[0].length] === " " ? 1 : 0));
     } else if (b.dataset.fix !== undefined || b.dataset.drop !== undefined) {
@@ -574,7 +588,7 @@ function drawVoices() {
   const list = matching();
   $("#for-role").hidden = !S.role;
   $("#for-role").innerHTML = S.role ? `<b translate="no">${esc(S.role)}</b> uchun ovoz tanlang` : "";
-  const meta = (v) => [v.model || (modelChosen() || {}).title || sys.model_name, sys.local ? (STATUS.personal ? "shu kompyuterda" : "saytning oʻz serverida") : "internet orqali", v.here === false ? "hali yuklanmagan" : "", (v.license || "").replace(/^CC BY /, "CC\u00a0BY\u00a0")];
+  const meta = (v) => [v.model || (modelChosen() || {}).title || sys.model_name, sys.local ? (STATUS.personal ? "shu kompyuterda" : "saytning oʻz serverida") : "internet orqali", v.own_limit ? "kunlik limiti kichikroq" : "", v.here === false ? "hali yuklanmagan" : "", (v.license || "").replace(/^CC BY /, "CC\u00a0BY\u00a0")];
   let group = "";
   $("#voices").innerHTML = list.length ? list.map((v) => {
     const head = v.group && v.group !== group ? `<li class="voice-group">${esc(group = v.group)}</li>` : "";
@@ -613,8 +627,8 @@ function describe(v) {
   return [who, v.note, v.tone && v.tone !== "oʻrta" && !v.note.includes(v.tone) ? `${v.tone} ovoz` : ""].filter(Boolean).join(", ");
 }
 function roleVoice(name) {
-  const r = ((S.check && S.check.roles) || []).find((x) => x.name === name);
-  return S.set.cast[name] || (r ? r.voice : "");
+  const r = ((S.check && S.check.roles) || []).find((x) => x.name === name), own = S.set.cast[name];
+  return own && voiceOf(own) ? own : r ? r.voice : "";
 }
 function focusRole(name) { const b = $$("#cast [data-role]").find((x) => x.dataset.role === name); if (b) b.focus({ preventScroll: true }); }
 function pickVoice(id) {
@@ -873,7 +887,7 @@ async function restore(was) {
 function leaveProject() { if (S.project) { S.project = null; drawShelf(); } }
 function replaceText(next, set, message, before = snapshot()) {
   leaveProject();
-  if (set) { S.set = { ...S.set, ...set }; S.ownLength = false; drawLexicon(); }
+  if (set) { S.set = { ...S.set, ...set }; S.ownLength = false; drawLexicon(); drawSpeech(); }
   $("#text").value = next;
   S.check = null; S.role = "";
   save(); drawSettings(); drawTools(); drawCheck(); onText(); drawRows(true);
@@ -883,12 +897,14 @@ function replaceText(next, set, message, before = snapshot()) {
   }
   if (S.voices.length) drawVoices();
 }
+/* Endi bu boshqa matn: eski audiodan qolgan «talaffuz tanlanmagan» holati unga oʻtmaydi */
+const anew = () => ({ talaffuz: S.set.talaffuz || DEFAULTS.talaffuz });
 async function openFile(file) {
   if (file.size > 10 * 1024 * 1024) { toast("Fayl juda katta: 10 MB dan oshmasin.", "error"); return; }
   toast("Fayl ochilyapti…", "info", 120000);
   try {
     const got = await upload("/api/document", file);
-    replaceText(got.text, null, got.cut ? "Fayl ochildi. Uzun boʻlgani uchun oxiri kesildi." : "Fayldagi matn ochildi.");
+    replaceText(got.text, anew(), got.cut ? "Fayl ochildi. Uzun boʻlgani uchun oxiri kesildi." : "Fayldagi matn ochildi.");
   } catch (e) { toast(e.message, "error", 7000); }
 }
 /* Namuna matnlar. Har birining tayyor audiosi bor: uni eshitish uchun hech narsa kutilmaydi. */
@@ -910,10 +926,10 @@ function setupText() {
     const b = e.target.closest("[data-start]");
     if (!b) return;
     const s = starts()[Number(b.dataset.start)];
-    replaceText(s.text, { voice: s.voice || S.set.voice, tone: "", cast: { ...s.cast } });
+    replaceText(s.text, { ...anew(), voice: s.voice || S.set.voice, tone: "", cast: { ...s.cast } });
     window.scrollTo({ top: 0 });
   });
-  $("#clear").addEventListener("click", () => { replaceText("", { tone: "", cast: {} }, "Matn tozalandi."); if (wide.matches && S.view === "matn") ta.focus(); });
+  $("#clear").addEventListener("click", () => { replaceText("", { ...anew(), tone: "", cast: {} }, "Matn tozalandi."); if (wide.matches && S.view === "matn") ta.focus(); });
   $("#open-file").addEventListener("click", () => $("#file").click());
   $("#file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) openFile(f); });
   let timer = 0;
@@ -921,6 +937,7 @@ function setupText() {
 }
 
 /* ====================================================================== asosiy tugma va fondagi ish */
+const VOICE_FAULTS = ["voice", "limit_day"];                    // boshqa ovoz tanlansa, oʻzi yoʻqoladigan xatolar
 function fault(message, calm = false) {
   const box = $("#fault");
   box.hidden = !message;
@@ -973,7 +990,7 @@ async function go() {
   if (!t.trim()) { fault("Avval matn yozing yoki namunalardan birini tanlang.", true); S.textFault = "empty"; $("#text").focus(); return; }
   if (t.length > maxChars()) { fault(`Matn ${fmtNum(t.length)} belgi, koʻpi bilan ${fmtNum(maxChars())} belgi boʻlsin. Matnni qismlarga boʻlib oʻqiting.`); S.textFault = "long"; return; }
   const again = S.result && !S.result.demo && sameAs(S.result);
-  await run(null, again ? ["*"] : [], again ? S.result.id : S.partial || (S.result && !S.result.demo ? S.result.id : null));
+  await run(null, again ? ["*"] : [], again ? S.result.id : baseId());
 }
 
 /* Toʻxtatib, darhol qayta bosilsa, server xuddi oʻsha ishni qaytaradi: birinchi soʻrovning kechikkan javobi uni oʻchirib yubormasin */
@@ -989,7 +1006,9 @@ async function run(req, redo, base) {
   closeTray(); closeSheet();
   $("#text").blur();
   $("#preview").pause(); $("#audio").pause();
-  const mine = S.job = { state: "starting", seen: Date.now(), elapsed: 0, eta: 10, title: headline(req && req.text ? req.text : text()), sent: req ? "" : stamp() };
+  // boshqa eski audioning bitta gapi qayta oʻqitilsa, hozirgi matnning unga aloqasi yoʻq; oldin «eskisi» deyilgan boʻlsa, shundayligicha qoladi
+  const sent = !req || (S.matched === S.result.id && sameAs(S.result)) ? stamp() : S.matched === S.result.id ? "eski" : "";
+  const mine = S.job = { state: "starting", seen: Date.now(), elapsed: 0, eta: 10, title: headline(req && req.text ? req.text : text()), sent };
   weave();
   try {
     if (S.uploading) await S.uploading;
@@ -1003,6 +1022,7 @@ async function run(req, redo, base) {
     dropLate(mine.late || []);
     restoreResult();
     fault(e.code === "offline" ? "Internet uzildi. Matningiz saqlangan. Ulanib, qayta bosing." : e.message);
+    if (VOICE_FAULTS.includes(e.code)) S.textFault = "voice";
     if (e.code === "model" && !$("#model-card").hidden) $("#model-card").scrollIntoView({ block: "center", behavior: calmMotion.matches ? "auto" : "smooth" });
   }
 }
@@ -1046,7 +1066,8 @@ function finish(job) {
   S.partial = null;
   store("ish", "");
   if (!job.result) { restoreResult(); fault("Audio saqlanmadi. Qayta bosing."); return; }
-  if (sent && sent !== stamp()) S.matched = job.result.id;                 // kutib turganda oʻzgartirilgan: bu audio eskisi ekani aytiladi
+  // matn yoki sozlama shu orada oʻzgargan: bu audio eskisi ekani aytiladi (sahifa qayta ochilgan boʻlsa, nima yuborilgani yoʻq: matnning oʻzi solishtiriladi)
+  if (sent === undefined ? !sameAs(job.result) : sent && sent !== stamp()) S.matched = job.result.id;
   showResult(job.result);
   say(`Ovoz tayyor, ${duration(job.result.duration)}`);
   if (document.hidden) document.title = "Tayyor! Oʻzbek Ovoz";
@@ -1059,12 +1080,13 @@ function fail(job) {
   S.job = null;
   store("ish", "");
   const saved = job.saved || 0;
-  if (saved) S.partial = job.id;
+  if (saved) { S.partial = job.id; check(); }
   restoreResult();
   if (job.restarted) { fault(`Server yangilandi. ${saved} ta gap tayyor: «Ovozlashtirish»ni bossangiz, qolganidan davom etadi.`); return; }
   if (job.state === "stopped") { toast(saved ? `Toʻxtatildi. Tayyor boʻlgan ${saved} ta gap saqlandi.` : "Toʻxtatildi."); return; }
   const e = job.error || { text: "Kutilmagan xato. Qayta bosing." };
   fault(e.text + (saved ? ` ${saved} ta gap tayyor, davom ettirsangiz qayta oʻqilmaydi.` : ""));
+  if (VOICE_FAULTS.includes(e.code)) S.textFault = "voice";
 }
 async function stopJob() {
   const job = S.job;
@@ -1423,11 +1445,10 @@ async function openTake(id, edit) {
     showResult(res);
     if (edit) {
       const r = res.request, was = snapshot(), away = await joinSystem(r.engine), own = r.engine === "gapiring";
-      const cast = {};
-      for (const role of res.roles) if (voiceOf(role.voice)) cast[role.name] = role.voice;
-      replaceText(r.text, { talaffuz: r.talaffuz || "", voice: voiceOf(r.voice) ? r.voice : S.set.voice, tone: S.tones.some((t) => t.key === r.style) ? r.style : "", swap: null, speed: r.speed, pitch: r.pitch, seconds: r.seconds || 0,
-        pace: r.pace || "", timbre: r.timbre == null ? 0 : own ? r.timbre : r.timbre - r.pitch, ambience: r.ambience || "", ambienceVolume: r.ambience_volume ?? 0.3, effectsVolume: r.effects_volume ?? 0.6, volume: r.voice_volume || 0, model: r.model || S.set.model, dialog: r.dialog !== false, cast: { ...cast, ...r.speakers }, numbers: r.read_numbers,
-        lexicon: Object.entries(r.lexicon), music: r.music_id ? { id: r.music_id, name: r.music_name || "musiqa" } : null, musicVolume: r.music_volume }, `Matn va sozlamalar ochildi.${away}`, was);
+      const chosen = { voice: r.voice, cast: { ...Object.fromEntries(res.roles.map((x) => [x.name, x.voice])), ...r.speakers } }, gone = dropLost(chosen);
+      replaceText(r.text, { talaffuz: r.talaffuz || "", voice: chosen.voice || S.set.voice, tone: S.tones.some((t) => t.key === r.style) ? r.style : "", swap: null, speed: r.speed, pitch: r.pitch, seconds: r.seconds || 0,
+        pace: r.pace || "", timbre: r.timbre == null ? 0 : own ? r.timbre : r.timbre - r.pitch, ambience: r.ambience || "", ambienceVolume: r.ambience_volume ?? 0.3, effectsVolume: r.effects_volume ?? 0.6, volume: r.voice_volume || 0, model: r.model || S.set.model, dialog: r.dialog !== false, cast: chosen.cast, numbers: r.read_numbers,
+        lexicon: Object.entries(r.lexicon), music: r.music_id ? { id: r.music_id, name: r.music_name || "musiqa" } : null, musicVolume: r.music_volume }, `Matn va sozlamalar ochildi.${away || gone}`, was);
       drawEverything();
       window.scrollTo({ top: 0, behavior: calmMotion.matches ? "auto" : "smooth" });
     } else reveal();
@@ -1470,18 +1491,28 @@ function drawSystems() {
   box.hidden = list.length < 2;
   if (box.hidden) return;
   const about = (e) => (e.local ? ["Haqiqiy oʻzbekcha ovoz", !e.available ? "hali oʻrnatilmagan" : STATUS.personal ? "bepul, cheksiz, shu kompyuterda" : "bepul, saytning oʻz serverida"]
-    : ["30 ta ovoz va 10 ta personaj", e.available ? "internet orqali, kunlik limiti bor" : "kalit kiritilmagan"]);
+    : [`${e.announcers ? `${e.announcers} ta diktor, ` : ""}${30 + (e.talkers || 0)} ta ovoz va 10 ta personaj`, e.available ? "internet orqali, kunlik limiti bor" : "kalit kiritilmagan"]);
   box.innerHTML = list.map((e) => {
     const on = e.name === engine(), [what, how] = about(e);
     return `<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-system="${esc(e.name)}" class="${e.available ? "" : "off"}">
       <b>${esc(e.local ? e.label : "Google")}</b><span>${what}</span><small>${how}</small></button>`;
   }).join("");
 }
+/* Saqlangan ovoz bu saytda umuman boʻlmasligi mumkin: oʻrniga boshqasi qoʻyiladi, lekin bu aytiladi. Vaqtincha ishlamayotgan diktorga tegilmaydi (voiceOf) */
+function dropLost(set) {
+  const chosen = Object.entries(set.cast || {}), gone = [set.voice, ...chosen.map((x) => x[1])].some((id) => id && !voiceOf(id));
+  if (!gone) return "";
+  if (!voiceOf(set.voice)) set.voice = "";
+  set.cast = Object.fromEntries(chosen.filter(([, id]) => voiceOf(id)));
+  return " Saqlangan ovoz hozir yoʻq, oʻrniga boshqasi qoʻyildi.";
+}
+const tellLost = (gone) => { if (gone) toast(gone.trim(), "info", 9000, { label: "Ovozlar", run: () => openPanel("voices") }); };
 /* Tizimga oʻtadi: matn qoladi, ovoz va uslub esa har bir tizimning oʻziniki boʻladi. */
 async function useSystem(name) {
   if (!S.catalogs[name]) {
     const got = await api(`/api/voices?engine=${name}`);
-    S.catalogs[name] = { ...got, voices: got.voices.map((v) => ({ tags: [], note: "", tone: "", ...v })) };
+    const rows = got.voices.map((v) => ({ tags: [], note: "", tone: "", ...v }));
+    S.catalogs[name] = { ...got, voices: [...rows.filter((v) => v.cloned || v.own_limit), ...rows.filter((v) => !v.cloned && !v.own_limit)] };      // diktorlar roʻyxat boshida
   }
   const old = S.set.engine, set = S.set, now = S.catalogs[name];
   if (old && old !== name) set.per = { ...set.per, [old]: { voice: set.voice, tone: set.tone, cast: set.cast } };
@@ -1497,10 +1528,12 @@ async function useSystem(name) {
   S.tones = now.styles && now.styles.length ? now.styles : STATUS.emotions.emotions.map((e) => ({ ...e, write: e.key }));
   S.speech = now.speech || {};
   S.names = now.names || {};                                   // boshqa tizimda yozilgan belgi ham taniladi
+  const gone = dropLost(set);
   if (!voiceOf(set.voice)) set.voice = now.default || (S.voices[0] || {}).id || "";
   if (set.tone && !S.tones.some((t) => t.key === set.tone)) set.tone = "";
   clearFilters();
   save();
+  return gone;
 }
 /* Audio yoki loyiha boshqa tizimda tayyorlangan: oʻsha tizimga oʻtadi. U hozir ishlamasa, matn shu tizimda qoladi va bu aytiladi. */
 async function joinSystem(name) {
@@ -1516,17 +1549,18 @@ async function switchSystem(name) {
     toast(target.local ? `Gapiring hali ishlamaydi: ${target.trouble}. Oʻrnatish buyrugʻini qayta ishga tushiring.` : "Google ovozlari uchun bepul Gemini kaliti kerak: uni .env faylidagi GEMINI_API_KEY ga yozing.", "info", 8000);
     return;
   }
-  try { await useSystem(name); } catch (e) { toast(e.message, "error"); return; }
+  let gone = "";
+  try { gone = await useSystem(name); } catch (e) { toast(e.message, "error"); return; }
   S.check = null;
   $("#preview").pause();
   fault("");
   drawEverything();
   check();
   if (S.result && S.result.demo) { S.result = null; $("#result").hidden = true; showDemo(); }
-  tellLimit();
+  tellLimit(); tellLost(gone);
   say(`${target.local ? "Gapiring" : "Google"} ovozlari tanlandi`);
 }
-const tellLimit = () => { if (S.limit && !S.job && !local()) fault(`Bugungi limit tugagan. Yangi limit soat ${hour(S.limit.until)} da ochiladi.`, true); };
+const tellLimit = () => { if (S.limit && !S.limit.voice && !S.job && !local()) fault(`Bugungi limit tugagan. Yangi limit soat ${hour(S.limit.until)} da ochiladi.`, true); };
 function drawEverything() {
   drawSystems(); drawSpeech(); drawStarts(); drawTools(); if (S.tray) drawTray(); drawVoices(); drawWho(); drawSettings(); drawLexicon(); drawHome(); drawCheck(); onText(); drawRows(true);
 }
@@ -1558,12 +1592,13 @@ function setupSystems() {
 
 /* ====================================================================== ishga tushirish */
 async function connect() {
+  let gone = "";
   $("#offline").hidden = true;
   try {
     await loadStatus();
     const usable = STATUS.engines.filter((e) => e.available);
     if (!STATUS.features.studio) throw new Error("Ovozlashtirish hali sozlanmagan: sayt egasi kalit qoʻshishi kerak.");
-    await useSystem((usable.find((e) => e.name === S.set.engine) || usable.find((e) => e.name === STATUS.default_engine) || usable[0]).name);
+    gone = await useSystem((usable.find((e) => e.name === S.set.engine) || usable.find((e) => e.name === STATUS.default_engine) || usable[0]).name);
     store("shaxsiy", STATUS.personal ? "1" : "");
   } catch (e) {
     const home = (e.code === "offline" || [502, 503, 504].includes(e.status)) && store("shaxsiy");
@@ -1582,7 +1617,7 @@ async function connect() {
   }
   if (running && !S.job) follow(running);
   if (!S.result && !S.job) showDemo();
-  tellLimit();
+  tellLimit(); tellLost(gone);
 }
 async function showDemo() {
   const name = local() ? "gapiring" : "namuna";

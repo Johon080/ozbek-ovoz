@@ -133,8 +133,10 @@ async function voiceOptions(select, engine, selected) {
   if (!engine) { select.innerHTML = `<option value="">Odatdagi ovoz</option>`; return []; }
   const data = await api(`/api/voices?engine=${encodeURIComponent(engine)}`);
   const usual = (engine === STATUS.call_tts.engine && STATUS.call_tts.voice) || data.default;
-  const name = (data.voices.find((v) => v.id === usual) || { name: usual }).name;
-  select.innerHTML = `<option value="">Odatdagi ovoz (${esc(name)})</option>` + voiceOptionsHtml(data.voices, selected);
+  const lost = (id) => ((data.missing || {})[id] ? [{ id, name: data.missing[id], note: "hozir ishlamayapti" }] : []);      // tanlangani jimgina boshqasiga almashmasin
+  const name = [...data.voices.filter((v) => v.id === usual), ...lost(usual).map((v) => ({ name: `${v.name}, ${v.note}` })), { name: usual }][0].name;
+  const enough = [...lost(selected), ...data.voices.filter((v) => !v.own_limit || v.id === selected)];      // kunlik limiti kichik ovoz bitta qoʻngʻiroqqa ham yetmaydi
+  select.innerHTML = `<option value="">Odatdagi ovoz (${esc(name)})</option>` + voiceOptionsHtml(enough, selected);
   return data.voices;
 }
 

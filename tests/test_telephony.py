@@ -198,6 +198,26 @@ def test_call_session_full_conversation(db, fast_tts):
     assert row["transcript"][1]["text"] == "Assalomu alaykum! Aziz aka bilan gaplashyapmanmi?"   # teglarsiz
 
 
+def test_call_without_a_sound_is_not_reported_as_informed(db, monkeypatch):
+    """Ovoz umuman chiqmagan qo'ng'iroq "xabar berildi" bo'lib yozilmaydi: mijoz hech narsa eshitmagan."""
+    from app.tts import TTSError
+
+    def talk(broken):
+        async def speak(text, engine, voice, rate=8000, speed=1.0):
+            if text in broken:
+                raise TTSError("Bugungi limit tugadi.", "limit_day")
+            return np.zeros(800, np.int16)
+        monkeypatch.setattr(session_mod, "speak_pcm", speak)
+        call = db.create_call("eslatma", "901234567", "Aziz")
+        brain = FakeBrain([(["Assalomu alaykum!", "Ertaga soat uchda kutamiz."], end_call("informed", "Eslatildi"))])
+        asyncio.run(asyncio.wait_for(CallSession(FakeTransport(), db, call, FakeSTT([]), brain=brain).run(), 10))
+        row = db.call(call["id"])
+        return row["outcome"], row["summary"]
+    assert talk(["Assalomu alaykum!", "Ertaga soat uchda kutamiz."]) == ("other", "Texnik xato: ovoz chiqmadi | Eslatildi")
+    assert talk(["Assalomu alaykum!"]) == ("informed", "Eslatildi")
+    assert talk([]) == ("informed", "Eslatildi")
+
+
 def test_barge_in_clears_audio_and_marks_interruption(db, fast_tts):
     call = db.create_call("zapis", "901234567")
     brain = FakeBrain([(["Salom, qaysi xizmat kerak?"], None), (["Tushundim."], end_call("other", "-"))])

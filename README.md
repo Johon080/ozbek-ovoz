@@ -4,7 +4,8 @@ Oʻzbek tilida gapiradigan ovoz studiyasi va telefon agenti. Bitta serverda:
 
 - **Ovoz studiyasi.** Matnni ravon oʻzbekcha ovozga aylantiradi. Avval ovoz tizimi, keyin uning ovozi va uslubi tanlanadi:
   - **Gapiring** (kompyuterning oʻzida, bepul, cheksiz, internetsiz): F1 ayol va M1 erkak ovozi, 43 xil uslub va ohang; yoniga Saida ayol ovozi (Silero).
-  - **Google** (internet orqali, kunlik limiti bor): 30 ta ovoz va 10 ta personaj, 19 xil ohang (pichirlab, baqirib, kulib, yigʻlab ...), 10 xil tovush.
+  - **Google** (internet orqali, kunlik limiti bor): 30 ta ovoz va 10 ta personaj, yana 7 ta diktor va 6 ta jonli suhbat ovozi, 19 xil ohang (pichirlab, baqirib, kulib, yigʻlab ...), 10 xil tovush.
+  - **Ikki xil talaffuz.** «Diktorcha»: yozilganidek, adabiy, aniq. «Toshkentcha»: jonli suhbatdagidek, «men ham» emas, «manam» deydi.
   - Ikkalasida: dialog va har bir qatorga alohida ovoz, uslub, tezlik; talaffuz lugʻati; aniq pauzalar; ovoz toni va tembr; fon tovushi, effekt va musiqa alohida trekda; kerakli soniyaga sigʻdirish; MP3, WAV, Telegram uchun OGG va SRT subtitr. Bitta gapni qayta oʻqitish mumkin, qolgani oʻzgarmaydi. Loyihalar saqlanadi va qayta ochiladi. Sahifa oʻzbek va rus tilida.
 - **Ovozni tinglab tekshirish.** Google audiolari foydalanuvchiga berilishidan oldin nutqni tanish modeliga eshittiriladi: soʻz tushib qolgan yoki buzilgan gap qayta oʻqitiladi.
 - **Suhbatdosh agent.** Claude asosida: qarzni muloyim eslatadi, qabulga yozadi (zapis), uchrashuvni eslatadi, sayt mehmonlariga javob beradi. Mijozning gapini tushunadi, savolga javob beradi, natijani saqlaydi.
@@ -95,7 +96,7 @@ Hech bir model 100% xatosiz emas. Raqam, sana va summalar «Qanday oʻqiladi» q
 | Dvigatel | Kalit | Emotsiyalar | Klonlash | Qachon tanlash kerak |
 |---|---|---|---|---|
 | Gapiring va Saida | kerak emas | 43 ta uslub, kulgi | yoʻq | Oʻz kompyuterida bepul va cheksiz: diktor, reklama, ertak, telefon matnlari |
-| Gemini TTS | `GEMINI_API_KEY` | haqiqiy | yoʻq | Pichirlash, baqirish, yigʻlash, 30 ta ovoz va 10 ta personaj |
+| Gemini TTS | `GEMINI_API_KEY` | haqiqiy | yoʻq | Diktor ovozlari, pichirlash, baqirish, yigʻlash, 30 ta ovoz va 10 ta personaj |
 | ElevenLabs v3 | `ELEVENLABS_API_KEY` | eng ifodali | ha | Oʻz ovozingizni klonlash, mijoz gapini tanish |
 | Aisha / VoiceLab | `AISHA_API_KEY` | qisman (kayfiyat) | oʻz kabinetida | VoiceLab.uz ovozlari, rasmiy API orqali |
 | Edge (Madina, Sardor) | kerak emas | faqat taqlid | yoʻq | Oddiy oʻqish, eʼlon |
@@ -106,7 +107,7 @@ Shaxsiy kompyuterda faqat Gapiring va Google koʻrinadi, boshqasi `ENABLED_ENGIN
 
 ## Tayyor namunalar
 
-Bosh sahifadagi 8 ta namuna (reklama, video, dialog, hikoya, multfilm, tabrik, yangilik, avtojavob), 30 ta ovoz, 10 ta personaj, 19 ohang va 10 tovushning har birida tinglash tugmasi bor. Ular oldindan yozib qoʻyilgan (`static/namuna`), shuning uchun eshitish Google limitini sarflamaydi. Namunadan boshlash uchun kartani bosing: matn va ovoz tayyor qoʻyiladi, oʻzingiznikiga almashtirasiz.
+Bosh sahifadagi 8 ta namuna (reklama, video, dialog, hikoya, multfilm, tabrik, yangilik, avtojavob), 30 ta ovoz, 10 ta personaj, 13 ta diktor va suhbat ovozi, 19 ohang va 10 tovushning har birida tinglash tugmasi bor. Ular oldindan yozib qoʻyilgan (`static/namuna`), shuning uchun eshitish Google limitini sarflamaydi. Namunadan boshlash uchun kartani bosing: matn va ovoz tayyor qoʻyiladi, oʻzingiznikiga almashtirasiz.
 
 ## Emotsiya teglari
 
@@ -135,13 +136,32 @@ Bir lahzalik tovushlar: `[kulgi]`, `[yengil kulgi]`, `[qiqirlash]`, `[xorsinib]`
 
 Raqamlar, sanalar, summalar va telefon raqamlari avtomatik soʻz bilan oʻqiladi: «1 250 000 soʻm» → «bir million ikki yuz ellik ming soʻm», «20-dekabr» → «yigirmanchi dekabr», foiz, vaqt, oʻlchov birligi va qisqartmalar ham. Studiyada «Qanday oʻqiladi» qatorida koʻrinadi, xato boʻlsa oʻz lugʻatingizga toʻgʻrisini yozib qoʻyasiz. Telefon raqami guruhlab oʻqiladi: «+998 90 123 45 67» → «plyus toʻqqiz yuz toʻqson sakkiz, toʻqson, yuz yigirma uch, qirq besh, oltmish yetti».
 
+**Talaffuz: Diktorcha yoki Toshkentcha.** Yozilishi va aytilishi bir xil emas. Matn ustidagi tanlov ikkalasini beradi:
+
+| Yozilgani | Diktorcha | Toshkentcha |
+|---|---|---|
+| Men ham keldim, menga ayting. | oʻzidek | Manam keldim, manga ayting. |
+| Doʻstlar sovgʻa olyapti. | oʻzidek | Doʻstla sovgʻa olvotti. |
+| Bizning narxlarimiz qanday? | oʻzidek | Bizni narxlarimiz qanaqa? |
+
+«Diktorcha» reklama, yangilik, taqdimot va eʼlonga mos: professional diktorlar matnni yozilganidek oʻqiydi. «Toshkentcha» bloger, doʻstona reklama va dialogga mos. Son, summa, sana va telefon raqamlari ikkalasida ham bir xil, oʻzgarmaydi. Nima qanday aytilishi «Qanday oʻqiladi» qatorida oldindan koʻrinadi; yoqmagan soʻzni oʻz lugʻatingizga yozasiz, lugʻat hamma qoidadan ustun.
+
 **Dialog.** Qatorlarni `Ism: gap` koʻrinishida yozing: sayt suhbat ekanini oʻzi taniydi va har bir ismga mos ovoz tanlaydi (Malikaga ayol, Aliga erkak, Boboga keksa ovoz). Ovozni almashtirish uchun ism ustiga bosing. Sozlamalarda oʻchirib qoʻyish ham mumkin.
 
 **Video uchun.** «Ovozlashtirish» dan keyin MP3 yoki WAV va SRT subtitrni yuklab oling. Fon musiqasini yuklasangiz, u ovoz ostiga qoʻshiladi va gapirilayotganda pasayadi. «Davomiylik» da kerakli soniyani yozsangiz, nutq shunga sigʻdiriladi. Ish serverda bajariladi: sahifani yopsangiz ham toʻxtamaydi.
 
 **Qancha saqlanadi, chegarasi qancha.** Oʻz kompyuteringizda son, belgi va soat boʻyicha chegara yoʻq: uzun matn boʻlaklab oʻqiladi, yangi matnlar navbatga turadi. Audiolar 5 GB gacha saqlanadi (`RENDER_STORE_MB`), toʻlsa eng eskisi oʻchadi. Internetdagi saytda audio 14 kun turadi (`RENDER_KEEP_DAYS`), har bir mehmon faqat oʻzinikini koʻradi, loyihalari esa oʻz brauzerida saqlanadi.
 
-**Google limiti.** Bepul kalitda har bir model kuniga 10 ta soʻrov beradi (bitta soʻrovga taxminan 1 500 belgi sigʻadi). Asosiy modelning limiti tugasa, sayt zaxira modelga oʻtadi va buni yozib qoʻyadi. Koʻp ishlatilsa, toʻlovli kalit oling. Bepul kalitga yuborilgan matnni Google oʻz mahsulotlarini yaxshilash uchun ishlatishi mumkin: maxfiy matn yubormang.
+**Google limiti.** Bepul kalitda har bir model kuniga 10 ta soʻrov beradi (bitta soʻrovga taxminan 1 500 belgi sigʻadi). Asosiy modelning limiti tugasa, sayt zaxira modelga oʻtadi va buni yozib qoʻyadi. Koʻp ishlatilsa, toʻlovli kalit oling. Bir nechta kalit yozilsa (vergul bilan), soʻrovlar ularga teng taqsimlanadi. Bepul kalitga yuborilgan matnni Google oʻz mahsulotlarini yaxshilash uchun ishlatishi mumkin: maxfiy matn yubormang.
+
+## Diktor ovozlari
+
+Google tizimidagi 7 ta diktor («Teleyangilik diktori», «TV reklama diktori», «Hujjatli film diktori» …) va 6 ta jonli suhbat ovozi yozma tavsifdan yaratilgan. Ular haqiqiy odamning ovozi emas va hech kimning yozuvidan klonlanmagan. Bunday ovoz faqat oʻzini yaratgan Google kaliti bilan oʻqiydi, shuning uchun:
+
+- sayt ularni kalitlaringizdan oʻzi topadi, topilmaganini roʻyxatda koʻrsatmaydi;
+- kunlik limiti kichikroq: u oʻzini yaratgan bitta kalitniki, shu kalitdagi boshqa ovozlar bilan umumiy. Tugasa, «Ayol ovozlari» va «Erkak ovozlari» qolgan kalitlar bilan ishlayveradi;
+- tanlangan diktor vaqtincha topilmasa, oʻrniga jimgina boshqa odam oʻqimaydi: sahifa buni aytadi, tanlovingiz va tayyor audiolar joyida qoladi. Telefon agenti esa jim qolmasin deb odatdagi ovozda gapiradi;
+- kalitlar almashsa yoki muddati (taxminan bir yil) tugasa, `python -m app.tts.diktor_yarat` buyrugʻi yetishmayotganlarini qayta yaratadi (bepul kalitda ham boʻladi). Undan keyin saytni qayta yoqing: ochiq turgan sayt roʻyxatni olti soatda bir yangilaydi.
 
 ## Ovoz klonlash
 
@@ -226,12 +246,15 @@ Oʻz kompyuteringizda kalit kerak emas. Parol yoki `API_KEY` qoʻyilgan serverda
 | `GET /api/v1/downloads/{id}.mp3` (`.wav`, `.ogg`, `.srt`) | Tayyor fayl |
 | `GET /api/models`, `POST` va `DELETE /api/models/{nomi}` | Lokal modellar: holati, yuklab olish, oʻchirish |
 | `POST /api/check` | Matnni oldindan tekshirish: soʻzlovchilar, xato teglar, sonlar qanday oʻqilishi, taxminiy davomiylik |
+| `POST /api/jobs`, `GET /api/jobs/{id}` | Sahifaning oʻzi ishlatadigan navbat: hamma sozlama, qisman qayta oʻqitish |
 | `POST /api/tts`, `POST /api/tts/full` | Kutib turib MP3 yoki havola, SRT va `audio_base64` olish |
 | `GET /api/voices` | Hamma tizimlarning ovozlari, har birida `engine` nomi (`?engine=gemini` — bittasiniki) |
 | `POST /api/agent/chat` | Agent bilan bitta xabar almashish |
 | `POST /api/campaigns`, `GET /api/calls` | Kampaniya, qoʻngʻiroqlar va natijalar |
 
 `engine` yozilmasa, sayt uni ovoz nomidan aniqlaydi: `Kore` — Google, `f1` — Gapiring. Ovoz ham yozilmasa, F1 oʻqiydi (Gapiring oʻrnatilmagan boʻlsa, roʻyxatdagi keyingi tizim).
+
+Talaffuz: `"talaffuz": "diktor"` yoki `"toshkent"`. Yozilmasa, hammasi avvalgidek oʻqiladi.
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/synthesis -H "Content-Type: application/json" \
@@ -284,6 +307,7 @@ app/
   config.py          .env sozlamalari
   emotions.py        ohang va tovush teglari
   normalize.py       raqam, sana, summani soʻzga aylantirish
+  talaffuz.py        ikki xil talaffuz: diktorcha va toshkentcha
   audio.py           ffmpeg, aralashtirish, effektlar, μ-law, ovoz faolligini aniqlash
   tts/               Gapiring, Saida, Gemini, ElevenLabs, Aisha, Edge
   stt/               ElevenLabs Scribe, Gemini

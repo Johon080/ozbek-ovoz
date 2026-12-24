@@ -286,7 +286,7 @@ def name_alone(line: str) -> str:
 
 
 def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | None = None,
-                 dialect: Dialect | None = None, voices: dict[str, str] | None = None) -> Script:
+                 dialect: Dialect | None = None, voices: dict[str, str] | None = None, gone: frozenset[str] | set[str] = frozenset()) -> Script:
     """Matnni bo'laklarga ajratadi.
 
     dialog=True bo'lsa, "Ism: gap" ko'rinishidagi qatorlar shu ism ovozida o'qiladi.
@@ -294,7 +294,8 @@ def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | Non
     [balandlik +3] ham shunday.
     Tushunilmagan teg hech qachon ovozga yuborilmaydi: `unknown` ro'yxatiga yoziladi, foydalanuvchiga aytiladi.
 
-    voices - [ovoz: ...] da yozsa bo'ladigan nomlar: {"m1": "m1", "kore": "Kore"}.
+    voices - [ovoz: ...] da yozsa bo'ladigan nomlar: {"m1": "m1", "kore": "Kore"}; gone - bulardan hozir ishlamayotganlari:
+    aniq yozilsa taniladi, lekin xato yozilgan nom o'rniga taklif qilinmaydi.
     """
     script = Script()
     own_styles, voices = dialect.styles if dialect else {}, voices or {}
@@ -364,7 +365,7 @@ def parse_script(text: str, dialog: bool = False, known_speakers: set[str] | Non
                 if found:
                     voice = found
                 else:
-                    near = difflib.get_close_matches(fold(setting[2]), list(voices), 1, 0.6)
+                    near = difflib.get_close_matches(fold(setting[2]), [n for n, v in voices.items() if v not in gone], 1, 0.6)
                     script.unknown.append({"tag": f"[{inner}]", "line": line_no,
                                            "suggest": f"ovoz: {voices[near[0]]}" if near else ""})
             elif setting and setting[1].lower() == "effekt":

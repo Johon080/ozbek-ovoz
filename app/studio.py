@@ -22,6 +22,7 @@ import uuid
 import zipfile
 import zlib
 from collections import Counter
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
@@ -45,7 +46,7 @@ from .tts import (DEFAULT_ENGINE, ENGINES, Plan, Render, Stock, TTSError, get_en
                   reading_changes, render, reuse)
 from .tts.base import RATE, TTSEngine
 from .tts.render import breather
-from .tts.gemini import PACE, clock, limited_until, make_runs
+from .tts.gemini import MADE, PACE, day_over, limit_over, make_runs
 from .web import STATIC, asset, client_ip, read_limited
 
 log = logging.getLogger("ozbek-ovoz.studio")
@@ -266,7 +267,7 @@ async def _prepare(req: TTSRequest) -> tuple[Plan, list]:
                        .replace(",", " "), "text")
     if not engine.local:                                    # shu kompyuterdagi model yuklanmagan bo'lsa ham matnni tekshirsa bo'ladi
         engine.ready(None)
-    voices = await engine.voices()
+    voices = await engine.voices() + engine.missing()       # hozir yo'q diktor ham taniladi: o'rniga jimgina boshqa odam o'qimasin
     default = await engine.default_voice()
     known = {v.id for v in voices}
     voice = req.voice if req.voice and (req.voice in known or req.engine not in ("gemini", "gapiring")) else default
@@ -293,6 +294,25 @@ def _old_lines(req: JobRequest) -> list[dict]:
     return old.get("lines") or [] if was and all(getattr(req, k) == getattr(was, k) for k in READING) else []
 
 
+def _chain(rid: str | None) -> Iterator[str]:
+    """Audio va u nimadan yangilangan bo'lsa, o'shalar: eng yangisidan boshlab."""
+    seen: set[str] = set()
+    while rid and rid not in seen and len(seen) < CHAIN and (meta := library.meta(rid)):
+        seen.add(rid)
+        yield rid
+        rid = meta.get("base")
+
+
+def _read_before(base: str | None, want: set[str]) -> set[str]:
+    """Shu gaplardan qaysilarining ovozi oldingi audiolarda bor: ular qayta o'qilmaydi (_pieces ham shu yerlardan oladi)."""
+    have: set[str] = set()
+    for rid in _chain(base):
+        have |= want & {k for keys in library.keys(rid) for k in keys}
+        if have == want:
+            break
+    return have
+
+
 async def _pieces(req: JobRequest, plan: Plan) -> tuple[Stock, set[str], list[dict]]:
     """Oldingi audiodan olinadigan gaplar. Unda yo'q gap undan ham oldingi variantlardan qidiriladi."""
     lines = _old_lines(req)
@@ -302,16 +322,12 @@ async def _pieces(req: JobRequest, plan: Plan) -> tuple[Stock, set[str], list[di
         return [], redo, lines
     want = {u.key for u in plan.units} - redo
     stock: Stock = []
-    rid, seen = req.base, set()
-    while rid and want and rid not in seen and len(seen) < CHAIN:
-        meta = library.meta(rid)
-        seen.add(rid)
-        if not meta:
+    for rid in _chain(req.base):
+        if not want:
             break
         if any(want & set(keys) for keys in library.keys(rid)):
             stock += await library.stock(rid)
             want -= {k for keys, _ in stock for k in keys}
-        rid = meta.get("base")
     return stock, redo, lines
 
 
@@ -497,16 +513,17 @@ async def api_voices(engine: str = ""):
         except TTSError:
             default = voices[0]["id"]
     return {"engine": eng.info(), "voices": voices, "default": default, "styles": eng.styles(sample), "presets": eng.presets(),
+            "missing": {v.id: v.name for v in eng.missing()},          # saqlangan loyihada bo'lishi mumkin: sahifa ismini aytadi
             "speech": eng.dialect.speech if eng.dialect else {},      # uslub tanlanmaganda talaffuzga qarab qaysi biri ishlashi
             "names": tone_names(eng.dialect), "sounds": eng.sounds(sample), "examples": examples("gmisol-" if eng.local else "misol-")}
 
 
-def limit_state() -> dict | None:
-    """Google'ning bugungi limiti butunlay tugagan bo'lsa - qachon ochiladi."""
-    models = [m for m in (settings.GEMINI_TTS_MODEL, settings.GEMINI_TTS_FALLBACK) if m]
-    waits = [limited_until(m) for m in models]
-    if waits and all(w > time.time() + 300 for w in waits):
-        return {"until": min(waits)}
+def limit_state(voices: Iterable[str] = ("",)) -> dict | None:
+    """Google'ning bugungi limiti butunlay tugagan bo'lsa - qachon ochiladi. Faqat bitta diktorning kaliti tugagan bo'lsa, "voice" da
+    o'sha diktor: qolgan ovozlar ishlayveradi."""
+    for voice in voices:
+        if until := day_over(voice):
+            return {"until": until} | ({"voice": voice} if voice in MADE and not day_over() else {})
     return None
 
 
@@ -514,22 +531,28 @@ def limit_state() -> dict | None:
 async def api_check(req: JobRequest, request: Request):
     """Matn yozilayotganda: so'zlovchilar va ularga tanlangan ovoz, xato teglar, sonlar qanday o'qilishi, davomiyligi."""
     check_limiter.check(client_ip(request))
-    limit = limit_state() if req.engine == "gemini" else None
+    limit = lambda *voices: limit_state(("", *voices)) if req.engine == "gemini" else None  # noqa: E731
     try:
         plan, _ = await _prepare(req)
     except TTSError as e:
         return {"problem": str(e), "code": e.code, "units": 0, "seconds": 0, "roles": [], "unknown": [], "changes": [],
-                "dialog": False, "fresh": 0, "chars": len(req.text), "limit": limit, "cannot": [], "weak": [], "flat": [], "needs": []}
+                "dialog": False, "fresh": 0, "chars": len(req.text), "limit": limit(), "cannot": [], "weak": [], "flat": [], "needs": [], "lost": []}
     options, engine = req.options(), get_engine(req.engine)
     changes = await asyncio.to_thread(reading_changes, req.text, options["read_numbers"], options["lexicon"], engine.dialect, req.talaffuz)
-    out = {"problem": "", "chars": len(req.text), "units": len(plan.units),
+    have = _read_before(req.base, {u.key for u in plan.units})
+    left = list(dict.fromkeys(u.voice for u in plan.units if u.key not in have))      # hali o'qilmagan gaplarning ovozlari
+    problem, code, lost = "", "", []
+    for voice in left if not engine.local else ():                             # lokal model yuklanmagani "needs" da aytiladi
+        try:
+            engine.ready(req.model, voice)
+        except TTSError as e:
+            problem, code = problem or str(e), code or e.code
+            lost += [voice] if e.code == "voice" else []
+    out = {"problem": problem, "code": code, "chars": len(req.text), "units": len(plan.units),
            "seconds": round(spoken_seconds(plan, engine) / req.tempo(), 1),
            "dialog": plan.dialog, "roles": [vars(r) for r in plan.roles], "unknown": plan.unknown, "cannot": plan.cannot, "weak": plan.weak, "flat": plan.flat,
-           "changes": changes[:200], "fresh": len(plan.units), "limit": limit,
-           "needs": engine.lacking({u.voice for u in plan.units}, req.model)}
-    if req.base:
-        have = {k for keys in library.keys(req.base) for k in keys}
-        out["fresh"] = sum(1 for u in plan.units if u.key not in have)
+           "changes": changes[:200], "fresh": sum(u.key not in have for u in plan.units), "limit": limit(*left),
+           "needs": engine.lacking({u.voice for u in plan.units}, req.model), "lost": lost}
     return out
 
 
@@ -564,10 +587,9 @@ async def api_start(req: JobRequest, request: Request, owner: str = Depends(visi
     need = [i for i, c in enumerate(reuse(plan.units, stock, redo, engine.local)) if c is None]
     for voice in {plan.units[i].voice for i in need}:
         engine.ready(req.model, voice)
-    limited = limit_state() if req.engine == "gemini" else None
-    if need and limited:
-        raise TTSError(f"Bugungi limit tugadi. Yangi limit soat {clock(limited['until'])} da ochiladi.",
-                       "limit_day", limited["until"])
+    limited = limit_state(plan.units[i].voice for i in need) if req.engine == "gemini" else None
+    if limited:
+        raise TTSError(limit_over(limited["until"], limited.get("voice", "")), "limit_day", limited["until"])
     if same := _place(owner, address, req):                                    # tayyorlanguncha yana bosilgan bo'lishi mumkin
         return job_view(same)
     if need and req.engine == "gemini":
@@ -836,7 +858,8 @@ async def _once(req: TTSRequest, request: Request) -> Render:
     start_limiter.check(address)
     plan, _ = await _prepare(req)
     engine, scene = get_engine(req.engine), req.scene()
-    engine.ready(req.model, plan.voice)
+    for voice in {u.voice for u in plan.units}:
+        engine.ready(req.model, voice)
     spend(engine, address, plan.chars)
     async with _turn(req.text):
         return await render(req.text, req.engine, plan.voice, speed=req.tempo(), seconds=req.seconds, **scene, **req.options())
@@ -923,7 +946,7 @@ async def start() -> None:
         for f in (settings.DATA_DIR / "sahna").glob("*-*.wav"):
             f.unlink(missing_ok=True)
     _cleaner = asyncio.create_task(_hourly())
-    _warmers[:] = [asyncio.create_task(_warm(e)) for e in ENGINES.values() if e.local]
+    _warmers[:] = [asyncio.create_task(_warm(e)) for e in ENGINES.values()]
 
 
 _warmers: list[asyncio.Task] = []

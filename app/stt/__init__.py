@@ -79,10 +79,10 @@ class GeminiSTT(STTEngine):
             body = {"contents": [{"role": "user", "parts": [audio, {"text": STT_PROMPT}]}],
                     "generationConfig": {"temperature": 0}}
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        from ..tts.gemini import gemini_post
+        from ..tts.gemini import gemini_post, hide_keys
         status, payload = await gemini_post(url, body)
         if status >= 400:
-            log.error("Gemini STT xatosi (%s): %s", status, str(payload)[:300])
+            log.error("Gemini STT xatosi (%s): %s", status, hide_keys(payload)[:300])
             raise STTError("Google hozir band. Birozdan keyin qayta gapiring." if status in (429, 500, 503)
                            else "Nutqni tanib bo\u02bblmadi. Qayta gapirib ko\u02bbring.")
         words, text = [], []

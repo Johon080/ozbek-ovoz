@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
+import json
 import logging
 import re
 import time
@@ -32,6 +34,7 @@ from .base import EMPTY, RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSErr
 
 log = logging.getLogger("ozbek-ovoz.gemini")
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+VOICES_API = "https://generativelanguage.googleapis.com/v1beta/voices?pageSize=50"
 
 # (ism, jins, tavsif, nimaga mos)
 VOICES = [
@@ -98,6 +101,26 @@ CHARACTERS: dict[str, tuple] = {
                   "an animated cartoon character, playful, exaggerated and funny", 5.0, False,
                   "kulgili, ingichka", "multfilm video"),
 }
+# Yaratilgan diktorlar. Haqiqiy odam ovozi emas: Google'ning o'zi tavsifga qarab yasagan. Bunday ovoz FAQAT o'zini yaratgan
+# kalit bilan o'qiydi, shuning uchun id si kodda yo'q: server uni kalitlardan so'rab topadi (find_made). Topilmagani ro'yxatda
+# ko'rinmaydi: boshqa kalit bilan o'rnatilgan saytda bu guruhlar bo'lmaydi.
+# Google'dagi nomi (display_name) -> (nom, jins, tavsif, nimaga mos, yoshi, tembri, guruh)
+DIKTORLAR, SUHBAT = "Diktorlar", "Jonli suhbat ovozlari"
+MADE: dict[str, tuple[str, str, str, str, str, str, str]] = {
+    "yangilik-erkak": ("Teleyangilik diktori (erkak)", "erkak", "jiddiy, ishonchli", "yangilik taqdimot", "orta", "o\u02bbrta", DIKTORLAR),
+    "yangilik-ayol": ("Teleyangilik diktori (ayol)", "ayol", "tiniq, vazmin", "yangilik taqdimot", "orta", "o\u02bbrta", DIKTORLAR),
+    "tosh-diktor-ayol": ("Diktor (ayol)", "ayol", "iliq, ravon", "reklama yangilik taqdimot", "yosh", "o\u02bbrta", DIKTORLAR),
+    "tosh-diktor-erkak": ("Diktor (erkak)", "erkak", "ishonchli, ravon", "reklama yangilik taqdimot", "orta", "o\u02bbrta", DIKTORLAR),
+    "reklama-ayol": ("TV reklama diktori (ayol)", "ayol", "samimiy, jonli", "reklama video", "yosh", "o\u02bbrta", DIKTORLAR),
+    "reklama-erkak": ("TV reklama diktori (erkak)", "erkak", "kuchli, salobatli", "reklama video", "orta", "yo\u02bbg\u02bbon", DIKTORLAR),
+    "hujjatli-erkak": ("Hujjatli film diktori", "erkak", "vazmin, salobatli", "hikoya taqdimot", "katta", "yo\u02bbg\u02bbon", DIKTORLAR),
+    "radio-qiz": ("Radio boshlovchisi (qiz)", "ayol", "quvnoq, jonli", "podkast video reklama", "yosh", "o\u02bbrta", SUHBAT),
+    "radio-yigit": ("Radio boshlovchisi (yigit)", "erkak", "quvnoq, jonli", "podkast video reklama", "yosh", "o\u02bbrta", SUHBAT),
+    "tosh-qiz": ("Toshkentlik qiz", "ayol", "yengil, quvnoq", "video dialog", "yosh", "ingichka", SUHBAT),
+    "tosh-yigit": ("Toshkentlik yigit", "erkak", "samimiy, jonli", "video dialog", "yosh", "o\u02bbrta", SUHBAT),
+    "tosh-katta-ayol": ("Katta yoshli ayol", "ayol", "iliq, mehribon", "hikoya tabrik dialog", "katta", "o\u02bbrta", SUHBAT),
+    "tosh-katta-erkak": ("Katta yoshli erkak", "erkak", "bosiq, yumshoq", "hikoya podkast dialog", "katta", "yo\u02bbg\u02bbon", SUHBAT),
+}
 # Shu ohangda gap necha barobar cho'ziladi: audioni gaplarga bo'lishda kerak
 PACE = {"pichirlab": 1.15, "gamgin": 1.25, "sokin": 1.3, "yiglab": 1.3, "hikoya": 1.15, "sekin": 1.4, "charchab": 1.5,
         "kinoya": 1.3, "jiddiy": 1.1, "mehribon": 1.1, "baqirib": 1.1, "tez": 0.7}
@@ -107,13 +130,21 @@ PACE = {"pichirlab": 1.15, "gamgin": 1.25, "sokin": 1.3, "yiglab": 1.3, "hikoya"
 TEMPO = {"tez": (0.5, 0.74), "sekin": (1.3, 1.7)}
 
 # ====================================================================== kalitlar va limitlar
-_key_index = 0                                       # oxirgi ishlagan kalit
+_key_index: dict[str, int] = {}                      # model -> navbatdagi kalit: so'rovlar teng taqsimlanadi, hech birining limiti erta tugamaydi
 _rest: dict[tuple[str, str], float] = {}             # (model yoki "*", kalit) -> shu vaqtgacha so'ralmaydi
 
 
 def gemini_keys() -> list[str]:
     """GEMINI_API_KEY bir nechta kalit bo'lishi mumkin: vergul yoki bo'sh joy bilan ajratiladi."""
-    return [k for k in re.split(r"[,\s]+", settings.GEMINI_API_KEY or "") if k]
+    return list(dict.fromkeys(k for k in re.split(r"[,\s]+", settings.GEMINI_API_KEY or "") if k))      # takrori hisoblanmaydi
+
+
+def hide_keys(message: object) -> str:
+    """Google xatosida kalitning o'zi yozilgan bo'lishi mumkin ("Consumer 'api_key:...' has been suspended"): u jurnalga chiqmaydi."""
+    out = str(message)
+    for n, key in enumerate(gemini_keys(), 1):
+        out = out.replace(key, f"{n}-kalit")
+    return re.sub(r"\bAIza[\w-]{8,}|(?<=api_key:)(?!\d+-kalit)[\w.-]{8,}", "kalit", out)
 
 
 def limit_reset(now: float | None = None) -> float:
@@ -129,30 +160,36 @@ def _limit_until(payload: object) -> float:
     return time.time() + (min(float(m[1]), 60) + 0.5 if m else 20)
 
 
+def _reason(payload: object) -> str:
+    """Google javobidagi xato matni."""
+    err = payload.get("error") if isinstance(payload, dict) else None
+    return str(err.get("message") or "") if isinstance(err, dict) else str(payload)
+
+
 def _model_of(url: str) -> str:
     m = re.search(r"/models/([^:/]+):", url)
     return m[1] if m else url
 
 
-def _accepted() -> list[str]:
-    """Google rad etmagan (401/403 qaytarmagan) kalitlar."""
+def _accepted(only: str = "") -> list[str]:
+    """Google rad etmagan (401/403 qaytarmagan) kalitlar. only - faqat shu kalit."""
     now = time.time()
-    return [k for k in gemini_keys() if _rest.get(("*", k), 0) <= now]
+    return [k for k in ([only] if only else gemini_keys()) if _rest.get(("*", k), 0) <= now]
 
 
-def limited_until(model: str) -> float:
-    """Hamma yaroqli kalit shu model uchun band bo'lsa - qachongacha; bo'sh kalit bo'lsa 0."""
+def limited_until(model: str, only: str = "") -> float:
+    """Hamma yaroqli kalit (only berilsa, faqat o'sha) shu model uchun band bo'lsa - qachongacha; bo'sh kalit bo'lsa 0."""
     now = time.time()
-    waits = [_rest.get((model, k), 0) for k in _accepted()]
+    waits = [_rest.get((model, k), 0) for k in _accepted(only)]
     return min(waits) if waits and all(w > now for w in waits) else 0
 
 
-async def gemini_post(url: str, body: dict, wait: float = 60, each: float = 90) -> tuple[int, object]:
+async def gemini_post(url: str, body: dict, wait: float = 60, each: float = 90, only: str = "") -> tuple[int, object]:
     """So'rov yuboradi. Limiti tugagan (429) yoki rad etilgan (401/403) kalit o'z vaqtigacha chetda turadi,
     vaqtinchalik xatoda (5xx, tarmoq) qisqa kutib qayta urinadi. wait - daqiqalik limitni kutish chegarasi,
-    each - bitta javobni kutish chegarasi: Google band paytda so'rov javobsiz osilib qolishi mumkin."""
-    global _key_index
-    keys = gemini_keys()
+    each - bitta javobni kutish chegarasi: Google band paytda so'rov javobsiz osilib qolishi mumkin.
+    only - faqat shu kalit bilan (yaratilgan diktor ovozi boshqa kalitda ishlamaydi)."""
+    keys = [only] if only else gemini_keys()
     if not keys:
         raise TTSError("Google kaliti sozlanmagan", "no_key")
     sess, model = await http(), _model_of(url)
@@ -160,18 +197,20 @@ async def gemini_post(url: str, body: dict, wait: float = 60, each: float = 90) 
     trouble, give_up = 0, time.monotonic() + wait
     while True:
         now = time.time()
-        order = [keys[(_key_index + i) % len(keys)] for i in range(len(keys))]
-        accepted = _accepted()
+        order = [keys[(_key_index.get(model, 0) + i) % len(keys)] for i in range(len(keys))]
+        accepted = _accepted(only)
         if not accepted:
             return 403, refused
         free = [k for k in order if k in accepted and _rest.get((model, k), 0) <= now]
         if not free:                                    # yaroqlilari limitda: rad etilgan kalit kutishga xalaqit bermaydi
-            pause = max(0.0, limited_until(model) - now)
+            pause = max(0.0, limited_until(model, only) - now)
             if time.monotonic() + pause > give_up:
                 return 429, limited
             await asyncio.sleep(pause + 0.1)
             continue
         key = free[0]
+        if not only:
+            _key_index[model] = (keys.index(key) + 1) % len(keys)
         try:
             async with sess.post(url, json=body, headers={"x-goog-api-key": key, "Content-Type": "application/json"},
                                  timeout=aiohttp.ClientTimeout(total=each, connect=15)) as r:
@@ -181,9 +220,11 @@ async def gemini_post(url: str, body: dict, wait: float = 60, each: float = 90) 
             status, payload = 504, {"error": {"message": f"{each:.0f} soniyada javob kelmadi"}}
         except (aiohttp.ClientError, ValueError) as e:
             status, payload = 503, {"error": {"message": f"tarmoq xatosi: {type(e).__name__}", "network": True}}
+        if only and status == 403 and "voice" in _reason(payload).lower():
+            return status, payload                      # shu ovozga tegishli xato: kalitning o'zi ishlayveradi
         if status in (401, 403) or (status == 400 and "API key" in str(payload)):
             if _rest.get(("*", key), 0) <= now:
-                log.warning("Google %d-kalitni rad etdi (%s)", keys.index(key) + 1, status)
+                log.warning("Google %d-kalitni rad etdi (%s)", gemini_keys().index(key) + 1 if key in gemini_keys() else 0, status)
             _rest[("*", key)], refused = time.time() + 6 * 3600, payload
         elif status == 429:
             _rest[(model, key)], limited = _limit_until(payload), payload
@@ -191,30 +232,137 @@ async def gemini_post(url: str, body: dict, wait: float = 60, each: float = 90) 
             trouble += 2 if status == 504 else 1
             if trouble >= 4:
                 return status, payload
-            _key_index = (keys.index(key) + 1) % len(keys)
             await asyncio.sleep(min(1.5 * 2 ** (trouble - 1), max(0.0, give_up - time.monotonic())))
         else:
-            _key_index = keys.index(key)
             return status, payload
+
+
+# ====================================================================== yaratilgan diktorlarni topish
+_made: dict[str, tuple[str, str]] = {}               # diktor -> (kaliti, Google'dagi id si)
+_made_for: list[str] = []                            # shu kalitlar bilan topilgan
+_made_next = 0.0                                     # ro'yxat keyin qachon so'raladi
+_made_task: asyncio.Task | None = None
+
+
+def _made_file():
+    return settings.DATA_DIR / "diktorlar.json"
+
+
+def _mark(key: str) -> str:
+    """Kalitning belgisi: faylda kalitning o'zi turmaydi."""
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def _recall() -> dict[str, tuple[str, str]]:
+    """O'tgan safar topilganlari: server qayta yoqilgan payt Google javob bermasa ham diktorlar ro'yxatdan yo'qolmaydi."""
+    try:
+        keys = {_mark(k): k for k in gemini_keys()}
+        rows = json.loads(_made_file().read_text(encoding="utf-8"))
+        return {name: (keys[mark], vid) for name, (mark, vid) in rows.items() if name in MADE and mark in keys}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+async def _made_by(key: str) -> dict[str, tuple[str, str]]:
+    """Shu kalit bilan yaratilgan diktorlar: Google egasining ovozlarini ro'yxat boshida beradi."""
+    if not _accepted(key):                                         # Google bu kalitni rad etgan: ovozi ham o'qimaydi
+        return {}
+    sess = await http()
+    async with sess.get(VOICES_API, headers={"x-goog-api-key": key}, timeout=aiohttp.ClientTimeout(total=15, connect=8)) as r:
+        if r.status in (401, 403) or r.status == 400 and "API key" in str(await r.json(content_type=None)):      # kalitning o'zi yaroqsiz
+            return {}
+        if r.status != 200:
+            raise ValueError(f"javob {r.status}")
+        rows = (await r.json(content_type=None)).get("voices") or []
+    return {v["display_name"]: (key, v["id"]) for v in rows if v.get("type") == "prompted" and v.get("display_name") in MADE
+            and re.fullmatch(r"voice_\w{4,40}", v.get("id") or "")}
+
+
+async def _search_made(keys: list[str]) -> None:
+    global _made, _made_next
+    found = await asyncio.gather(*map(_made_by, keys), return_exceptions=True)
+    new: dict[str, tuple[str, str]] = {}
+    for key, got in zip(keys, found):
+        if isinstance(got, BaseException):                         # javob kelmadi: oldin topilgani joyida qoladi
+            log.info("diktorlar ro'yxati kelmadi: %s", type(got).__name__)
+            got = {n: where for n, where in _made.items() if where[0] == key}
+        for name, where in got.items():
+            new.setdefault(name, where)
+    missed = any(isinstance(g, BaseException) for g in found)
+    _made, _made_next = new, time.time() + (300 if missed else 6 * 3600)
+    try:
+        if new != _recall():
+            _made_file().write_text(json.dumps({n: [_mark(k), vid] for n, (k, vid) in new.items()}), encoding="utf-8")
+    except OSError:
+        log.info("diktorlar ro'yxati diskka yozilmadi")
+
+
+async def find_made() -> dict[str, tuple[str, str]]:
+    """Hozir ishlaydigan diktorlar. Ro'yxat fonda yangilanadi; faqat hali hech narsa ma'lum bo'lmasa, Google'ning javobi bir oz kutiladi."""
+    global _made, _made_for, _made_next, _made_task
+    keys = gemini_keys()
+    if keys != _made_for:                                          # server endi yoqildi yoki egasi kalitlarni almashtirdi
+        _made_for, _made_next = keys, 0.0
+        _made = _recall()
+        if _made_task:
+            _made_task.cancel()
+        _made_task = None
+    if keys and time.time() >= _made_next and (_made_task is None or _made_task.done()):
+        _made_task = asyncio.create_task(_search_made(keys))
+    if keys and not _made and not _made_next and _made_task:
+        await asyncio.wait({_made_task}, timeout=4)
+    return _made
+
+
+def own_key(voice: str) -> str:
+    """Yaratilgan diktor ovozining kaliti; boshqa ovozlar uchun bo'sh (ular istalgan kalit bilan o'qiydi)."""
+    if voice not in MADE:
+        return ""
+    if voice not in _made:
+        raise TTSError(f"«{MADE[voice][0]}» ovozi hozir ishlamayapti. Boshqa ovozni tanlang.", "voice")
+    return _made[voice][0]
+
+
+def day_over(voice: str = "") -> float:
+    """Kunlik limit asosiy modelda ham, zaxirasida ham tugagan bo'lsa - qachon ochiladi, aks holda 0. Limit ovozniki emas, kalitniki:
+    diktor faqat o'z kaliti bilan o'qiydi, shuning uchun boshqa kalitlar bo'sh bo'lsa ham u to'xtashi mumkin."""
+    only = _made.get(voice, ("",))[0]
+    waits = [limited_until(m, only) for m in (settings.GEMINI_TTS_MODEL, settings.GEMINI_TTS_FALLBACK) if m]
+    return min(waits) if waits and all(w > time.time() + 300 for w in waits) else 0
+
+
+def limit_over(until: float, voice: str = "") -> str:
+    """Kunlik limit tugagani haqidagi xabar. Faqat diktorning kaliti tugagan bo'lsa, istalgan kalit bilan o'qiydigan ovozlar aytiladi."""
+    if voice in MADE and not day_over():
+        return (f"«{MADE[voice][0]}» ovozining bugungi limiti tugadi. Yangi limit soat {clock(until)} da ochiladi. "
+                "Hozircha «Ayol ovozlari» yoki «Erkak ovozlari» dan birini tanlang.")
+    return f"Bugungi limit tugadi. Yangi limit soat {clock(until)} da ochiladi."
 
 
 def clock(ts: float) -> str:
     return datetime.fromtimestamp(ts, ZoneInfo(settings.TIMEZONE)).strftime("%H:%M")
 
 
-def _explain(status: int, payload: object, model: str) -> TTSError:
+def _explain(status: int, payload: object, model: str, voice: str = "") -> TTSError:
     """Texnik xatoni foydalanuvchi tushunadigan gapga aylantiradi (tafsiloti jurnalda qoladi)."""
-    err = payload.get("error") if isinstance(payload, dict) else None
-    detail = (err or {}).get("message", "") if isinstance(err, dict) else str(payload)
-    log.error("Gemini TTS xatosi (%s, %s): %s", model, status, str(detail)[:300])
+    global _made_next
+    err, detail = payload.get("error") if isinstance(payload, dict) else None, _reason(payload)
+    about_voice = "voice" in detail.lower()
+    log.error("Gemini TTS xatosi (%s, %s): %s", model, status, hide_keys(detail)[:300])
     if status == 429:
-        until = limited_until(model) or time.time() + 30
+        until = limited_until(model, _made.get(voice, ("",))[0]) or time.time() + 30
         if until - time.time() > 600:
-            return TTSError(f"Bugungi limit tugadi. Yangi limit soat {clock(until)} da ochiladi.", "limit_day", until)
+            return TTSError(limit_over(until, voice), "limit_day", until)
         if until - time.time() > 90:                               # kunlik limit yangilanishiga oz qoldi
             left = round((until - time.time()) / 60 + 0.5)
             return TTSError(f"Google limiti tugadi. {left} daqiqadan keyin qayta bosing.", "limit_minute", until)
         return TTSError("Google hozir band. Yarim daqiqadan keyin qayta bosing.", "limit_minute", until)
+    if status == 404 and not about_voice and "model" in detail.lower():       # modelning o'zi yo'q: ovoz aybdor emas, zaxira model sinab ko'riladi
+        return TTSError("Google bu ovoz modelini hozir bermayapti. Birozdan keyin qayta bosing.", "busy")
+    if voice in MADE and (status in (401, 403, 404) or status == 400 and about_voice):      # ovoz o'chirilgan, muddati tugagan yoki kaliti yaroqsiz
+        _made.pop(voice, None)
+        _made_next = 1.0                                           # ro'yxat navbatdagi so'rovda yangilanadi
+        return TTSError(f"«{MADE[voice][0]}» ovozi hozir ishlamayapti. Boshqa ovozni tanlang.", "voice")
     if status in (401, 403):
         return TTSError("Google kalitlari ishlamayapti. Sayt egasi kalitni yangilashi kerak.", "no_key")
     if status >= 500:
@@ -284,6 +432,8 @@ def build_body(run: list[Unit], ids: list[int]) -> dict:
             parts.append({"text": text, **({"speechMetadata": meta} if meta else {})})
 
     def config(v: str) -> dict:
+        if own_key(v):
+            return {"voice": _made[v][1]}
         name = CHARACTERS[v][2] if v in CHARACTERS else v if v in PLAIN else "Kore"
         return {"prebuiltVoiceConfig": {"voiceName": name}}
 
@@ -307,8 +457,10 @@ def _audio_of(payload) -> tuple[bytes, str, str]:
         return b"", "", "buzuq javob"
 
 
-async def request_audio(body: dict, wait: float = 90, fast: bool = False) -> tuple[np.ndarray, str]:
-    """(audio int16 24 kHz, model). Asosiy modelning kunlik limiti tugasa, zaxira model ishlatiladi."""
+async def request_audio(body: dict, wait: float = 90, fast: bool = False, voice: str = "") -> tuple[np.ndarray, str]:
+    """(audio int16 24 kHz, model). Asosiy modelning kunlik limiti tugasa, zaxira model ishlatiladi.
+    voice - yaratilgan diktor ovozi: faqat o'z kaliti bilan so'raladi."""
+    only = own_key(voice)
     models = [m for m in (settings.GEMINI_TTS_MODEL, settings.GEMINI_TTS_FALLBACK) if m]
     if fast:
         models.reverse()
@@ -318,13 +470,13 @@ async def request_audio(body: dict, wait: float = 90, fast: bool = False) -> tup
     for n, model in enumerate(models):
         last = n == len(models) - 1
         for attempt in range(3):
-            until = limited_until(model)
+            until = limited_until(model, only)
             if until - time.time() > wait and not last:           # bugunga tugagan: behuda so'ramaymiz
-                error = _explain(429, {}, model)
+                error = _explain(429, {}, model, voice)
                 break
-            status, payload = await gemini_post(API.format(model=model), body, wait, each)
+            status, payload = await gemini_post(API.format(model=model), body, wait, each, only)
             if status >= 400:
-                error = _explain(status, payload, model)
+                error = _explain(status, payload, model, voice)
                 break
             data, mime, reason = _audio_of(payload)
             if data:
@@ -337,13 +489,19 @@ async def request_audio(body: dict, wait: float = 90, fast: bool = False) -> tup
             if reason in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"):
                 raise TTSError("Google bu matnni o\u02bbz qoidalariga ko\u02bbra o\u02bbqimadi. Matnni o\u02bbzgartirib ko\u02bbring.", "refused")
             error = TTSError("Google audio qaytarmadi. Qayta bosing yoki matnni bo\u02bblaklarga ajrating.", "busy")
-        if error and error.code in ("no_key", "refused", "network"):
+        if error and error.code in ("no_key", "refused", "network", "voice"):
             break
     raise error or TTSError("Google audio qaytarmadi. Qayta bosing.", "busy")
 
 
 # ====================================================================== dvigatel
 LICENSE = "Google Gemini API shartlari"
+
+
+def _made_voice(name: str) -> Voice:
+    title, sex, note, tags, age, tone, group = MADE[name]
+    return Voice(name, title, sex, note, tone=tone, group=group, tags=tags.split(), license=LICENSE, age=age,
+                 model="Gemini TTS, tavsifdan yaratilgan", own_limit=True)
 
 
 class GeminiEngine(TTSEngine):
@@ -358,8 +516,22 @@ class GeminiEngine(TTSEngine):
     def available(self) -> bool:
         return bool(gemini_keys())
 
+    def info(self) -> dict:
+        return super().info() | {"announcers": sum(MADE[n][6] == DIKTORLAR for n in _made), "talkers": sum(MADE[n][6] == SUHBAT for n in _made)}
+
+    async def warm(self) -> None:
+        await find_made()
+
+    async def close(self) -> None:
+        if _made_task:
+            _made_task.cancel()
+
     def owns(self, voice: str) -> bool:
-        return voice in CHARACTERS or any(voice == v[0] for v in VOICES)
+        return voice in PLAIN or voice in CHARACTERS or voice in MADE
+
+    def ready(self, model: str | None, voice: str = "") -> None:
+        super().ready(model, voice)
+        own_key(voice)
 
     async def voices(self) -> list[Voice]:
         out = [Voice(n, n, g, d, tone=_tone(n, g), group="Ayol ovozlari" if g == "ayol" else "Erkak ovozlari",
@@ -367,7 +539,11 @@ class GeminiEngine(TTSEngine):
         # Personaj - Google ovoziga berilgan rol (uslub va ton), alohida odam ovozi emas
         out += [Voice(cid, c[0], c[1], c[6], group="Personajlar", tags=c[7].split(), real=False, license=LICENSE, age=_AGES.get(cid, ""))
                 for cid, c in CHARACTERS.items()]
-        return out
+        made = await find_made()
+        return out + [_made_voice(n) for n in MADE if n in made]
+
+    def missing(self) -> list[Voice]:
+        return [replace(_made_voice(n), here=False) for n in MADE if n not in _made]
 
     def presets(self) -> list[dict]:
         return preset_list(False)
@@ -378,6 +554,13 @@ class GeminiEngine(TTSEngine):
 
     async def default_voice(self) -> str:
         return "Kore"
+
+    async def phone_voice(self, voice: str) -> str:
+        """Diktor hozir o'qiy olmasa (topilmadi yoki kalitining kunlik limiti tugagan), mijoz jimlik eshitmasin: odatdagi ovoz gapiradi."""
+        if voice not in MADE:
+            return voice
+        await find_made()                                          # qo'ng'iroqda ro'yxat ochilmaydi: diktor shu yerda qidiriladi
+        return voice if voice in _made and not day_over(voice) else await self.default_voice()
 
     # ------------------------------------------------------------------ studiya
     async def speak(self, units: list[Unit], on_done=None, check: bool = True) -> list[Clip]:
@@ -447,9 +630,13 @@ class GeminiEngine(TTSEngine):
                     out.append(i)
         return out
 
+    @staticmethod
+    def _bound(voice: str) -> dict:
+        return {"voice": voice} if voice in MADE else {}
+
     async def _take(self, ids: list[int], units: list[Unit], check: bool) -> list[Clip]:
         run = [units[i] for i in ids]
-        pcm, model = await request_audio(build_body(run, ids))
+        pcm, model = await request_audio(build_body(run, ids), **self._bound(run[0].voice))
         x = to_float(pcm)
         texts = [u.text for u in run]
         moods = {u.emotion for u in run}
@@ -488,10 +675,12 @@ class GeminiEngine(TTSEngine):
             last = seg.emotion
         if not units:
             return []
+        if voice in MADE:                                          # qo'ng'iroqda ro'yxat ochilmaydi: diktor shu yerda qidiriladi
+            await find_made()
         body = build_body(units, list(range(len(units))))
         letters = len(listen.letters(" ".join(u.text for u in units)))
         for _ in range(2):
-            pcm, _model = await request_audio(body, wait=20, fast=True)
+            pcm, _model = await request_audio(body, wait=20, fast=True, **self._bound(voice))
             if letters / 32 <= len(pcm) / RATE <= letters / 4 + 8:  # uzilgan yoki takrorlangan bo'lsa qayta so'raymiz
                 break
         ch = CHARACTERS.get(voice)

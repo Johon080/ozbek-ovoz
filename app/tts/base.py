@@ -22,7 +22,7 @@ class TTSError(RuntimeError):
 
     def __init__(self, message: str, code: str = "engine", until: float | None = None):
         super().__init__(message)
-        self.code = code          # text | limit_day | limit_minute | busy | network | refused | no_key | model | engine
+        self.code = code          # text | limit_day | limit_minute | busy | network | refused | no_key | model | voice | engine
         self.until = until        # limit qachon ochiladi (unix vaqt)
 
 
@@ -54,11 +54,18 @@ class Voice:
     plain: bool = False         # bitta uslubda o'qiydi: ohang va tovush belgilari bu ovozda ishlamaydi
     here: bool = True           # False - modeli hali yuklab olinmagan: dialogda o'zi tanlanmaydi
     model: str = ""             # model nomi, tizimning asosiy modelidan boshqa bo'lsa
+    own_limit: bool = False     # faqat bitta kalit bilan o'qiydi: kunlik limiti kichik, telefon agentiga yetmaydi
+
+    @property
+    def gone(self) -> bool:
+        """Diktor bor edi, lekin hozir topilmayapti (missing): matnda taniladi, taklif qilinmaydi."""
+        return self.own_limit and not self.here
 
     def as_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "gender": self.gender, "note": self.note, "cloned": self.cloned,
                 "tone": self.tone, "group": self.group, "tags": self.tags, "real": self.real, "base": self.base,
-                "license": self.license, "age": self.age, "plain": self.plain, "here": self.here, "model": self.model}
+                "license": self.license, "age": self.age, "plain": self.plain, "here": self.here, "model": self.model,
+                "own_limit": self.own_limit}
 
 
 @dataclass
@@ -162,6 +169,15 @@ class TTSEngine:
 
     async def voices(self) -> list[Voice]:
         return []
+
+    def missing(self) -> list[Voice]:
+        """Shu dvigatelniki, lekin hozir o'qiy olmaydigan ovozlar. Ro'yxatda ko'rinmaydi; matnda so'ralsa taniladi va
+        o'rniga jimgina boshqa odam o'qimaydi: ready() xato beradi, tayyor audiosi esa ochilaveradi."""
+        return []
+
+    async def phone_voice(self, voice: str) -> str:
+        """Telefonda shu ovoz o'rniga hozir kim gapiradi: odatda o'zi."""
+        return voice
 
     async def default_voice(self) -> str:
         vs = await self.voices()

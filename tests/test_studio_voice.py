@@ -576,7 +576,7 @@ def google(monkeypatch):
         async def http(): return g
         monkeypatch.setattr(gemini, "http", http)
         monkeypatch.setattr(gemini.settings, "GEMINI_API_KEY", keys)
-        monkeypatch.setattr(gemini, "_key_index", 0)
+        monkeypatch.setattr(gemini, "_key_index", {})
         monkeypatch.setattr(gemini, "_rest", {})
         return g
     return setup
@@ -626,7 +626,7 @@ def test_expired_key_does_not_blame_the_text(google):
     g = google(lambda model, key: (400, old) if key == "k1" else (200, GOOD))
     for _ in range(2):
         run(gemini.request_audio({"contents": [{"parts": [{"text": "salom"}]}]}))
-    assert [k for _, k in g.used] == ["k1", "k2", "k2"]
+    assert [k for _, k in g.used] == ["k1", "k2", "k3"]          # keyingi so'rov navbatdagi kalitga: limitlar teng sarflanadi
     google(lambda model, key: (400, old))
     with pytest.raises(TTSError) as e:
         run(gemini.request_audio({"contents": [{"parts": [{"text": "salom"}]}]}))

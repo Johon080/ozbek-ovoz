@@ -265,7 +265,8 @@ progress::-moz-progress-bar { background: var(--ishkor); }
 .voice .hear { color: var(--ishkor); }
 .voice .hear:disabled { color: var(--line-strong); cursor: default; }
 .voice .take-it { flex: 1; min-width: 0; min-height: 62px; border: 0; background: none; text-align: left; color: var(--ink); cursor: pointer; padding: 8px 4px; font: 400 16px/1.3 var(--font-body); display: grid; gap: 1px; align-content: center; }
-.voice .take-it b { font-weight: 600; }
+.voice .take-it b { font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.voice .take-it .badge { margin-left: 0; }
 .voice .take-it span { font-size: 15px; }
 .voice .take-it small { font-size: 13px; line-height: 1.35; color: var(--muted); }
 .voice.on { background: var(--cobalt-soft); }

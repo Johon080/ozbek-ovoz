@@ -485,7 +485,7 @@ def test_asterisk_endpoints(client):
 
 
 def test_gemini_key_rotation(monkeypatch):
-    """Birinchi kalit limiti tugasa (429), keyingisiga o'tadi va o'shani eslab qoladi."""
+    """Birinchi kalit limiti tugasa (429), keyingisiga o'tadi, qolgan so'rovlar bo'sh kalitlarga teng taqsimlanadi."""
     import asyncio
     from app.tts import gemini
 
@@ -506,12 +506,12 @@ def test_gemini_key_rotation(monkeypatch):
 
     monkeypatch.setattr(gemini, "http", fake_http)
     monkeypatch.setattr(gemini.settings, "GEMINI_API_KEY", "k1, k2,k3")
-    monkeypatch.setattr(gemini, "_key_index", 0)
+    monkeypatch.setattr(gemini, "_key_index", {})
     monkeypatch.setattr(gemini, "_rest", {})
     assert gemini.gemini_keys() == ["k1", "k2", "k3"]
-    assert asyncio.run(gemini.gemini_post("u", {}))[0] == 200
-    assert asyncio.run(gemini.gemini_post("u", {}))[0] == 200
-    assert used == ["k1", "k2", "k2"]
+    for _ in range(4):
+        assert asyncio.run(gemini.gemini_post("u", {}))[0] == 200
+    assert used == ["k1", "k2", "k3", "k2", "k3"]
 
 
 def test_gemini_phone_line_retries_cut_audio(monkeypatch):

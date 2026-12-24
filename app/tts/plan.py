@@ -92,8 +92,9 @@ def cast(names: list[str], given: dict[str, str], default: str, voices: list[Voi
                 mine = known[default].gender if default in known else ""
                 sex = {"ayol": "erkak", "erkak": "ayol"}.get(before, mine)
             order = ([default] if default in known and known[default].gender == sex else []) + CAST.get(sex, [])
-            own = [v.id for v in voices if v.gender == sex and v.real and v.here and not v.id.startswith("@")]
-            order += own + [v.id for v in voices if v.gender == sex and v.base] + [v.id for v in voices if v.real and v.here]
+            free = [v for v in voices if v.here and not v.own_limit]           # kunlik limiti kichik ovozni faqat odamning o'zi tanlaydi
+            own = [v.id for v in free if v.gender == sex and v.real and not v.id.startswith("@")]
+            order += own + [v.id for v in voices if v.gender == sex and v.base] + [v.id for v in free if v.real]
             pick = next((v for v in order if v in known and v not in used), own[0] if own else default)
         used.add(pick)
         out.append(Role(name, pick))
@@ -190,7 +191,8 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
     lexicon = _words(text, lexicon, dialect)
     names = find_dialog(text)
     on = bool(names) if dialog is None else dialog
-    script = parse_script(text, on, set(names), dialect, voice_names(voices))   # ovozi tanlanmagan so'zlovchi ham topiladi: ismi o'qilib ketmaydi
+    # ovozi tanlanmagan so'zlovchi ham topiladi: ismi o'qilib ketmaydi
+    script = parse_script(text, on, set(names), dialect, voice_names(voices), {v.id for v in voices if v.gone})
     plan = Plan(unknown=script.unknown, voice=default, dialog=on)
     plan.roles = cast(script.speakers, speakers or {}, default, voices) if on else []
     voice_of = {r.name: r.voice for r in plan.roles}

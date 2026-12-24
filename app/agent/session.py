@@ -78,6 +78,7 @@ class CallSession:
         self.last_activity = time.monotonic()
         self.silence_prompts = 0
         self.user_spoke = False
+        self.said = self.unsaid = 0                       # aytilgan va ovozi chiqmagan gaplar
 
     # ------------------------------------------------------------------ kiruvchi audio
     def on_audio(self, pcm: np.ndarray) -> None:
@@ -117,10 +118,12 @@ class CallSession:
                     pcm = await speak_pcm(sentence, self.tts_engine, self.tts_voice, rate=self.t.rate)
                 except Exception as e:  # ovoz serveri xatosi: jumlani o'tkazib yuboramiz
                     log.error("TTS failed: %s", e)
+                    self.unsaid += 1
                     continue
                 if turn <= self.drop_turn or self.closed:
                     continue
                 await self.t.send_audio(pcm)
+                self.said += 1
                 self.last_activity = time.monotonic()
             finally:
                 self.synthesizing = False
@@ -217,5 +220,7 @@ class CallSession:
         if self.ctx.notes:
             summary = (summary + " | " if summary else "") + "; ".join(self.ctx.notes)
         outcome = self.ctx.outcome or ("hung_up" if self.user_spoke else "no_response")
+        if self.unsaid and not self.said:                          # mijoz hech narsa eshitmagan: "xabar berildi" deb yozilmaydi
+            outcome, summary = "other", " | ".join(p for p in ("Texnik xato: ovoz chiqmadi", summary) if p)
         self.db.update_call(self.ctx.call_id, status="completed", outcome=outcome, summary=summary,
                             transcript=self.transcript, duration=round(self._elapsed(), 1))

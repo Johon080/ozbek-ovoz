@@ -136,6 +136,7 @@ class FakeStudio:
 
     def __init__(self):
         self.bodies, self.models = [], []
+        self.asked: list[str] = []            # har so'rov qaysi yaratilgan diktor ovozi uchun ("" - oddiy ovoz)
         self.drop: dict[int, str] = {}        # so'rov raqami -> shu so'rovda aytilmay qoladigan so'z
         self.swap: dict[int, tuple[str, str]] = {}      # so'rov raqami -> (so'z, o'rniga aytiladigani)
         self.heard: dict[int, list] = {}
@@ -143,9 +144,10 @@ class FakeStudio:
         self.slow = 0.0                       # javobgacha kutish, soniya
         self.fail: Exception | None = None
 
-    async def request(self, body, wait=90, fast=False):
+    async def request(self, body, wait=90, fast=False, voice=""):
         n = len(self.bodies)
         self.bodies.append(body)
+        self.asked.append(voice)
         if self.fail:
             raise self.fail
         if self.slow:
@@ -232,6 +234,16 @@ def local(monkeypatch, tmp_path):
                         lambda folder, text, pace, seed: model.say(text, "saida", engine.default_style, pace, seed, threading.Event()))
     monkeypatch.setattr(engine.speaker, "quality", "")
     return model
+
+
+@pytest.fixture(autouse=True)
+def no_made_voices(monkeypatch):
+    """Yaratilgan diktorlar ro'yxati Google'dan so'raladi: testlar tarmoqqa chiqmaydi (tests/test_diktorlar.py o'z soxtasini qo'yadi)."""
+    async def nobody(key):
+        return {}
+    monkeypatch.setattr(gemini, "_made_by", nobody)
+    for name, value in (("_made", {}), ("_made_for", []), ("_made_next", 0.0), ("_made_task", None)):
+        monkeypatch.setattr(gemini, name, value)
 
 
 @pytest.fixture(autouse=True)

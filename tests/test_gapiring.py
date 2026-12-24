@@ -463,7 +463,7 @@ def test_interrupted_download_needs_room_only_for_the_rest(hub, monkeypatch):
 
 def test_model_that_did_not_arrive_is_asked_for_again(hub, monkeypatch):
     """Sayt yoqilgan payt model sayti band bo'lsa (503), ovoz server qayta yoqilguncha o'chiq qolmaydi."""
-    greeted = []
+    greeted, first = [], {}
     monkeypatch.setattr(g, "AGAIN", [0.002] * 200)
     monkeypatch.setattr(ENGINE, "_trouble", "")
     monkeypatch.setattr(ENGINE, "store", hub.store)
@@ -471,6 +471,8 @@ def test_model_that_did_not_arrive_is_asked_for_again(hub, monkeypatch):
     monkeypatch.setattr(settings, "GAPIRING_MODELS", ["yengil", "saida"])
 
     async def greet(q):
+        if not greeted:
+            first.update(hub.store.errors)                                              # keyin qayta so'ralayotganda xato yozuvi vaqtincha o'chib turadi
         greeted.append((q, bool(hub.store.folder(q))))
     monkeypatch.setattr(ENGINE, "_greet", greet)
     hub.status = 503
@@ -479,7 +481,7 @@ def test_model_that_did_not_arrive_is_asked_for_again(hub, monkeypatch):
         task = asyncio.create_task(ENGINE.warm())
         while len(greeted) < 3:                                                         # ikki marta behuda so'raldi
             await asyncio.sleep(0.01)
-        assert "503" in hub.store.errors["yengil"] and "503" in hub.store.errors["saida"]
+        assert "503" in first["yengil"] and "503" in first["saida"]
         hub.status = 0
         await asyncio.wait_for(task, 10)
     hub.run(work)

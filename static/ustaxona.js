@@ -7,7 +7,7 @@ const PACES = [["", "Oddiy tezlik"], ["sekin", "Sekin"], ["tez", "Tez"], ["0.8",
 const GAINS = [["", "Balandlik"], ["baland", "Baland"], ["balandroq", "Balandroq"], ["pastroq", "Pastroq"], ["past", "Past"]];
 const R = { from: "", draft: null, playing: -1, order: () => 0 };
 /* Qatorlar shulardan chiziladi: biri oʻzgarsa, qayta chiziladi */
-const rowsKey = () => JSON.stringify([text(), engine(), S.set.voice, S.set.tone, S.set.talaffuz, S.set.dialog, ((S.check && S.check.roles) || []).map((r) => [r.name, roleVoice(r.name)])]);
+const rowsKey = () => JSON.stringify([Til.lang, text(), engine(), S.set.voice, S.set.tone, S.set.talaffuz, S.set.dialog, ((S.check && S.check.roles) || []).map((r) => [r.name, roleVoice(r.name)])]);
 
 function optionList(items, chosen) {
   return items.map(([value, label, , own]) => `<option value="${esc(value)}" ${value === chosen ? "selected" : ""}${own ? " translate=\"no\"" : ""}>${esc(label)}</option>`).join("");
@@ -28,7 +28,10 @@ function rowHtml(line, i) {
   const x = readLine(line), who = speakerOf(x);
   const role = S.set.dialog && who && ((S.check && S.check.roles) || []).some((r) => plain(r.name) === plain(who));
   const main = voiceOf(S.set.voice) || { name: "" }, own = role ? voiceOf(roleVoice(who)) : null;
-  const voices = [["", role ? `${who}: ${own ? own.name : ""}` : `Umumiy: ${main.name}`, "", role], ...S.voices.map((v) => [v.id, `${v.name}${v.real === false ? " (effekt)" : ""}`, v.group])];
+  // rolning ismi tarjima qilinmaydi, ovozning nomi esa shu yerda tarjima boʻladi
+  const voices = [["", role ? `${who}: ${own ? Til.say(own.name) : ""}` : `Umumiy: ${main.name}`, "", role], ...S.voices.map((v) => [v.id, `${v.name}${v.real === false ? " (effekt)" : ""}`, v.group])];
+  const voice = x.voice && sameVoice(x.voice), lost = x.voice && !voice && Object.entries(missing()).find((m) => m.some((n) => plain(n) === plain(x.voice)));
+  if (x.voice && !voice) voices.splice(1, 0, [x.voice, lost ? `${lost[1]}: hozir ishlamayapti` : `${x.voice}: bu tizimda yoʻq`]);
   const usual = usualTone();
   const tones = [["", `Umumiy: ${toneName(S.set.tone || (usual && usual.key)) || "oddiy"}`], ...S.tones.map((t) => [t.write, t.group ? cap(t.write) : t.label, t.group])];
   const tone = x.tone && sameTone(x.tone);
@@ -40,7 +43,7 @@ function rowHtml(line, i) {
   const color = THREADS[(role ? S.check.roles.findIndex((r) => plain(r.name) === plain(who)) : R.order(i)) % 4];
   return `<li class="row-card" data-line="${i}" style="--thread:var(${color})">
       <div class="row-sets">
-        <select data-k="voice" aria-label="Shu qatorning ovozi">${grouped(voices, x.voice ? sameVoice(x.voice) : "")}</select>
+        <select data-k="voice" aria-label="Shu qatorning ovozi">${grouped(voices, x.voice ? voice || x.voice : "")}</select>
         <select data-k="tone" aria-label="Shu qatorning uslubi">${grouped(tones, x.tone ? tone || x.tone : "")}</select>
         <select data-k="pace" aria-label="Shu qatorning tezligi">${optionList(paces, pace)}</select>
         <select data-k="gain" aria-label="Shu qatorning balandligi">${optionList(gains, gain)}</select>
@@ -175,8 +178,8 @@ async function hearRow(card) {
   const d = R.draft = { line: i, state: "wait" };
   rowFace(i, "wait");
   try {
-    let job = await api("/api/jobs", { json: { ...request(), text: line, seconds: null, music_id: null, ambience: null, speakers: { ...cast, ...S.set.cast }, dialog: speakerOf(readLine(line)) && S.set.dialog ? true : null,
-      draft: true, base: S.partial || (S.result && !S.result.demo ? S.result.id : null) } });
+    let job = await api("/api/jobs", { json: { ...request(), text: line, seconds: null, music_id: null, ambience: null, speakers: { ...cast, ...request().speakers }, dialog: speakerOf(readLine(line)) && S.set.dialog ? true : null,
+      draft: true, base: baseId() } });
     d.id = job.id;
     while (R.draft === d && !["done", "error", "stopped"].includes(job.state)) {
       await new Promise((go) => setTimeout(go, 350));
@@ -288,9 +291,10 @@ async function openProject(id) {
     for (const key of Object.keys(DEFAULTS)) if (d.set && typeof d.set[key] === typeof DEFAULTS[key] && !["engine", "per"].includes(key)) set[key] = d.set[key];
     if (d.set && d.set.talaffuz === undefined) set.talaffuz = "";     // talaffuz tanlovi yoʻq paytda saqlangan: audiosi eskicha qoladi
     if (d.set && d.set.music && d.set.music.id) set.music = d.set.music;
-    if (set.voice && !voiceOf(set.voice)) delete set.voice;
+    const gone = dropLost(set);
+    if (!set.voice) delete set.voice;
     if (set.tone && !S.tones.some((t) => t.key === set.tone)) delete set.tone;
-    replaceText(String(d.text || ""), { ...structuredCloneSafe(DEFAULTS), engine: engine(), per: S.set.per, voice: S.set.voice, ...set }, `«${p.name}» ochildi.${away}`, was);
+    replaceText(String(d.text || ""), { ...structuredCloneSafe(DEFAULTS), engine: engine(), per: S.set.per, voice: S.set.voice, ...set }, `«${p.name}» ochildi.${away || gone}`, was);
     S.project = { id: p.id, name: p.name };
     drawEverything(); drawShelf();
     if (d.result && !S.job) { try { showResult(await api(`/api/history/${d.result}`)); } catch (e) { /* audiosi oʻchirilgan: matni va sozlamalari ochildi */ } }
@@ -462,6 +466,7 @@ function drawCredit() {
 /* ====================================================================== */
 function setupWorkshop() {
   setupHome();
+  document.addEventListener("til", () => drawRows());
   const rows = $("#rows");
   rows.addEventListener("input", (e) => { if (e.target.dataset.k === "body") { fitRow(e.target); rowChanged(e.target.closest("li"), "body", e.target.value); } });
   rows.addEventListener("change", (e) => { if (e.target.tagName === "SELECT") rowChanged(e.target.closest("li"), e.target.dataset.k, e.target.value); });
