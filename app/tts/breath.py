@@ -15,7 +15,7 @@ from functools import lru_cache
 import numpy as np
 
 from ..cutter import activity, cut, weight
-from ..listen import NUMBERS, counting
+from ..listen import LARGE, NUMBERS, counting
 from .base import RATE, Unit
 
 PIECE = {"narrator": (280, 340)}                      # bir nafasda: (gaplar shu uzunlikkacha birlashadi, bitta gap shundan uzun bo'lsa bo'linadi)
@@ -48,9 +48,12 @@ WHOLE = {"QQS": "qo\u02bbshilgan qiymat solig\u02bbi", "OAV": "ommaviy axborot v
          "YATT": "yakka tartibdagi tadbirkor", "IIV": "Ichki ishlar vazirligi", "MFY": "mahalla fuqarolar yig\u02bbini",
          "DXM": "davlat xizmatlari markazi", "MIB": "Majburiy ijro byurosi", "SSV": "Sog\u02bbliqni saqlash vazirligi",
          "FVV": "Favqulodda vaziyatlar vazirligi", "XK": "xususiy korxona", "QK": "qo\u02bbshma korxona"}
-# Aytilishi o'sha-o'sha, faqat modelga tushunarli yozuv. "Plyus to'qqiz yuz" o'nta o'qishdan o'ntasida "pl yuz to'qqiz yuz" bo'lib eshitilgan,
-# "plus" yozilsa - uchtasida
-_SPELL = [(re.compile(r"\b(p)lyus\b", re.I), r"\1lus"), (re.compile(r"\b(s)ihat[-\u2013 ]+(?=salomat)", re.I), r"\1ixat "), (re.compile(r"\bINN(?=[a-z]*\b)"), "i en en"), (re.compile(r"\bVIP(?=[a-z]*\b)"), "vip")]
+# Telefon raqami oldidagi "+" aytilmaydi: F1 va M1 "plyus"ni qanday yozilmasin buzadi ("pulus", "pl yuz"), raqamni esa odamlar ham usiz aytadi.
+# "Ming"siz ketma-ket besh va undan ortiq son so'zi bitta son bo'lolmaydi, demak bu telefon raqami
+_DIGIT = "(?:%s)" % "|".join(sorted(set(NUMBERS) - set(LARGE), key=len, reverse=True)).replace("'", "['\u02bb\u02bc\u2018\u2019`]")
+PHONE_PLUS = re.compile(rf"\bplyus\b,?\s+(?=(?:{_DIGIT}\b[\s,.\-]+){{4}}{_DIGIT}\b)", re.I)
+# Aytilishi o'sha-o'sha, faqat modelga tushunarli yozuv
+_SPELL = [(PHONE_PLUS, ""), (re.compile(r"\b(s)ihat[-\u2013 ]+(?=salomat)", re.I), r"\1ixat "), (re.compile(r"\bINN(?=[a-z]*\b)"), "i en en"), (re.compile(r"\bVIP(?=[a-z]*\b)"), "vip")]
 _CAPS = re.compile(r"(?<![\w'\u02bb\u02bc\u2018\u2019`-])(?:[A-Z]['\u02bb\u02bc\u2018\u2019`]?){2,}(?:-(?:[A-Z]['\u02bb\u02bc\u2018\u2019`]?){2,})*(?![\w-])")
 _SMALL = {"bu", "va", "ha", "ne", "na", "shu", "uy", "o'z", "o't", "oq", "oy", "ol", "ber", "et", "ey", "eh", "oh", "u"}
 _FINAL = """rt lt nt st rs rk lk nk nd rd ld rq lq zm sm lm rm ft xt ks ns rf lf rx br dr kr tr mr zr sr hr vr ql kl hl sl qt hm rz rj nj nz bt qs

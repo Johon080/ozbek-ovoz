@@ -3,7 +3,9 @@ import numpy as np
 import pytest
 
 from app.tts import clear
+from app.normalize import normalize
 from app.tts.breath import respell
+from app.tts.ear import words
 from app.tts.base import RATE, Clip, Unit
 from app.tts.render import COMMA, INNER, _hush, assemble
 
@@ -64,8 +66,17 @@ def test_breath_is_not_cut_in_the_middle():
     assert len(_hush(np.zeros(RATE, np.float32))) == RATE
 
 
-def test_plus_before_a_phone_number_does_not_become_a_number():
-    assert respell("Telefon: plyus to\u02bbqqiz yuz.") == "Telefon: plus to\u02bbqqiz yuz." and respell("plyuslari") == "plyuslari"
+def test_plus_is_left_out_only_before_a_phone_number():
+    digits = "to\u02bbqqiz yuz to\u02bbqson sakkiz, to\u02bbqson, yuz yigirma uch, qirq besh, oltmish yetti"
+    assert respell(f"Telefon: plyus {digits}.") == f"Telefon: {digits}."
+    assert respell(normalize("Tel: +7 (495) 123-45-67", True, None)).count("plyus") == 0
+    for text in ("Harorat plyus yigirma besh daraja.", "Foyda plyus bir million ikki yuz ellik ming so\u02bbm.", "Ikki plyus ikki to\u02bbrt bo\u02bbladi."):
+        assert respell(text) == text
+
+
+def test_ear_does_not_ask_for_the_plus_of_a_phone_number():
+    said = "to\u02bbqqiz yuz to\u02bbqson sakkiz to\u02bbqson yuz yigirma uch qirq besh oltmish yetti"
+    assert words(f"Telefon plyus {said}") == words(f"Telefon {said}")
 
 
 # ====================================================================== tiniqlik

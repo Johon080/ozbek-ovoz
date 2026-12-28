@@ -19,6 +19,7 @@ from ..normalize import normalize
 from ..talaffuz import aytilishi
 from .base import RATE
 from .cores import threads, tune
+from .breath import PHONE_PLUS
 from .saida import respell
 
 REPO, REVISION = "OpenVoiceOS-Model-Exports/asr-uz-fastconformer-large-onnx", "45095a411d49d9e17c922640839ec723a9aaf284"
@@ -83,7 +84,7 @@ _ORDINAL = re.compile(r"(?<=\w)(?<!kk)(?<!lt)(?<!tt)inchi\b|(?<=kki|lti|tti|rma)
 def words(text: str) -> list[str]:
     """Solishtiriladigan ko'rinish: brendlar aytilishicha, "-inchi"siz ("26-dekabr"ni model "yigirma olti-dekabr" deb yozadi)."""
     text = re.sub(r"\[[^\]]*\]|<[^>]*>", " ", text)
-    found = (listen.letters(_ORDINAL.sub("", w)) for w in re.split(r"[\s\-\u2013\u2014/]+", _JOINED.sub(" ", respell(text))))
+    found = (listen.letters(_ORDINAL.sub("", w)) for w in re.split(r"[\s\-\u2013\u2014/]+", _JOINED.sub(" ", PHONE_PLUS.sub("", respell(text)))))
     return [w for w in found if w]
 
 
