@@ -11,6 +11,7 @@ from ..audio import to_float
 from ..cutter import activity, silences, weight
 from ..manners import MANNERS
 from ..normalize import normalize
+from . import breath, clear
 from .base import RATE, Clip, Unit
 
 CAPTION = 44                 # subtitr bo'lagi: telefon ekranida ikki qatorga sig'adi
@@ -30,6 +31,35 @@ def rest(style: str | None) -> float:
 def breather(style: str | None) -> float:
     """Sekin uslublarda (diktant, ertak, taskin) lokal model gapdan keyin atigi 0,4 soniya kutadi: eng kam pauza, soniya."""
     return rest(style) if style in MANNERS and rest(style) > 0.6 else 0.0
+
+
+# Ravon nutq pauzalari, soniya. 58 daqiqa diktor yozuvida gaplar orasi odatda 0,24-0,4: ovozlar esa har gapdan keyin 0,5-0,7
+# to'xtardi, "Kunning | asosiy" kabi ibora ichida ham 0,2 gacha. Qisqa gapdan keyin kamroq, uzunidan keyin (nafas olinadi) ko'proq.
+BRISK = (0.15, 0.27)                                   # gapdan keyin: juda qisqa gap, 4 soniyalik va undan uzun gap
+LINE, TURN = 0.04, 0.3                                 # yangi qatorga qo'shiladi; dialogda navbat almashsa
+COMMA, INNER = 0.2, 0.12                               # gap ichida: tinish belgisida va belgisiz joyda ("ikki", "o'ttiz"dagi undosh ham 0,12 gacha jim)
+DIGITS = 0.32                                          # telefon raqami, summa: guruhlar orasi yozib olishga yetsin
+_FREE = re.compile(r"[<\[]|\.{3}|\u2026")              # kulgi, nafas yoki uch nuqta: bu yerda jimlik ataylab
+
+
+def roomy(unit: Unit) -> bool:
+    """Shoshilmaydigan o'qish: ertak, taskin, diktant, "o'ylanib"."""
+    return rest(unit.emotion) > 0.65 or unit.pace == "sekin" or _halting(unit)
+
+
+def _halting(unit: Unit) -> bool:
+    """Bo'lib-bo'lib gapirish uslubning o'zi: diktant va "o'ylanib"."""
+    return (unit.emotion or "").endswith(("-dictation", "-hesitant"))
+
+
+def between(unit: Unit, after: Unit, seconds: float) -> float:
+    """Shu gapdan keyingi eng uzun pauza. seconds - gapning o'zi necha soniya davom etgan."""
+    turn = after.speaker != unit.speaker or after.voice != unit.voice
+    if roomy(unit) or roomy(after):
+        return 0.55 if turn else (1.0 if _halting(unit) else 0.65) * max(rest(unit.emotion), rest(after.emotion))
+    low, high = BRISK
+    most = TURN if turn else low + (high - low) * min(1.0, seconds / 4) + (LINE if after.line != unit.line else 0.0)
+    return most * min(1.0, rest(unit.emotion) / 0.5)                  # shoshilinch uslublarda yana ham qisqa
 
 
 @dataclass
@@ -141,10 +171,33 @@ def _fade(x: np.ndarray, head: float, tail: float) -> np.ndarray:
     return x
 
 
-def _tighten(x: np.ndarray, limit: float) -> tuple[np.ndarray, list[tuple[float, float]]]:
-    """Gap ichidagi keragidan uzun jimlikni qisqartiradi. Qaytaradi: audio va (joyi, olingan vaqt) ro'yxati."""
-    cuts = [(float(a + limit / 2), float(b - a - limit)) for a, b in silences(activity(x, RATE), 200)
-            if b - a > limit + 0.1 and a > 0.1 and b < len(x) / RATE - 0.1]
+def _marked(found: list[tuple[float, float]], places: list[float], length: float) -> set[tuple[float, float]]:
+    """Qaysi jimliklar matndagi tinish belgisiga to'g'ri keladi. places - belgilarning gapdagi o'rni (0..1), length - gap, soniya."""
+    out: set[tuple[float, float]] = set()
+    quiet = sum(b - a for a, b in found)
+    for place in places:
+        near = []
+        for a, b in found:
+            said = a - sum(d - c for c, d in found if d <= a)
+            off = abs(said - place * (length - quiet))
+            if (a, b) not in out and off < 0.25 + 0.1 * length:
+                near.append((b - a - 0.4 * off, (a, b)))
+        if near:
+            out.add(max(near)[1])
+    return out
+
+
+def _tighten(x: np.ndarray, long: float, short: float, places: list[float]) -> tuple[np.ndarray, list[tuple[float, float]]]:
+    """Gap ichidagi keragidan uzun jimlikni qisqartiradi: tinish belgisi turgan joyda long gacha, boshqa joyda short gacha.
+
+    Qaytaradi: audio va (joyi, olingan vaqt) ro'yxati."""
+    found = [q for q in silences(activity(x, RATE), 100) if q[0] > 0.1 and q[1] < len(x) / RATE - 0.1]
+    marked = _marked(found, places, len(x) / RATE)
+    cuts = []
+    for a, b in found:
+        limit = long if (a, b) in marked else short
+        if b - a > limit + 0.02:
+            cuts.append((float(a + limit / 2), float(b - a - limit)))
     if not cuts:
         return x, []
     out, at = [], 0
@@ -155,8 +208,31 @@ def _tighten(x: np.ndarray, limit: float) -> tuple[np.ndarray, list[tuple[float,
     return np.concatenate(out), cuts
 
 
-def assemble(units: list[Unit], clips: list[Clip], lead: int = 0) -> Track:
-    """Gaplarni ketma-ket ulaydi: aniq so'ralgan pauza millisekundigacha, qolganlari tabiiy, lekin cho'zilmagan."""
+def _inside(units: list[Unit]) -> tuple[float, float, list[float]]:
+    """Shu bo'lak ichida qancha jim turish mumkin: belgida, belgisiz joyda va belgilarning o'rni (_tighten uchun)."""
+    text = " ".join(u.text for u in units)
+    if any(map(_halting, units)) or any(u.soft for u in units) or _FREE.search(text):
+        limit = rest(units[0].emotion) + 0.3
+        return limit, limit, []
+    places = [weight(text[:at]) / weight(text) for at in breath.stops_at(text)]
+    if any(map(roomy, units)):
+        return 0.5 * rest(units[0].emotion), 0.2, places
+    return DIGITS if listen.counting(text) > 0.6 else COMMA, INNER, places
+
+
+def _hush(tail: np.ndarray) -> np.ndarray:
+    """Gapdan keyingi jimlik, navbatdagi nafasgacha: pauza qisqarganda nafas yarmidan uzilib, "tiq" etib qolmasin."""
+    on = activity(np.concatenate([np.full(RATE // 2, 0.1, np.float32), tail]), RATE, 48)[50:]
+    quiet = np.flatnonzero(~on)
+    again = np.flatnonzero(on[quiet[0]:]) if len(quiet) else []
+    return tail[:int((quiet[0] + again[0]) * 0.01 * RATE)] if len(again) else tail
+
+
+def assemble(units: list[Unit], clips: list[Clip], lead: int = 0, polish: bool = False) -> Track:
+    """Gaplarni ketma-ket ulaydi: aniq so'ralgan pauza millisekundigacha, qolganlari tabiiy, lekin cho'zilmagan.
+
+    polish - bo'g'iq ovoz tiniqlashtiriladi (clear.py)."""
+    fix = clear.curves(units, clips) if polish else {}
     groups: list[list[int]] = []
     for i, c in enumerate(clips):
         if c.joined and groups:
@@ -181,9 +257,10 @@ def assemble(units: list[Unit], clips: list[Clip], lead: int = 0) -> Track:
     stops: list[tuple[float, float]] = []                          # (gap boshi, gap oxiri): subtitr shu yerda tugaydi
     for n, g in enumerate(groups):
         first, last, clip = units[g[0]], units[g[-1]], clips[g[0]]
-        limit = rest(first.emotion)
         voice, split = to_float(clip.pcm), int(clip.speech * RATE)
-        body, cuts = _tighten(voice[:split], limit + 0.2)
+        if first.voice in fix:
+            voice = clear.apply(voice, fix[first.voice])
+        body, cuts = _tighten(voice[:split], *_inside([units[i] for i in g]))
         low, high = LEVEL.get(first.emotion or "", (-2.5, 2.5))
         off = levels[g[0]] - ref
         gain = 10 ** (((min(max(off, low), high) - off if levels[g[0]] > -50 else 0.0) + first.gain) / 20)
@@ -200,8 +277,11 @@ def assemble(units: list[Unit], clips: list[Clip], lead: int = 0) -> Track:
             after = units[groups[n + 1][0]]
             turn = after.speaker != last.speaker or after.voice != last.voice
             same = bool(clip.breath) and clips[groups[n + 1][0]].breath == clip.breath
-            floor = 0.0 if same else 0.22 if turn or after.line != last.line else 0.08
-            gap = min(max(natural, floor), 0.55 if turn else max(limit, rest(after.emotion)) + (0.2 if same else 0.0))
+            floor = 0.0 if same else 0.2 if turn or after.line != last.line else 0.08
+            most = between(last, after, len(body) / RATE)
+            gap = min(max(natural, floor), most)
+            if natural > gap and not roomy(last):
+                tail = _hush(tail)
         keep = min(len(tail) / RATE, gap)
         sound = _fade(np.concatenate([body, tail[:int(keep * RATE)]]) * gain, 0.006, 0.02)
         out[at:at + len(sound)] = sound

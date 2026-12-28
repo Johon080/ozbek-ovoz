@@ -48,8 +48,9 @@ WHOLE = {"QQS": "qo\u02bbshilgan qiymat solig\u02bbi", "OAV": "ommaviy axborot v
          "YATT": "yakka tartibdagi tadbirkor", "IIV": "Ichki ishlar vazirligi", "MFY": "mahalla fuqarolar yig\u02bbini",
          "DXM": "davlat xizmatlari markazi", "MIB": "Majburiy ijro byurosi", "SSV": "Sog\u02bbliqni saqlash vazirligi",
          "FVV": "Favqulodda vaziyatlar vazirligi", "XK": "xususiy korxona", "QK": "qo\u02bbshma korxona"}
-# Aytilishi o'sha-o'sha, faqat modelga tushunarli yozuv
-_SPELL = [(re.compile(r"\b(s)ihat[-\u2013 ]+(?=salomat)", re.I), r"\1ixat "), (re.compile(r"\bINN(?=[a-z]*\b)"), "i en en"), (re.compile(r"\bVIP(?=[a-z]*\b)"), "vip")]
+# Aytilishi o'sha-o'sha, faqat modelga tushunarli yozuv. "Plyus to'qqiz yuz" o'nta o'qishdan o'ntasida "pl yuz to'qqiz yuz" bo'lib eshitilgan,
+# "plus" yozilsa - uchtasida
+_SPELL = [(re.compile(r"\b(p)lyus\b", re.I), r"\1lus"), (re.compile(r"\b(s)ihat[-\u2013 ]+(?=salomat)", re.I), r"\1ixat "), (re.compile(r"\bINN(?=[a-z]*\b)"), "i en en"), (re.compile(r"\bVIP(?=[a-z]*\b)"), "vip")]
 _CAPS = re.compile(r"(?<![\w'\u02bb\u02bc\u2018\u2019`-])(?:[A-Z]['\u02bb\u02bc\u2018\u2019`]?){2,}(?:-(?:[A-Z]['\u02bb\u02bc\u2018\u2019`]?){2,})*(?![\w-])")
 _SMALL = {"bu", "va", "ha", "ne", "na", "shu", "uy", "o'z", "o't", "oq", "oy", "ol", "ber", "et", "ey", "eh", "oh", "u"}
 _FINAL = """rt lt nt st rs rk lk nk nd rd ld rq lq zm sm lm rm ft xt ks ns rf lf rx br dr kr tr mr zr sr hr vr ql kl hl sl qt hm rz rj nj nz bt qs
@@ -255,6 +256,11 @@ def solid(run: list[Unit]) -> list[list[Unit]]:
 def stops(text: str) -> int:
     """Gap ichida nechta joyda to'xtaladi: vergul, tire, birga yozilgan gaplar orasidagi nuqta."""
     return len(_INNER.findall(text))
+
+
+def stops_at(text: str) -> list[int]:
+    """Shu to'xtaladigan joylarning matndagi o'rni."""
+    return [m.start() for m in _INNER.finditer(text)]
 
 
 def brief(text: str) -> bool:

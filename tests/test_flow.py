@@ -279,7 +279,7 @@ def test_a_breath_keeps_its_own_pauses_and_levels():
     level = lambda track, n: float(np.sqrt((track.pcm[int(track.spans[n][0] * RATE):int(track.spans[n][1] * RATE)] ** 2).mean()))  # noqa: E731
     same = assemble(u, [clip(1, 1.0, 0.05, "a"), clip(0.4, 1.0, 0.7, "a"), clip(1, 1.0, 0.3, "a")])
     gaps = [b[0] - a[1] for a, b in zip(same.spans, same.spans[1:])]
-    assert gaps == pytest.approx([0.05, 0.7], abs=0.02)                                              # modelning pauzasi cho'zilmaydi ham, qisqarmaydi ham
+    assert gaps == pytest.approx([0.05, 0.18], abs=0.02)                                             # qisqasi cho'zilmaydi, 0,7 soniyalik to'xtash esa ravon nutqdagidek
     assert level(same, 1) / level(same, 0) == pytest.approx(0.4, abs=0.08)                           # sekinroq aytilgani sekinroq qoladi
     apart = assemble(u, [clip(1, 1.0, 0.05, ""), clip(0.4, 1.0, 0.7, ""), clip(1, 1.0, 0.3, "")])
     assert apart.spans[1][0] - apart.spans[0][1] > 0.075 and level(apart, 1) / level(apart, 0) > 0.5

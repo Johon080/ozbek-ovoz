@@ -217,7 +217,7 @@ async def render(text: str, engine_name: str = "gemini", voice: str | None = Non
         if plain:
             music, ambience = None, None
         ready_clips = clips if plain else await engine.finish(units, clips, *((pitch, timbre) if timbre is not None else ()))
-        track = await asyncio.to_thread(assemble, units, ready_clips, plan.lead)
+        track = await asyncio.to_thread(assemble, units, ready_clips, plan.lead, not plain)
         if timbre is not None or plain:
             pitch = 0.0
         if seconds:

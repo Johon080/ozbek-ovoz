@@ -375,8 +375,10 @@ def test_captions_follow_the_words(studio, monkeypatch):
     monkeypatch.setattr(gemini, "request_audio", request)
     r = run(render("Bugun havo juda yaxshi.\nSizni albatta kutamiz.\nYetkazib berish butun shahar bo'ylab bepul.\n"
                    "Do'konimizda kiyimlar, poyabzallar va sovg'alar bor.", "gemini", "Kore"))
-    spoken = [studio.words[i].start for i in (0, 4, 7, 13, 15)]
-    assert [c[0] - r.captions[0][0] for c in r.captions] == pytest.approx([t - spoken[0] for t in spoken], abs=0.15)
+    w = [x.start for x in studio.words]
+    first, third, fourth = r.spans[0][0], r.spans[2][0], r.spans[3][0]                             # gaplar orasidagi ortiqcha jimlik qisqargan
+    assert [c[0] for c in r.captions] == pytest.approx([first, first + w[4] - w[0], third, fourth, fourth + w[15] - w[13]], abs=0.15)
+    assert third < first + w[7] - w[0] and fourth < first + w[13] - w[0]
 
 
 def test_long_sentence_is_not_split_inside_a_number():
