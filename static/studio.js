@@ -37,7 +37,7 @@ Operator bilan gaplashish uchun kutib turing.` },
 const LOCAL_STARTS = [
   { key: "reklama", name: "Reklama", about: "Chegirma haqida, jonli ohang", voice: "f1", text: `[yordamchi quvnoq] «Bahor» doʻkonlarida katta chegirma boshlandi! Faqat shu hafta barcha kiyimlar 30 foiz arzon.
 [yordamchi quvnoq] Birinchi yuzta xaridorga esa sovgʻamiz bor. Shoshiling, aksiya yakshanbagacha!
-[yordamchi quvnoq] Manzil: Toshkent, Chilonzor tumani. Telefon: +998 90 123 45 67.` },
+[yordamchi quvnoq] Manzil: Toshkent, Chilonzor tumani. Telefon raqami: +998 90 123 45 67.` },
   { key: "video", name: "YouTube", about: "Jonli, tabiiy suhbat ohangi", voice: "f1", text: `[doʻstona] Salom, doʻstlar! Bugun telefon batareyasini ikki baravar uzoq ishlatishning 5 ta oson usulini koʻrsataman.
 [doʻstona] Birinchisi juda oddiy: ekran yorugʻligini 50% ga tushiring. Beshinchisini esa koʻpchilik bilmaydi!
 [doʻstona] Oxirigacha koʻring, foydasi tegadi.` },
