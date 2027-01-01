@@ -161,7 +161,7 @@ Google tizimidagi 7 ta diktor («Teleyangilik diktori», «TV reklama diktori»,
 - sayt ularni kalitlaringizdan oʻzi topadi, topilmaganini roʻyxatda koʻrsatmaydi;
 - kunlik limiti kichikroq: u oʻzini yaratgan bitta kalitniki, shu kalitdagi boshqa ovozlar bilan umumiy. Tugasa, «Ayol ovozlari» va «Erkak ovozlari» qolgan kalitlar bilan ishlayveradi;
 - tanlangan diktor vaqtincha topilmasa, oʻrniga jimgina boshqa odam oʻqimaydi: sahifa buni aytadi, tanlovingiz va tayyor audiolar joyida qoladi. Telefon agenti esa jim qolmasin deb odatdagi ovozda gapiradi;
-- kalitlar almashsa yoki muddati (taxminan bir yil) tugasa, `python -m app.tts.diktor_yarat` buyrugʻi yetishmayotganlarini qayta yaratadi (bepul kalitda ham boʻladi). Undan keyin saytni qayta yoqing: ochiq turgan sayt roʻyxatni olti soatda bir yangilaydi.
+- kalitlar almashsa yoki muddati (taxminan bir yil) tugasa, `python -m app.tts.diktor_yarat` buyrugʻi yetishmayotganlarini qayta yaratadi (bepul kalitda ham boʻladi). Kalitlaringizda shunday ovozlar bor boʻlsa, sayt yangi qoʻshilganlarini yoqilganda oʻzi yaratadi. Undan keyin saytni qayta yoqing: ochiq turgan sayt roʻyxatni olti soatda bir yangilaydi.
 
 ## Ovoz klonlash
 

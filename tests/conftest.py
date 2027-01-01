@@ -242,6 +242,8 @@ def no_made_voices(monkeypatch):
     async def nobody(key):
         return {}
     monkeypatch.setattr(gemini, "_made_by", nobody)
+    async def nothing(): pass
+    monkeypatch.setattr("app.main.top_up", nothing)                  # server yoqilganda yangi ovoz yaratilmaydi
     for name, value in (("_made", {}), ("_made_for", []), ("_made_next", 0.0), ("_made_task", None)):
         monkeypatch.setattr(gemini, name, value)
 

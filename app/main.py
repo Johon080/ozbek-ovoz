@@ -43,6 +43,7 @@ from .telephony import asterisk, twilio
 from .telephony.scheduler import RETRY_OUTCOMES, Dialer, place_call, schedule_retry, telephony_configured
 from .web import client_ip, install, page, read_limited
 from .tts import ALL_ENGINES, DEFAULT_ENGINE, ENGINES, TTSError, close_http, render_script
+from .tts.diktor_yarat import top_up
 
 log = logging.getLogger("ozbek-ovoz")
 STATIC = BASE_DIR / "static"
@@ -110,9 +111,11 @@ async def lifespan(app: FastAPI):
     if not auth_configured() and not settings.PERSONAL:
         log.warning("ADMIN_PASSWORD o'rnatilmagan: panel parolsiz ochiq, qo'ng'iroq va klonlash o'chiq. "
                     "Internetga chiqarishdan oldin .env da ADMIN_PASSWORD o'rnating.")
+    new_voices = asyncio.create_task(top_up())
     try:
         yield
     finally:
+        new_voices.cancel()
         await studio.stop()
         await state.dialer.stop()
         if state.audiosocket is not None:

@@ -6,16 +6,23 @@ shu buyruq yetishmayotganlarini qayta yaratadi. Boshqa sozlash kerak emas: sayt 
 from __future__ import annotations
 
 import asyncio
+import logging
 
 import aiohttp
 
+from . import gemini
 from .base import close_http, http
 from .gemini import MADE, VOICES_API, _made_by, _reason, gemini_keys, hide_keys
 
+log = logging.getLogger(__name__)
 _TV = ("born and raised in Tashkent. Native Uzbek speaker with exemplary standard literary Uzbek pronunciation "
        "as heard on national television in Tashkent. ")
 _ANNOUNCER = "born and raised in Tashkent. Native Uzbek speaker with pure standard Tashkent pronunciation, "
 _FLUENT = ", fluent, natural, conversational delivery with lively intonation."
+# Keksa ovozning o'zi so'raladi, titratish yoki bo'g'iq gapirish emas: effektli keksalar haqiqiyga o'xshamagan
+_ELDER = ("born and raised in Tashkent. Native Uzbek speaker with clear classic Tashkent pronunciation. The voice itself is naturally aged, "
+          "as of a real healthy person of that age: ")
+_ELDER_FLUENT = " Speaks fluently in whole connected phrases with every word distinct; no trembling, no croaking, no acting, not a cartoon."
 _STREET = "Native Uzbek speaker who talks the way people really talk in Tashkent: "
 # Google'dagi nomi -> tavsif. Aniq bir odam nomi yozilmaydi: ovoz kimgadir taqlid emas.
 ABOUT = {
@@ -43,6 +50,14 @@ ABOUT = {
                        "slightly low voice, clear classic Tashkent pronunciation, motherly and expressive.",
     "tosh-katta-erkak": "A respected Uzbek film dubbing actor and documentary narrator, a man of 58, born and raised in Tashkent. Native Uzbek "
                         "speaker, deep, calm, velvety bass voice, clear classic Tashkent pronunciation, unhurried and warm.",
+    "tosh-bobo": f"A wise Uzbek grandfather, a man of 74, {_ELDER}low, warm, slightly husky and a little dry, calm and kind, "
+                 f"telling his grandchildren about his life.{_ELDER_FLUENT}",
+    "tosh-bobo-2": f"A cheerful Uzbek grandfather, a man of 70, {_ELDER}medium-low, lightly weathered, good-humoured and lively, "
+                   f"chatting with neighbours over tea.{_ELDER_FLUENT}",
+    "tosh-buvi": f"A loving Uzbek grandmother, a woman of 73, {_ELDER}soft, warm, slightly thin and a little breathy, gentle and tender, "
+                 f"talking to her grandchildren.{_ELDER_FLUENT}",
+    "tosh-buvi-2": f"A lively Uzbek grandmother, a woman of 69, {_ELDER}medium, lightly husky, hearty and smiling, "
+                   f"welcoming guests at home.{_ELDER_FLUENT}",
 }
 
 
@@ -97,6 +112,20 @@ async def create_missing(say=print) -> int:
     if len(left) < before:                                          # sayt ro'yxatni olti soatda bir yangilaydi
         say("Sayt ochiq bo'lsa, uni qayta yoqing: yangi ovozlar shunda ko'rinadi.")
     return len(left)
+
+
+async def top_up() -> None:
+    """Server yoqilganda: shunday ovozlari bor saytda yangi qo'shilganlari fonda yaratiladi. Hech qaysi kalitda yaratilgan ovoz
+    bo'lmasa, egasi bu imkoniyatdan foydalanmagan: uning Google hisobida so'ramasdan hech narsa yaratilmaydi."""
+    try:
+        have = await gemini.find_made()
+        if gemini._made_task:
+            await asyncio.wait({gemini._made_task}, timeout=60)
+            have = await gemini.find_made()
+        if have and MADE.keys() - have.keys() and await create_missing(log.info) < len(MADE.keys() - have.keys()):
+            gemini._made_next = 1.0                                 # ro'yxat navbatdagi so'rovda yangilanadi
+    except Exception as e:                                          # sayt busiz ham ishlaydi
+        log.warning("yangi ovozlar yaratilmadi: %s", type(e).__name__)
 
 
 async def _main() -> int:

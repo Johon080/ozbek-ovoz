@@ -370,10 +370,10 @@ def test_catalogue_is_complete():
     page = (ROOT / "static/studio.js").read_text(encoding="utf-8")
     uses = set(re.findall(r'\["(\w+)"', re.search(r"const USES = (.+);", page)[1]))
     everyone = [v[0] for v in gemini.VOICES] + [c[0] for c in gemini.CHARACTERS.values()] + [m[0] for m in gemini.MADE.values()]
-    assert len(everyone) == len(set(everyone)) == 86
+    assert len(everyone) == len(set(everyone)) == 90
     for vid, (_, sex, note, tags, age, tone) in gemini.MADE.items():
-        assert (ROOT / f"static/namuna/ovoz-{vid}.mp3").stat().st_size > 30_000, vid
-        assert sex in ("ayol", "erkak") and note and set(tags.split()) <= uses and age in ("yosh", "orta", "katta") and tone
+        assert vid in gemini.ELDERLY & gemini.HIDDEN or (ROOT / f"static/namuna/ovoz-{vid}.mp3").stat().st_size > 30_000, vid
+        assert sex in ("ayol", "erkak") and note and set(tags.split()) <= uses and age in ("yosh", "orta", "katta", "bobo", "buvi") and tone
         assert vid not in gemini.PLAIN and home(vid) == "gemini"
     assert home("Kore") == home("@bobo") == "gemini" and home("f1") == "gapiring" and home(None) == DEFAULT_ENGINE
 
@@ -418,7 +418,7 @@ def test_missing_voice_is_never_replaced_silently(site):
             assert c.post("/api/tts", json={"text": TEXT, "engine": "gemini", **request}).status_code == 400, request
         assert not s.bodies
         got = c.get("/api/voices?engine=gemini").json()
-        assert got["missing"]["reklama-ayol"] == "TV reklama diktori (ayol)" and len(got["missing"]) == 11      # sahifa ismini aytadi
+        assert got["missing"]["reklama-ayol"] == "TV reklama diktori (ayol)" and len(got["missing"]) == 15      # sahifa ismini aytadi
         assert not set(got["missing"]) & {v["id"] for v in got["voices"]}
         assert make(c, voice="umuman-yoq")["voice"] == "Kore"             # eski dasturlar uchun: noma'lum ovoz - odatdagisi
 
@@ -523,11 +523,11 @@ def test_missing_voices_are_created_evenly(net, monkeypatch):
     assert run(made.create_missing(said.append)) == 0
     done = {name: key for name, key in born}
     assert set(done) == set(gemini.MADE) - {"yangilik-erkak", "tosh-qiz"}                   # bori qayta yaratilmaydi
-    assert sorted(list(done.values()).count(k) + (k != "k3") for k in ("k1", "k2", "k3")) == [4, 4, 5]      # eskilari bilan birga teng
+    assert sorted(list(done.values()).count(k) + (k != "k3") for k in ("k1", "k2", "k3")) == [5, 6, 6]      # eskilari bilan birga teng
     assert not any("k1" in line or "k2" in line or "k3" in line for line in said)            # kalitning o'zi ekranga chiqmaydi
     # bitta kalit javob bermasa, ikkinchi nusxa yaratib qo'yilmaydi
     n.lists["k2"], born[:] = 503, []
-    assert run(made.create_missing(said.append)) == 12 and not born
+    assert run(made.create_missing(said.append)) == 16 and not born
 
 
 def test_creation_survives_a_silent_google(net, monkeypatch):
@@ -542,13 +542,42 @@ def test_creation_survives_a_silent_google(net, monkeypatch):
         return 200, "voice_yangi123"
     monkeypatch.setattr(made, "_made_by", find_really)
     monkeypatch.setattr(made, "create", create)
-    assert run(made.create_missing(said.append)) == 2 and len(born) == len(set(born)) == 11      # ikkinchi nusxa chiqib ketmasin: boshqa kalitda takrorlanmaydi
+    assert run(made.create_missing(said.append)) == 2 and len(born) == len(set(born)) == 15      # ikkinchi nusxa chiqib ketmasin: boshqa kalitda takrorlanmaydi
     assert sum("javob bermadi" in line for line in said) == 2 and "qayta yoqing" in said[-1]
 
     async def nothing(name, key): return 429, "limit"
     monkeypatch.setattr(made, "create", nothing)
     said.clear()
-    assert run(made.create_missing(said.append)) == 11 and "qayta yoqing" not in said[-1]        # hech narsa o'zgarmadi
+    assert run(made.create_missing(said.append)) == 15 and "qayta yoqing" not in said[-1]        # hech narsa o'zgarmadi
+
+
+def test_new_voices_appear_only_on_a_site_that_already_has_such(net, monkeypatch):
+    from app.tts import diktor_yarat as made
+    born = []
+
+    async def create(name, key):
+        born.append(name)
+        return 200, "voice_yangi123"
+    monkeypatch.setattr(made, "_made_by", find_really)
+    monkeypatch.setattr(made, "create", create)
+    net({})
+    run(made.top_up())
+    assert not born                                                       # egasi hech qachon ovoz yaratmagan: so'ramasdan yaratilmaydi
+
+
+def test_new_voices_are_created_when_the_site_starts(net, monkeypatch):
+    from app.tts import diktor_yarat as made
+    born = []
+
+    async def create(name, key):
+        born.append(name)
+        return 200, "voice_yangi123"
+    monkeypatch.setattr(made, "_made_by", find_really)
+    monkeypatch.setattr(made, "create", create)
+    net()
+    run(made.top_up())
+    assert gemini.ELDERLY <= set(born) and len(born) == len(set(born)) and gemini._made_next == 1.0
+    assert gemini.ELDERLY <= gemini.HIDDEN                                # sayt egasi eshitmaguncha ro'yxatda ko'rinmaydi
 
 
 def test_creation_request(monkeypatch):

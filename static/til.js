@@ -20,7 +20,7 @@ const Til = (() => {
     "Teleyangilik diktori (erkak)": "Диктор теленовостей (мужчина)", "Teleyangilik diktori (ayol)": "Диктор теленовостей (женщина)", "Diktor (ayol)": "Диктор (женщина)", "Diktor (erkak)": "Диктор (мужчина)",
     "TV reklama diktori (ayol)": "Диктор ТВ-рекламы (женщина)", "TV reklama diktori (erkak)": "Диктор ТВ-рекламы (мужчина)", "Hujjatli film diktori": "Диктор документальных фильмов",
     "Radio boshlovchisi (qiz)": "Радиоведущая (девушка)", "Radio boshlovchisi (yigit)": "Радиоведущий (парень)", "Toshkentlik qiz": "Девушка из Ташкента", "Toshkentlik yigit": "Парень из Ташкента",
-    "Katta yoshli ayol": "Женщина в возрасте", "Katta yoshli erkak": "Мужчина в возрасте",
+    "Katta yoshli ayol": "Женщина в возрасте", "Katta yoshli erkak": "Мужчина в возрасте", "Keksa bobo": "Пожилой дедушка", "Quvnoq bobo": "Весёлый дедушка", "Mehribon buvi": "Ласковая бабушка", "Quvnoq buvi": "Весёлая бабушка",
     /* ovoz boʻlimlari va guruhlari */
     "Diktorlar tanlandi": "Выбраны дикторы", "Google ovozlari": "Голоса Google", "Google orqali": "через Google", "Yoshlar": "Молодые", "Keksalar": "Пожилые", "Dublaj": "Дубляж",
     "Oʻrta yoshli ayollar": "Женщины средних лет", "Oʻrta yoshli erkaklar": "Мужчины средних лет", "Bolalar va oʻsmirlar": "Дети и подростки", "Otaxon va onaxonlar": "Бабушки и дедушки", "Dublaj va personajlar": "Дубляж и персонажи",

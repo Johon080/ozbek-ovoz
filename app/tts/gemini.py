@@ -145,10 +145,12 @@ CHARACTERS: dict[str, Character] = {
 # Yashirilgani ro'yxatda turmaydi, lekin ishlayveradi: saqlangan loyihalar va API buzilmaydi.
 # Keksalar: effekt bilan yasalgan keksa ovoz haqiqiyga o'xshamaydi (sayt egasi eshitib rad etdi, 2027-01-01).
 # "tosh-katta-ayol" - o'lchovda so'zni buzib o'qigani. Qolganini sayt egasi o'zi eshitib saralaydi
-HIDDEN = {c for c, x in CHARACTERS.items() if x.group == OLD} | {"tosh-katta-ayol"}
+# Yangi bobo va buvilar sayt egasi eshitib tanlamaguncha ro'yxatda ko'rinmaydi
+ELDERLY = {"tosh-bobo", "tosh-bobo-2", "tosh-buvi", "tosh-buvi-2"}
+HIDDEN = {c for c, x in CHARACTERS.items() if x.group == OLD} | {"tosh-katta-ayol"} | ELDERLY
 # "Diktorlar" bo'limi: yaratilgan diktorlar yonida ravon, tiniq o'qiydigan Google ovozlari (ular istalgan kalit bilan, katta limitda ishlaydi)
 ANNOUNCERS = {"Charon", "Orus", "Alnilam", "Callirrhoe", "Erinome", "Achernar"}
-TALKERS = {"tosh-qiz", "tosh-yigit", "tosh-katta-ayol"}          # yaratilgan, lekin diktor emas: Google bo'limida
+TALKERS = {"tosh-qiz", "tosh-yigit", "tosh-katta-ayol"} | ELDERLY          # yaratilgan, lekin diktor emas: Google bo'limida
 SHRILL = 300.0                                       # Hz: bola ovozi shundan baland chiqmaydi
 GROUPS = [WOMEN, MEN, YOUNG, KIDS, OLD, DUB]
 # Yaratilgan diktorlar. Haqiqiy odam ovozi emas: Google'ning o'zi tavsifga qarab yasagan. Bunday ovoz FAQAT o'zini yaratgan
@@ -169,6 +171,10 @@ MADE: dict[str, tuple[str, str, str, str, str, str]] = {
     "tosh-yigit": ("Toshkentlik yigit", "erkak", "samimiy, jonli", "video dialog", "yosh", "o\u02bbrta"),
     "tosh-katta-ayol": ("Katta yoshli ayol", "ayol", "iliq, mehribon", "hikoya tabrik dialog", "katta", "o\u02bbrta"),
     "tosh-katta-erkak": ("Katta yoshli erkak", "erkak", "bosiq, yumshoq", "hikoya podkast dialog", "katta", "yo\u02bbg\u02bbon"),
+    "tosh-bobo": ("Keksa bobo", "erkak", "dono, bosiq", "hikoya dialog tabrik", "bobo", "yo\u02bbg\u02bbon"),
+    "tosh-bobo-2": ("Quvnoq bobo", "erkak", "quvnoq, samimiy", "hikoya dialog video", "bobo", "o\u02bbrta"),
+    "tosh-buvi": ("Mehribon buvi", "ayol", "mehribon, yumshoq", "hikoya dialog tabrik", "buvi", "o\u02bbrta"),
+    "tosh-buvi-2": ("Quvnoq buvi", "ayol", "jonli, samimiy", "hikoya dialog video", "buvi", "o\u02bbrta"),
 }
 # Shu ohangda gap necha barobar cho'ziladi: audioni gaplarga bo'lishda kerak
 PACE = {"pichirlab": 1.15, "gamgin": 1.25, "sokin": 1.3, "yiglab": 1.3, "hikoya": 1.15, "sekin": 1.4, "charchab": 1.5,
@@ -570,7 +576,7 @@ def _plain_voice(name: str, sex: str, note: str, tags: str) -> Voice:
 def _made_voice(name: str) -> Voice:
     title, sex, note, tags, age, tone = MADE[name]
     section = "" if name in TALKERS else "diktor"
-    group = f"{sex.capitalize()} diktorlar" if section else MIDDLE[sex] if age == "katta" else YOUNG
+    group = f"{sex.capitalize()} diktorlar" if section else OLD if name in ELDERLY else MIDDLE[sex] if age == "katta" else YOUNG
     return Voice(name, title, sex, note, tone=tone, group=group, section=section, hidden=name in HIDDEN, tags=tags.split(), license=LICENSE, age=age,
                  model="Gemini TTS, tavsifdan yaratilgan", own_limit=True)
 
