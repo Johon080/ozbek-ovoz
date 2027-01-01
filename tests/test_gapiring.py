@@ -1104,3 +1104,23 @@ def test_live_site_keeps_only_google(monkeypatch):
     code = "from app.tts import ENGINES, DEFAULT_ENGINE; print(list(ENGINES), DEFAULT_ENGINE)"
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, encoding="utf-8", cwd=settings.BASE_DIR if hasattr(settings, "BASE_DIR") else ".")
     assert out.stdout.strip() == "['gemini'] gemini", out.stderr[-500:]
+
+
+def test_talk_is_livelier_than_news_and_numbers_are_read_carefully():
+    from app.tts import gapiring as g
+    talk, news = g.spirit("Salom, qalaysiz?", "assistant"), g.spirit("Bugun yangi maktab ochildi.", "narrator")
+    assert talk > news > g.spirit("Qarzingiz bir million ikki yuz ming so'm.", "assistant") == g.CAREFUL
+
+
+def test_sound_is_worked_out_in_small_steps():
+    """Paket bitta qadam kutadi: bir necha qadamdagi siljishlar yig'indisi qaytadi, vaqt esa 0 dan 1 gacha to'liq bosib o'tiladi."""
+    from app.tts import gapiring as g
+    seen = []
+
+    class Session:
+        def run(self, _, feed):
+            seen.append((float(feed["s"][0, 0]), float(feed["t"][0, 0])))
+            return [feed["x"] * 0 + 2.0]
+    x = np.ones((1, 3), np.float32)
+    out, = g.Flow(Session(), 4).run(None, {"c": x, "s": np.zeros((1, 1), np.float32), "t": np.ones((1, 1), np.float32), "x": x})
+    assert np.allclose(out, 2.0) and seen == [(0, .25), (.25, .5), (.5, .75), (.75, 1)]

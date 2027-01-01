@@ -141,6 +141,10 @@ LOUD = {"angry", "persuasive", "hurried"}
 SECONDS, REST, HEAD = 0.09, 0.30, 0.17                # gap uzunligi: og'irlik birligiga (cutter.weight) + ichki tinish belgisiga + boshiga
 LENGTH, HUM = "davomiylik matnga mos emas", "so\u02bbzsiz g\u02bbo\u02bbng\u02bbirlash"
 TAIL = 0.65                                           # model har bir gapdan keyin shuncha jimlik ham o'qiydi
+# Katta model odatda juda ehtiyotkor o'qiydi (0.3): ohangi 2,9 yarim ton atrofida yuradi, professional diktorlarda 3,2. Shu qiymatlarda
+# 3,2-3,4 bo'ladi, so'z xatosi esa ko'paymaydi (F1 va M1, 128 o'qish, 2027-01-01 o'lchovi). Sonlar ehtiyotkor o'qiladi: adashmasin
+LIVELY, EVEN, CAREFUL = 0.7, 0.5, 0.3                 # jonli uslublar, diktor o'qishi, sonli gap
+FLOW_STEPS = 4                                        # tovush shuncha bosqichda hisoblanadi: tozaroq, vaqti deyarli o'zgarmaydi
 
 
 def length(text: str, style: str, pace: str | None = None) -> float:
@@ -351,6 +355,25 @@ class Stopped(Exception):
     pass
 
 
+class Flow:
+    """Modelning tovush hisoblaydigan qismi: bitta katta qadam o'rniga bir necha kichik qadam."""
+
+    def __init__(self, session, steps: int) -> None:
+        self.session, self.steps = session, steps
+
+    def run(self, outputs, feed: dict) -> list[np.ndarray]:
+        noise = x = feed["x"]
+        for n in range(self.steps):
+            s, t = (np.full_like(feed["s"], k / self.steps) for k in (n, n + 1))
+            x = x + self.session.run(outputs, {"c": feed["c"], "s": s, "t": t, "x": x})[0] / self.steps
+        return [x - noise]                            # paket shovqinni o'zi qo'shadi
+
+
+def spirit(text: str, role: str) -> float:
+    """Gap qanchalik erkin o'qiladi: yuqorisi jonliroq, pasti ehtiyotkorroq."""
+    return CAREFUL if listen.counting(text) > 0 else EVEN if role == "narrator" else LIVELY
+
+
 class Speaker:
     """Xotiradagi model. Hamma chaqiruv bitta oqimdan: ikkita og'ir hisob bir-birini sekinlashtirmaydi."""
 
@@ -358,6 +381,7 @@ class Speaker:
         self.pool = ThreadPoolExecutor(1, "gapiring")
         self.key: tuple[str, str] | None = None       # (papka, aniqlik)
         self.tts = None
+        self.core = None                              # katta modelning ichi: jonlilik va bosqichlar shu yerda beriladi
         self.quality = ""
         self.signs: list[float] = []                  # modelning "gap tugadi" qiymatlari (breath.watch)
         self.saida: saida.Saida | None = None         # yengil: asosiy model bilan birga turaveradi (dialogda almashib o'qiladi)
@@ -370,7 +394,7 @@ class Speaker:
         key, self.used = (str(folder), q.precision), time.monotonic()
         if self.key == key:
             return self.tts
-        self.tts, self.key, self.quality = None, None, ""
+        self.tts, self.core, self.key, self.quality = None, None, None, ""
         give_back()                                   # eskisi xotiradan ketgandan keyingina yangisi yuklanadi
         started = time.perf_counter()
         os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
@@ -386,6 +410,11 @@ class Speaker:
                                          GraphOptimizationLevel=ort.GraphOptimizationLevel)
         self.tts = Gapiring(q.model, precision=q.precision, threads=threads(), normalize=None, path=folder)
         self.signs = breath.watch(self.tts)
+        self.core = getattr(self.tts, "_tts", None) if q.model == "large" else None
+        if not (hasattr(self.core, "flow") and "temperature" in getattr(self.core, "meta", {})):
+            self.core = None                          # kichik model yoki paketning ichi boshqacha: odatdagicha o'qiydi
+        else:
+            self.core.flow = Flow(self.core.flow, FLOW_STEPS)
         self.key, self.quality = key, "" if own else q.key
         log.info("Gapiring xotirada: %s, %.1f soniyada yuklandi", q.key if not own else folder.name, time.perf_counter() - started)
         return self.tts
@@ -406,6 +435,8 @@ class Speaker:
         started, texts = time.perf_counter(), [breath.sums(part) for part in breath.pieces(text, m.role)]
         usual, parts = length(texts[0], style, pace) if len(texts) == 1 and breath.brief(text) and not whole else 0.0, []
         for part in texts:
+            if self.core:
+                self.core.meta["temperature"] = spirit(part, m.role)
             sound: list[np.ndarray] = []
             most = RATE * (1.6 * length(part, style, pace) + 1) if whole else math.inf                # bundan nariga so'zlab ketgan
             self.signs.clear()
@@ -449,6 +480,7 @@ class Speaker:
             log.info("Gapiring xotiradan bo'shatildi")
 
     def forget(self) -> None:
+        self.core = None
         self.tts, self.key, self.quality, self.saida, self.ear, self.deaf = None, None, "", None, None, False
         give_back()
 
