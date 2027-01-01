@@ -2,6 +2,7 @@
 import asyncio
 import re
 import time
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -709,8 +710,43 @@ def test_refused_text_is_explained_without_technical_words(google):
 
 
 def test_voices_are_described():
-    assert len([v for v in VOICES if not v.id.startswith("@")]) == 30 and len(VOICES) == 40
-    assert {v.group for v in VOICES} == {"Ayol ovozlari", "Erkak ovozlari", "Personajlar"}
+    assert len([v for v in VOICES if not v.id.startswith("@")]) == 30 and len(VOICES) == 73
+    assert {v.group for v in VOICES} == {*gemini.GROUPS, "Ayol diktorlar", "Erkak diktorlar"}
     assert all(v.note and v.tags for v in VOICES) and all(v.tone for v in VOICES if not v.id.startswith("@"))
     assert all(c[2] in gemini.PLAIN for c in gemini.CHARACTERS.values())
     assert isinstance(VOICES[0], Voice)
+
+
+def test_the_page_lists_voices_in_order_and_hides_the_broken_one():
+    shown = [v for v in VOICES if not v.hidden]
+    assert gemini.HIDDEN <= {v.id for v in VOICES} | set(gemini.MADE) and not gemini.HIDDEN & gemini.ANNOUNCERS
+    assert len(shown) >= 70 and all(gemini.GeminiEngine().owns(v) for v in gemini.HIDDEN)
+    groups = [v.group for v in shown]
+    first, second = [[v.group for v in shown if bool(v.section) == side] for side in (False, True)]
+    assert list(dict.fromkeys(first)) == gemini.GROUPS and groups == first + second                       # guruhlar tartibda, diktorlar alohida
+    assert list(dict.fromkeys(second)) == ["Ayol diktorlar", "Erkak diktorlar", *gemini.GROUPS[2:]]
+    for side in (first, second):
+        assert side == sorted(side, key=list(dict.fromkeys(side)).index) and all(side.count(x) >= 2 for x in side)
+    assert {"ogil", "qiz", "osmir", "yosh", "orta", "katta", "bobo", "buvi"} <= {v.age for v in shown}
+    assert {v.id for v in shown if v.section == "diktor" and not v.id.startswith("@")} == gemini.ANNOUNCERS
+    for name, voice in (("Bobo", "@bobo"), ("Otaxon", "@otaxon"), ("Quyon", "@quyoncha"), ("Podshoh", "@podshoh"), ("Dev", "@dev")):
+        assert role(name) == voice and voice in gemini.CHARACTERS
+    # yashirilgani matnda aniq yozilsa ishlaydi, lekin taklif qilinmaydi
+    listed = [replace(v, hidden=v.id == "Zephyr") for v in VOICES]
+    assert make_plan("[ovoz: Zephyr] Salom!", listed, "Kore").units[0].voice == "Zephyr"
+    assert make_plan("[ovoz: Zephir] Salom!", listed, "Kore").unknown[0]["suggest"] != "ovoz: Zephyr"
+
+
+def test_characters_get_their_age_from_the_sound_not_from_an_instruction():
+    """Bola: ton va tembr ko'tariladi. Keksa: titraydi, lekin davomiyligi va har safargi natijasi bir xil."""
+    from app.tone import quaver
+    x = (0.3 * np.sin(2 * np.pi * 200 * np.arange(2 * RATE) / RATE)).astype(np.float32)
+    high = run(gemini._play(x, "@bola"))
+    peak = lambda y: np.argmax(np.abs(np.fft.rfft(y))) * RATE / len(y)  # noqa: E731
+    assert abs(peak(high) - 200 * 2 ** (5 / 12)) < 6 and abs(len(high) - len(x)) < 10
+    sung = (0.3 * np.sin(2 * np.pi * 280 * np.arange(2 * RATE) / RATE)).astype(np.float32)
+    assert abs(peak(run(gemini._play(sung, "@bola"))) - gemini.SHRILL) < 8                     # baland o'qilgani chiyillatilmaydi
+    old = run(gemini._play(x, "@bobo"))
+    assert len(old) == len(x) and np.array_equal(quaver(x, RATE, 1), quaver(x, RATE, 1)) and not np.array_equal(old, x)
+    assert run(gemini._play(x, "Kore")) is x and quaver(x, RATE, 0) is x and len(quaver(x[:0], RATE, 1)) == 0
+    assert np.abs(quaver(x, RATE, 1)).max() <= 0.301

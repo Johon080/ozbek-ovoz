@@ -19,17 +19,19 @@ import re
 import time
 from dataclasses import replace
 from datetime import datetime, timedelta
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 import aiohttp
 import numpy as np
 
 from .. import listen
-from ..audio import decode_to_pcm, read_wav, resample, to_float, to_int16, voice_fx
+from ..audio import decode_to_pcm, read_wav, resample, to_float, to_int16
 from ..config import settings
 from ..cutter import cut, weight
 from ..emotions import EMOTIONS, EVENTS, Segment
 from ..manners import preset_list
+from ..tone import quaver, shape
 from .base import EMPTY, RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, _all, half, http
 from .breath import PHONE_PLUS
 
@@ -56,9 +58,8 @@ VOICES = [
     ("Sadachbia", "erkak", "jonli", "reklama video"), ("Sadaltager", "erkak", "bilimdon", "taqdimot podkast"),
 ]
 PLAIN = {v[0] for v in VOICES}
-# Yoshi faqat ma'lum bo'lganida yoziladi (Google hujjatidagi tavsif yoki personajning o'zi): qolganiga taxmin qo'yilmaydi
-_AGES = {"Leda": "yosh", "Puck": "yosh", "Gacrux": "katta", "@bola": "ogil", "@qizaloq": "qiz", "@osmir_yigit": "osmir",
-         "@osmir_qiz": "osmir", "@bobo": "bobo", "@buvi": "buvi"}
+# Google yoshini faqat ba'zi ovozlarga yozgan. Qolganlari ro'yxatda "o'rta yoshli" guruhida: bu eshitilishiga qarab, rasmiy yoshi emas
+_AGES = {"Leda": "yosh", "Puck": "yosh", "Gacrux": "katta"}
 # Ovoz balandligi 2026-12-18 da o'lchangan (asosiy ton, Hz): past ton - yo'g'on, baland ton - ingichka
 _F0 = {"Algieba": 104, "Umbriel": 111, "Sadaltager": 128, "Alnilam": 128, "Iapetus": 131, "Enceladus": 134,
        "Achird": 141, "Pulcherrima": 143, "Charon": 145, "Puck": 147, "Rasalgethi": 147, "Fenrir": 149,
@@ -75,52 +76,98 @@ def _tone(name: str, gender: str) -> str:
     return "yo\u02bbg\u02bbon" if f0 <= low else "ingichka" if f0 > high else "o\u02bbrta"
 
 
-# Personajlar: Google ovozi + qisqa ijro uslubi + ton siljishi (yarim ton). Bola va keksa ovozlar shu yo'l bilan olinadi.
-# id -> (nom, jins, asosiy ovoz, uslub, ton, titroq, tavsif, nimaga mos)
-CHARACTERS: dict[str, tuple] = {
-    "@bola": ("Bola", "bola", "Leda", "a small seven-year-old boy, playful and innocent", 4.3, False,
-              "o\u02bbg\u02bbil bola, 6\u20138 yosh", "multfilm dialog"),
-    "@qizaloq": ("Qizaloq", "bola", "Autonoe", "a little six-year-old girl, sweet and cheerful", 4.5, False,
-                 "qizcha, 5\u20137 yosh", "multfilm dialog"),
-    "@osmir_yigit": ("O\u02bbsmir yigit", "erkak", "Puck", "a lively fifteen-year-old boy", 2.0, False,
-                     "15 yoshlarda", "video dialog"),
-    "@osmir_qiz": ("O\u02bbsmir qiz", "ayol", "Leda", "a lively fifteen-year-old girl", 1.5, False,
-                   "15 yoshlarda", "video dialog"),
-    "@bobo": ("Bobo", "erkak", "Algenib", "an old grandfather in his late seventies, raspy, slow, wise and warm", -1.3,
-              True, "keksa erkak", "hikoya dialog"),
-    "@buvi": ("Buvi", "ayol", "Gacrux", "an old grandmother in her seventies, gentle, slow and loving", 0.0, True,
-              "keksa ayol", "hikoya dialog"),
-    "@yogon": ("Yo\u02bbg\u02bbon ovoz", "erkak", "Algieba", "a deep, resonant movie trailer narrator, powerful bass", -2.2,
-               False, "kino treyleri diktori", "reklama video"),
-    "@reklama_erkak": ("Reklama diktori (erkak)", "erkak", "Fenrir",
-                       "a professional radio commercial announcer, energetic and persuasive", 0.0, False,
-                       "radio va TV reklamasi", "reklama"),
-    "@reklama_ayol": ("Reklama diktori (ayol)", "ayol", "Zephyr",
-                      "a professional radio commercial announcer, bright and persuasive", 0.0, False,
-                      "radio va TV reklamasi", "reklama"),
-    "@multfilm": ("Multfilm qahramoni", "bola", "Puck",
-                  "an animated cartoon character, playful, exaggerated and funny", 5.0, False,
-                  "kulgili, ingichka", "multfilm video"),
+class Character(NamedTuple):
+    """Personaj - Google ovoziga berilgan rol. Ko'rsatma ("a small seven-year-old boy") YUBORILMAYDI: u bilan Google teatrday cho'zib,
+    so'zni buzib o'qigan (qizaloq 118 harfdan 13 tasini, tovushi xira), ko'rsatmasiz 0-2 tasini (2027-01-01). Yoshi audioning o'zida beriladi."""
+    name: str
+    sex: str
+    base: str                # qaysi Google ovozi
+    pitch: float             # ton va tembr alohida, yarim tonda: bolaning tomog'i ham kichik, faqat ton ko'tarilsa, ovoz soxta chiqadi
+    timbre: float
+    pace: float              # sur'at: 0.9 - o'ndan bir sekinroq
+    quaver: float            # keksa ovoz titrog'i, 0..1
+    note: str
+    tags: str
+    group: str
+    age: str = ""
+    mood: str = ""           # matnda ohang belgisi bo'lmasa shu ohangda o'qiydi
+
+
+WOMEN, MEN = "O\u02bbrta yoshli ayollar", "O\u02bbrta yoshli erkaklar"
+YOUNG, KIDS, OLD = "Yoshlar", "Bolalar va o\u02bbsmirlar", "Otaxon va onaxonlar"
+DUB = "Dublaj va personajlar"
+CHARACTERS: dict[str, Character] = {
+    "@bola": Character("O\u02bbg\u02bbil bola", "bola", "Zephyr", 5.0, 3.5, 1.0, 0, "6\u20138 yosh", "multfilm dialog", KIDS, "ogil"),
+    "@qizaloq": Character("Qizaloq", "bola", "Leda", 5.0, 3.5, 1.0, 0, "5\u20137 yosh", "multfilm dialog", KIDS, "qiz"),
+    "@osmir_yigit": Character("O\u02bbsmir yigit", "erkak", "Puck", 2.5, 2.0, 0.94, 0, "15 yoshlarda", "video dialog", KIDS, "osmir"),
+    "@osmir_qiz": Character("O\u02bbsmir qiz", "ayol", "Leda", 2.0, 1.8, 1.0, 0, "15 yoshlarda", "video dialog", KIDS, "osmir"),
+    "@yigit18": Character("Yosh yigit", "erkak", "Zubenelgenubi", 2.0, 1.0, 1.0, 0, "18 yoshlarda", "video dialog reklama", YOUNG, "yosh"),
+    "@qiz18": Character("Yosh qiz", "ayol", "Aoede", 1.5, 1.0, 1.0, 0, "18 yoshlarda", "video dialog reklama", YOUNG, "yosh"),
+    "@otaxon": Character("Otaxon", "erkak", "Algieba", 0.5, 0.0, 0.95, 0.5, "60 yoshlarda, salobatli", "hikoya dialog tabrik", OLD, "katta"),
+    "@onaxon": Character("Onaxon", "ayol", "Gacrux", 0.5, 0.0, 0.95, 0.5, "60 yoshlarda, mehribon", "hikoya dialog tabrik", OLD, "katta"),
+    "@bobo": Character("Bobo", "erkak", "Enceladus", 0.0, -0.5, 0.88, 1.0, "75 yoshlarda, dono", "hikoya dialog", OLD, "bobo"),
+    "@buvi": Character("Buvi", "ayol", "Vindemiatrix", -1.5, -1.0, 0.95, 1.0, "75 yoshlarda, yumshoq", "hikoya dialog", OLD, "buvi"),
+    "@qahramon": Character("Bosh qahramon (yigit)", "erkak", "Fenrir", 0, 0, 1.0, 0, "jasur, kuchli", "multfilm dialog video", DUB),
+    "@qahramon_qiz": Character("Bosh qahramon (qiz)", "ayol", "Despina", 0, 0, 1.0, 0, "mayin, dadil", "multfilm dialog video", DUB),
+    "@yovuz": Character("Yovuz odam", "erkak", "Algenib", -1.0, -1.0, 1.0, 0, "kinoyali, sovuq", "multfilm dialog", DUB, "", "kinoya"),
+    "@jodugar": Character("Jodugar kampir", "ayol", "Gacrux", 3.0, 1.0, 1.0, 0.6, "ayyor, qaltiroq", "multfilm dialog", DUB, "", "kinoya"),
+    "@podshoh": Character("Podshoh", "erkak", "Alnilam", -1.0, -1.0, 0.95, 0, "salobatli", "multfilm hikoya dialog", DUB),
+    "@dev": Character("Dev", "erkak", "Iapetus", -4.0, -4.5, 0.85, 0, "juda yo\u02bbg\u02bbon, ulkan", "multfilm dialog", DUB),
+    "@multfilm": Character("Multfilm qahramoni", "bola", "Puck", 4.5, 3.5, 1.0, 0, "quvnoq, ingichka", "multfilm video", DUB),
+    "@quyoncha": Character("Kichkina jonivor", "bola", "Laomedeia", 4.0, 3.0, 1.0, 0, "chaqqon, ingichka", "multfilm", DUB),
+    "@ertakchi": Character("Ertakchi (erkak)", "erkak", "Umbriel", 0, 0, 1.0, 0, "bosiq, sirli", "hikoya multfilm", DUB),
+    "@ertakchi_ayol": Character("Ertakchi (ayol)", "ayol", "Vindemiatrix", 0, 0, 1.0, 0, "muloyim", "hikoya multfilm", DUB),
+    "@yogon": Character("Kino treyleri", "erkak", "Umbriel", -1.5, -1.5, 1.0, 0, "yo\u02bbg\u02bbon, ta\u02bcsirli", "reklama video", DUB),
+    "@reklama_erkak": Character("Reklama diktori (erkak)", "erkak", "Fenrir", 0, 0, 1.0, 0, "radio va TV reklamasi", "reklama", DUB),
+    "@reklama_ayol": Character("Reklama diktori (ayol)", "ayol", "Zephyr", 0, 0, 1.0, 0, "radio va TV reklamasi", "reklama", DUB),
+    # "Diktorlar" bo'limining o'z to'plami: diktor ovozlariga berilgan rollar. Google bo'limidagilardan boshqa ovozlarda
+    "@d_qiz18": Character("Yosh diktor (qiz)", "ayol", "Autonoe", 1.0, 0.8, 1.0, 0, "18 yoshlarda", "reklama video dialog", YOUNG, "yosh"),
+    "@d_yigit18": Character("Yosh diktor (yigit)", "erkak", "Sadachbia", 1.5, 1.0, 1.0, 0, "18 yoshlarda", "reklama video dialog", YOUNG, "yosh"),
+    "@d_bola": Character("O\u02bbg\u02bbil bola (diktor)", "bola", "Autonoe", 5.0, 3.8, 1.0, 0, "7\u20139 yosh", "multfilm dialog reklama", KIDS, "ogil"),
+    "@d_qizaloq": Character("Qizaloq (diktor)", "bola", "Achernar", 5.0, 3.5, 1.0, 0, "6\u20138 yosh", "multfilm dialog reklama", KIDS, "qiz"),
+    "@d_osmir_yigit": Character("O\u02bbsmir yigit (diktor)", "erkak", "Achird", 3.5, 2.2, 1.0, 0, "15 yoshlarda", "video dialog", KIDS, "osmir"),
+    "@d_osmir_qiz": Character("O\u02bbsmir qiz (diktor)", "ayol", "Autonoe", 2.5, 2.0, 1.0, 0, "15 yoshlarda", "video dialog", KIDS, "osmir"),
+    "@d_otaxon": Character("Otaxon (diktor)", "erkak", "Charon", -0.5, 0.0, 0.95, 0.5, "60 yoshlarda, salobatli", "hikoya taqdimot tabrik", OLD, "katta"),
+    "@d_onaxon": Character("Onaxon (diktor)", "ayol", "Callirrhoe", -1.0, -0.5, 0.95, 0.5, "60 yoshlarda, mehribon", "hikoya taqdimot tabrik", OLD, "katta"),
+    "@d_bobo": Character("Bobo (diktor)", "erkak", "Rasalgethi", -1.0, -0.5, 0.9, 1.0, "75 yoshlarda, dono", "hikoya dialog", OLD, "bobo"),
+    "@d_buvi": Character("Buvi (diktor)", "ayol", "Erinome", -2.0, -1.2, 0.93, 1.0, "75 yoshlarda, yumshoq", "hikoya dialog", OLD, "buvi"),
+    "@d_qahramon": Character("Qahramon dublaji (yigit)", "erkak", "Sadaltager", 0, 0, 1.0, 0, "ishonchli, dadil", "multfilm dialog video", DUB),
+    "@d_qahramon_qiz": Character("Qahramon dublaji (qiz)", "ayol", "Autonoe", 0, 0, 1.0, 0, "ochiq, dadil", "multfilm dialog video", DUB),
+    "@d_yovuz": Character("Yovuz dublaji", "erkak", "Schedar", -2.0, -1.5, 1.0, 0, "kinoyali, sovuq", "multfilm dialog", DUB, "", "kinoya"),
+    "@d_jodugar": Character("Jodugar dublaji", "ayol", "Erinome", 3.0, 0.5, 1.0, 0.6, "ayyor, qaltiroq", "multfilm dialog", DUB, "", "kinoya"),
+    "@d_podshoh": Character("Podshoh dublaji", "erkak", "Charon", -2.0, -1.5, 0.95, 0, "salobatli", "multfilm hikoya dialog", DUB),
+    "@d_dev": Character("Dev dublaji", "erkak", "Orus", -4.5, -4.5, 0.87, 0, "juda yo\u02bbg\u02bbon, ulkan", "multfilm dialog", DUB),
+    "@d_quyoncha": Character("Jonivor dublaji", "bola", "Achernar", 6.0, 4.5, 1.05, 0, "chaqqon, ingichka", "multfilm", DUB),
+    "@d_ertakchi": Character("Ertak diktori (erkak)", "erkak", "Rasalgethi", 0, 0, 1.0, 0, "bosiq, ravon", "hikoya multfilm", DUB),
+    "@d_ertakchi_ayol": Character("Ertak diktori (ayol)", "ayol", "Callirrhoe", 0, 0, 1.0, 0, "muloyim, ravon", "hikoya multfilm", DUB),
+    "@d_treyler": Character("Treyler diktori", "erkak", "Orus", -2.0, -2.0, 1.0, 0, "yo\u02bbg\u02bbon, ta\u02bcsirli", "reklama video", DUB),
 }
+# Hamma ovoz ko'rinadi: qaysi biri qolishini sayt egasi eshitib tanlaydi. Yashirilgani - o'lchovda buzib o'qigani: u ham
+# ishlayveradi (saqlangan loyihalar va API buzilmaydi), faqat ro'yxatda turmaydi
+HIDDEN = {"tosh-katta-ayol"}
+# "Diktorlar" bo'limi: yaratilgan diktorlar yonida ravon, tiniq o'qiydigan Google ovozlari (ular istalgan kalit bilan, katta limitda ishlaydi)
+ANNOUNCERS = {"Charon", "Orus", "Alnilam", "Callirrhoe", "Erinome", "Achernar"}
+TALKERS = {"tosh-qiz", "tosh-yigit", "tosh-katta-ayol"}          # yaratilgan, lekin diktor emas: Google bo'limida
+SHRILL = 300.0                                       # Hz: bola ovozi shundan baland chiqmaydi
+GROUPS = [WOMEN, MEN, YOUNG, KIDS, OLD, DUB]
 # Yaratilgan diktorlar. Haqiqiy odam ovozi emas: Google'ning o'zi tavsifga qarab yasagan. Bunday ovoz FAQAT o'zini yaratgan
 # kalit bilan o'qiydi, shuning uchun id si kodda yo'q: server uni kalitlardan so'rab topadi (find_made). Topilmagani ro'yxatda
 # ko'rinmaydi: boshqa kalit bilan o'rnatilgan saytda bu guruhlar bo'lmaydi.
-# Google'dagi nomi (display_name) -> (nom, jins, tavsif, nimaga mos, yoshi, tembri, guruh)
-DIKTORLAR, SUHBAT = "Diktorlar", "Jonli suhbat ovozlari"
-MADE: dict[str, tuple[str, str, str, str, str, str, str]] = {
-    "yangilik-erkak": ("Teleyangilik diktori (erkak)", "erkak", "jiddiy, ishonchli", "yangilik taqdimot", "orta", "o\u02bbrta", DIKTORLAR),
-    "yangilik-ayol": ("Teleyangilik diktori (ayol)", "ayol", "tiniq, vazmin", "yangilik taqdimot", "orta", "o\u02bbrta", DIKTORLAR),
-    "tosh-diktor-ayol": ("Diktor (ayol)", "ayol", "iliq, ravon", "reklama yangilik taqdimot", "yosh", "o\u02bbrta", DIKTORLAR),
-    "tosh-diktor-erkak": ("Diktor (erkak)", "erkak", "ishonchli, ravon", "reklama yangilik taqdimot", "orta", "o\u02bbrta", DIKTORLAR),
-    "reklama-ayol": ("TV reklama diktori (ayol)", "ayol", "samimiy, jonli", "reklama video", "yosh", "o\u02bbrta", DIKTORLAR),
-    "reklama-erkak": ("TV reklama diktori (erkak)", "erkak", "kuchli, salobatli", "reklama video", "orta", "yo\u02bbg\u02bbon", DIKTORLAR),
-    "hujjatli-erkak": ("Hujjatli film diktori", "erkak", "vazmin, salobatli", "hikoya taqdimot", "katta", "yo\u02bbg\u02bbon", DIKTORLAR),
-    "radio-qiz": ("Radio boshlovchisi (qiz)", "ayol", "quvnoq, jonli", "podkast video reklama", "yosh", "o\u02bbrta", SUHBAT),
-    "radio-yigit": ("Radio boshlovchisi (yigit)", "erkak", "quvnoq, jonli", "podkast video reklama", "yosh", "o\u02bbrta", SUHBAT),
-    "tosh-qiz": ("Toshkentlik qiz", "ayol", "yengil, quvnoq", "video dialog", "yosh", "ingichka", SUHBAT),
-    "tosh-yigit": ("Toshkentlik yigit", "erkak", "samimiy, jonli", "video dialog", "yosh", "o\u02bbrta", SUHBAT),
-    "tosh-katta-ayol": ("Katta yoshli ayol", "ayol", "iliq, mehribon", "hikoya tabrik dialog", "katta", "o\u02bbrta", SUHBAT),
-    "tosh-katta-erkak": ("Katta yoshli erkak", "erkak", "bosiq, yumshoq", "hikoya podkast dialog", "katta", "yo\u02bbg\u02bbon", SUHBAT),
+# Google'dagi nomi (display_name) -> (nom, jins, tavsif, nimaga mos, yoshi, tembri)
+MADE: dict[str, tuple[str, str, str, str, str, str]] = {
+    "yangilik-erkak": ("Teleyangilik diktori (erkak)", "erkak", "jiddiy, ishonchli", "yangilik taqdimot", "orta", "o\u02bbrta"),
+    "yangilik-ayol": ("Teleyangilik diktori (ayol)", "ayol", "tiniq, vazmin", "yangilik taqdimot", "orta", "o\u02bbrta"),
+    "tosh-diktor-ayol": ("Diktor (ayol)", "ayol", "iliq, ravon", "reklama yangilik taqdimot", "yosh", "o\u02bbrta"),
+    "tosh-diktor-erkak": ("Diktor (erkak)", "erkak", "ishonchli, ravon", "reklama yangilik taqdimot", "orta", "o\u02bbrta"),
+    "reklama-ayol": ("TV reklama diktori (ayol)", "ayol", "samimiy, jonli", "reklama video", "yosh", "o\u02bbrta"),
+    "reklama-erkak": ("TV reklama diktori (erkak)", "erkak", "kuchli, salobatli", "reklama video", "orta", "yo\u02bbg\u02bbon"),
+    "hujjatli-erkak": ("Hujjatli film diktori", "erkak", "vazmin, salobatli", "hikoya taqdimot", "katta", "yo\u02bbg\u02bbon"),
+    "radio-qiz": ("Radio boshlovchisi (qiz)", "ayol", "quvnoq, jonli", "podkast video reklama", "yosh", "o\u02bbrta"),
+    "radio-yigit": ("Radio boshlovchisi (yigit)", "erkak", "quvnoq, jonli", "podkast video reklama", "yosh", "o\u02bbrta"),
+    "tosh-qiz": ("Toshkentlik qiz", "ayol", "yengil, quvnoq", "video dialog", "yosh", "ingichka"),
+    "tosh-yigit": ("Toshkentlik yigit", "erkak", "samimiy, jonli", "video dialog", "yosh", "o\u02bbrta"),
+    "tosh-katta-ayol": ("Katta yoshli ayol", "ayol", "iliq, mehribon", "hikoya tabrik dialog", "katta", "o\u02bbrta"),
+    "tosh-katta-erkak": ("Katta yoshli erkak", "erkak", "bosiq, yumshoq", "hikoya podkast dialog", "katta", "yo\u02bbg\u02bbon"),
 }
 # Shu ohangda gap necha barobar cho'ziladi: audioni gaplarga bo'lishda kerak
 PACE = {"pichirlab": 1.15, "gamgin": 1.25, "sokin": 1.3, "yiglab": 1.3, "hikoya": 1.15, "sekin": 1.4, "charchab": 1.5,
@@ -342,7 +389,7 @@ def limit_over(until: float, voice: str = "") -> str:
     """Kunlik limit tugagani haqidagi xabar. Faqat diktorning kaliti tugagan bo'lsa, istalgan kalit bilan o'qiydigan ovozlar aytiladi."""
     if voice in MADE and not day_over():
         return (f"«{MADE[voice][0]}» ovozining bugungi limiti tugadi. Yangi limit soat {clock(until)} da ochiladi. "
-                "Hozircha «Ayol ovozlari» yoki «Erkak ovozlari» dan birini tanlang.")
+                "Hozircha boshqa ovozni tanlang.")
     return f"Bugungi limit tugadi. Yangi limit soat {clock(until)} da ochiladi."
 
 
@@ -385,12 +432,15 @@ DEFECTS = {"bo\u02bbsh audio", "shovqin", "xirillash", "uzilish", "bir xil ohang
            "davomiylik matnga mos emas"}
 
 
-def _style(emotion: str | None, voice: str) -> str:
-    """Google uchun ko'rsatma: personaj fe'li + ohang. Oddiy ovoz va oddiy ohangda ko'rsatma berilmaydi: talaffuz uchun ham
+def _mood(voice: str) -> str:
+    return CHARACTERS[voice].mood if voice in CHARACTERS else ""
+
+
+def _style(emotion: str | None, voice: str = "") -> str:
+    """Google uchun ko'rsatma: faqat ohang. Oddiy ohangda va personajning yoshi uchun berilmaydi (Character), talaffuz uchun ham
     ("diktordek o'qi", "toshkentchasiga gapir") berilmaydi - sinovda pauza ko'paydi, so'zlar noaniqroq chiqdi."""
-    manner = CHARACTERS[voice][3] if voice in CHARACTERS else ""
-    mood = "" if emotion in PLAIN_READ else EMOTIONS.get(emotion or "", {}).get("style", "")
-    return ", ".join(p for p in (manner, mood) if p)
+    emotion = emotion or _mood(voice)
+    return "" if emotion in PLAIN_READ else EMOTIONS.get(emotion or "", {}).get("style", "")
 
 
 def make_runs(units: list[Unit]) -> list[list[int]]:
@@ -441,7 +491,7 @@ def build_body(run: list[Unit], ids: list[int]) -> dict:
     def config(v: str) -> dict:
         if own_key(v):
             return {"voice": _made[v][1]}
-        name = CHARACTERS[v][2] if v in CHARACTERS else v if v in PLAIN else "Kore"
+        name = CHARACTERS[v].base if v in CHARACTERS else v if v in PLAIN else "Kore"
         return {"prebuiltVoiceConfig": {"voiceName": name}}
 
     speech = {"multiSpeakerVoiceConfig": {"speakerVoiceConfigs": [
@@ -505,9 +555,22 @@ async def request_audio(body: dict, wait: float = 90, fast: bool = False, voice:
 LICENSE = "Google Gemini API shartlari"
 
 
+MIDDLE = {"ayol": WOMEN, "erkak": MEN}
+
+
+def _plain_voice(name: str, sex: str, note: str, tags: str) -> Voice:
+    diktor = name in ANNOUNCERS
+    age = _AGES.get(name, "")
+    group = f"{sex.capitalize()} diktorlar" if diktor else YOUNG if age == "yosh" else MIDDLE[sex]
+    return Voice(name, name, sex, note, tone=_tone(name, sex), group=group, section="diktor" if diktor else "", tags=tags.split(),
+                 license=LICENSE, age=age or ("" if diktor else "orta"), hidden=name in HIDDEN)
+
+
 def _made_voice(name: str) -> Voice:
-    title, sex, note, tags, age, tone, group = MADE[name]
-    return Voice(name, title, sex, note, tone=tone, group=group, tags=tags.split(), license=LICENSE, age=age,
+    title, sex, note, tags, age, tone = MADE[name]
+    section = "" if name in TALKERS else "diktor"
+    group = f"{sex.capitalize()} diktorlar" if section else MIDDLE[sex] if age == "katta" else YOUNG
+    return Voice(name, title, sex, note, tone=tone, group=group, section=section, hidden=name in HIDDEN, tags=tags.split(), license=LICENSE, age=age,
                  model="Gemini TTS, tavsifdan yaratilgan", own_limit=True)
 
 
@@ -518,13 +581,14 @@ class GeminiEngine(TTSEngine):
     license_url = "https://ai.google.dev/gemini-api/terms"
     emotion_support = "full"
     needs_key = "GEMINI_API_KEY"
-    description = "30 ta ovoz va 10 ta personaj: pichirlash, baqirish, kulish, yig\u02bblash haqiqiy ijroda."
+    description = "Har xil yoshdagi ovozlar, diktorlar va dublaj personajlari: pichirlash, baqirish, kulish, yig\u02bblash haqiqiy ijroda."
 
     def available(self) -> bool:
         return bool(gemini_keys())
 
     def info(self) -> dict:
-        return super().info() | {"announcers": sum(MADE[n][6] == DIKTORLAR for n in _made), "talkers": sum(MADE[n][6] == SUHBAT for n in _made)}
+        return super().info() | {"announcers": len(ANNOUNCERS) + sum(c.startswith("@d_") for c in CHARACTERS) + len(_made.keys() - TALKERS),
+                                 "voices": len((PLAIN | {c for c in CHARACTERS if not c.startswith("@d_")} | (_made.keys() & TALKERS)) - HIDDEN - ANNOUNCERS)}
 
     async def warm(self) -> None:
         await find_made()
@@ -541,13 +605,15 @@ class GeminiEngine(TTSEngine):
         own_key(voice)
 
     async def voices(self) -> list[Voice]:
-        out = [Voice(n, n, g, d, tone=_tone(n, g), group="Ayol ovozlari" if g == "ayol" else "Erkak ovozlari",
-                     tags=t.split(), license=LICENSE, age=_AGES.get(n, "")) for n, g, d, t in VOICES]
+        out = [_plain_voice(*v) for v in VOICES]
         # Personaj - Google ovoziga berilgan rol (uslub va ton), alohida odam ovozi emas
-        out += [Voice(cid, c[0], c[1], c[6], group="Personajlar", tags=c[7].split(), real=False, license=LICENSE, age=_AGES.get(cid, ""))
-                for cid, c in CHARACTERS.items()]
+        out += [Voice(cid, c.name, c.sex, c.note, group=c.group, tags=c.tags.split(), real=not (c.pitch or c.timbre or c.quaver),
+                      license=LICENSE, age=c.age, hidden=cid in HIDDEN,
+                      section="diktor" if cid.startswith("@d_") else "") for cid, c in CHARACTERS.items()]
         made = await find_made()
-        return out + [_made_voice(n) for n in MADE if n in made]
+        out += [_made_voice(n) for n in MADE if n in made]
+        return sorted(out, key=lambda v: (v.hidden, bool(v.section), GROUPS.index(v.group) + 2 if v.group in GROUPS else int(v.gender == "erkak"),
+                                          not v.own_limit and bool(v.section)))
 
     def missing(self) -> list[Voice]:
         return [replace(_made_voice(n), here=False) for n in MADE if n not in _made]
@@ -654,7 +720,7 @@ class GeminiEngine(TTSEngine):
             report, words = await listen.inspect(x, RATE, texts, **flags)
         else:
             report, words = listen.Report(), None
-        slow = [PACE.get(u.emotion or "", 1.0) for u in run]
+        slow = [PACE.get(u.emotion or _mood(u.voice), 1.0) for u in run]
         spans, trust = cut(x, RATE, texts, slow, listen.locate(texts, words, run[0].talaffuz) if words else None)
         hard = [n for n in range(len(run) - 1) if run[n].pause is not None or ids[n + 1] != ids[n] + 1]
         lost = hard if spans is None else [n for n in hard if trust[n] < 0.35]
@@ -662,10 +728,7 @@ class GeminiEngine(TTSEngine):
             log.info("chegara topilmadi, %d bo'lak alohida o'qitiladi", len(lost) + 1)
             pieces = [ids[a:b] for a, b in zip([0] + [n + 1 for n in lost], [n + 1 for n in lost] + [len(ids)])]
             return [c for part in [await self._take(p, units, check) for p in pieces] for c in part]
-        ch = CHARACTERS.get(run[0].voice)
-        if ch and (ch[4] or ch[5]):
-            y = to_float(await voice_fx(pcm, RATE, ch[4], ch[5]))
-            x = np.pad(y, (0, max(0, len(x) - len(y))))[:max(len(x), 1)]
+        x = await _play(x, run[0].voice)
         return await _tempo(_clips(x, run, spans, trust, words, report, model), run)
 
     # ------------------------------------------------------------------ telefon: bitta gap, tez
@@ -692,9 +755,25 @@ class GeminiEngine(TTSEngine):
             pcm, _model = await request_audio(body, wait=20, fast=True, **self._bound(voice))
             if letters / 32 <= len(pcm) / RATE <= letters / 4 + 8:  # uzilgan yoki takrorlangan bo'lsa qayta so'raymiz
                 break
-        ch = CHARACTERS.get(voice)
-        return [AudioChunk(pcm.astype(np.int16).tobytes(), f"pcm_s16le_{RATE}", None, ch[4] if ch else 0.0,
-                           bool(ch and ch[5]))]
+        if voice in CHARACTERS:
+            pcm = to_int16(await _play(to_float(pcm), voice))
+            if CHARACTERS[voice].pace != 1:
+                pcm = await resample(pcm, RATE, RATE, CHARACTERS[voice].pace)
+        return [AudioChunk(pcm.astype(np.int16).tobytes(), f"pcm_s16le_{RATE}", None)]
+
+
+async def _play(x: np.ndarray, voice: str) -> np.ndarray:
+    """Personajning yoshi va qiyofasi: ton, tembr va titroq. Oddiy ovozga tegilmaydi, davomiylik o'zgarmaydi."""
+    ch = CHARACTERS.get(voice)
+    if ch is None:
+        return x
+    up, size = ch.pitch, ch.timbre
+    if up >= 4:                                                    # quvnoq ohangda Google o'zi ham ko'taradi: ustiga qo'shilaversa, so'z chiyillab ketadi
+        tone = await asyncio.to_thread(listen.pitch, x[:20 * RATE], RATE)
+        now = float(np.median(tone[tone > 0])) if (tone > 0).any() else 0.0
+        up = float(np.clip(12 * np.log2(SHRILL / now), 1.0, up)) if now else up
+        size *= up / ch.pitch
+    return await asyncio.to_thread(quaver, await shape(x, RATE, up, size), RATE, ch.quaver)
 
 
 def _clips(x: np.ndarray, run: list[Unit], spans, trust: list[float], words, report: listen.Report,
@@ -748,15 +827,16 @@ async def _tempo(clips: list[Clip], run: list[Unit]) -> list[Clip]:
     for n, (clip, unit) in enumerate(zip(clips, run)):
         low, high = TEMPO.get(unit.emotion or "", (0.0, 0.0))
         most = 1.4
-        if not high and unit.voice not in CHARACTERS and not _paused(unit.text):
-            high, most = DRAG.get(unit.emotion or "", 0.0), HASTE
-        if not high or clip.joined or clip.speech < 0.3:
+        pace = CHARACTERS[unit.voice].pace if unit.voice in CHARACTERS else 1.0
+        if not high and not _paused(unit.text):
+            high, most = DRAG.get(unit.emotion or _mood(unit.voice), 0.0), HASTE
+        if not high and pace == 1 or clip.joined or clip.speech < 0.3:
             continue
         more = next((k for k in range(n + 1, len(clips)) if not clips[k].joined), len(clips))
         if any(u.emotion != unit.emotion for u in run[n:more]):    # boshqa ohang bilan qo'shilib ketgan
             continue
         ratio = clip.speech / (0.118 * sum(weight(u.text) for u in run[n:more]))
-        speed = min(max(ratio / min(max(ratio, low), high), 0.75), most)
+        speed = (min(max(ratio / min(max(ratio, low), high), 0.75), most) if high else 1.0) * pace
         if abs(speed - 1) < 0.04:
             continue
         pcm = await resample(clip.pcm, RATE, RATE, speed)

@@ -185,11 +185,14 @@ class Dialect:
     weak: tuple[str, ...] = ()                                      # belgisi bor, lekin ko'pincha eshitilmaydigan tovushlar
     usual: str | None = None                                        # uslub tanlanmaganda shu kalit qo'yiladi
     speech: dict[str, dict[str, str]] = field(default_factory=dict)         # ... talaffuz tanlangan bo'lsa: {"diktor": {ovoz: uslub, "": qolganlariga}}
+    habits: dict[str, str] = field(default_factory=dict)            # ovoz -> uslub tanlanmaganda o'zining uslubi (Bobo - keksalarcha)
     paces: bool = False                                             # [tez], [sekin] alohida ohang emas, tanlangan ohangning sur'ati
     words: dict[str, str] = field(default_factory=dict)             # shu dvigatel buzib o'qiydigan yozuv -> o'rniga aytiladigani
 
     def manner(self, talaffuz: str | None, voice: str) -> str | None:
         """Uslub tanlanmaganda qaysi biri qo'yiladi."""
+        if voice in self.habits:
+            return self.habits[voice]
         ways = self.speech.get(talaffuz or "", {})
         return ways.get(voice) or ways.get("") or self.usual
 

@@ -6,13 +6,14 @@ import re
 from .emotions import fold
 from .normalize import cyr_to_lat
 
-ROLES = {"bobo": "@bobo", "bobojon": "@bobo", "buva": "@bobo", "chol": "@bobo", "qariya": "@bobo", "otaxon": "@bobo",
-         "buvi": "@buvi", "buvijon": "@buvi", "momo": "@buvi", "kampir": "@buvi", "enaxon": "@buvi", "ena": "@buvi",
+ROLES = {"bobo": "@bobo", "bobojon": "@bobo", "buva": "@bobo", "chol": "@bobo", "qariya": "@bobo", "otaxon": "@otaxon",
+         "buvi": "@buvi", "buvijon": "@buvi", "momo": "@buvi", "kampir": "@buvi", "enaxon": "@onaxon", "onaxon": "@onaxon", "ena": "@buvi",
          "bola": "@bola", "bolakay": "@bola", "ogilcha": "@bola", "ogil": "@bola", "nabira": "@bola",
          "qizaloq": "@qizaloq", "qizcha": "@qizaloq", "ogirtoy": "@bola",
-         "osmir": "@osmir_yigit", "oquvchi": "@osmir_yigit", "diktor": "@reklama_erkak", "elon": "@reklama_erkak",
-         "quyon": "@multfilm", "quyoncha": "@multfilm", "olmaxon": "@multfilm", "sichqon": "@multfilm", "mushuk": "@multfilm",
-         "ayiq": "@yogon", "ayiqpolvon": "@yogon", "dev": "@yogon", "sher": "@yogon", "bori": "@yogon"}
+         "osmir": "@osmir_yigit", "oquvchi": "@osmir_yigit", "diktor": "Alnilam", "elon": "Alnilam",
+         "quyon": "@quyoncha", "quyoncha": "@quyoncha", "olmaxon": "@quyoncha", "sichqon": "@quyoncha", "mushuk": "@multfilm",
+         "ayiq": "@yogon", "ayiqpolvon": "@yogon", "dev": "@dev", "podshoh": "@podshoh", "podsho": "@podshoh", "shoh": "@podshoh", "jodugar": "@jodugar", "yovuz": "@yovuz",
+         "ertakchi": "@ertakchi", "hikoyachi": "@ertakchi", "sher": "@yogon", "bori": "@yogon"}
 WOMAN_WORDS = {"ayol", "ona", "onajon", "oyi", "oyijon", "opa", "opajon", "singil", "xola", "amma", "kelin", "qiz", "xonim",
                "malika", "qirolicha", "kotiba", "hamshira", "mijozayol", "yanga", "qaynona", "tulki", "aya", "bekach"}
 MAN_WORDS = {"erkak", "ota", "otajon", "dada", "dadajon", "aka", "akajon", "uka", "amaki", "toga", "kuyov", "yigit", "janob",

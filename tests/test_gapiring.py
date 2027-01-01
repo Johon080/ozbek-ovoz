@@ -24,6 +24,7 @@ from app.scene import AMBIENCE, EFFECTS
 from app.tts import ALL_ENGINES, get_engine, make_plan, render
 from app.tts import cores, ear, gapiring as g, saida
 from app.tone import shape
+from app.tts.gemini import CHARACTERS
 from app.tts.base import RATE, SynthOptions, TTSError, close_http
 
 ENGINE = ALL_ENGINES["gapiring"]
@@ -77,10 +78,32 @@ def test_effects_are_labelled_as_effects():
     voices = asyncio.run(ENGINE.voices())
     assert [v.id for v in voices[:3]] == ["f1", "m1", "saida"] and all(v.real and v.license for v in voices[:3])
     for v in voices[3:]:
-        assert not v.real and v.base in ("f1", "m1") and ("effekt" in v.note) and (v.pitch or v.timbre)
-        assert v.gender in ("ayol", "erkak") and "bola" not in v.name.lower()
+        changed = bool(v.pitch or v.timbre or v.quaver)                    # faqat uslubi boshqasi (diktor, ertakchi) - o'sha ovozning o'zi
+        assert v.real != changed and v.base in ("f1", "m1") and ("effekt" in v.note) == changed and v.license and v.tags
+        assert v.gender in ("ayol", "erkak", "bola") and (not v.habit or v.habit in manners.MANNERS) and (changed or v.habit)
+
+
+def test_every_section_has_its_own_people():
+    """Uchala bo'limda ham bolalar, yoshlar, keksalar va dublaj ovozlari bor; dialogda har tizim o'zinikini oladi."""
     google = asyncio.run(get_engine("gemini").voices())
-    assert sum(v.real for v in google) == 30 and all(not v.real for v in google if v.group == "Personajlar")
+    for mine in (asyncio.run(ENGINE.voices()), [v for v in google if not v.section], [v for v in google if v.section]):
+        mine = [v for v in mine if not v.hidden]
+        assert {"ogil", "qiz", "osmir", "yosh", "katta", "bobo", "buvi"} <= {v.age for v in mine}
+        for group in (g.YOUNG, g.KIDS, g.OLD, g.DUB):
+            assert len({v.name for v in mine if v.group == group}) >= 2, group
+    plan = _plan("Bobo: Kel, bolam.\nBuvi: Choy tayyor.\nDev: Kim u?", style=None)
+    assert [(u.voice, u.emotion) for u in plan.units] == [("m1-bobo", "emotional-elderly"), ("f1-buvi", "emotional-elderly"), ("m1-dev", "assistant_formal-serious")]
+    assert _plan("[ovoz: m1-bobo] [xursand] Zo'r!").units[0].emotion == "assistant-cheerful"          # tanlangan uslub ustun
+
+
+def test_old_voice_trembles_and_slows_down():
+    from app.tts.base import RATE, Clip, Unit, polish
+    sound = (np.sin(2 * np.pi * 150 * np.arange(RATE) / RATE) * 9000).astype(np.int16)
+    old = replace(g.M1, id="x", quaver=1.0, pace=0.8)
+    (clip,) = asyncio.run(polish([Unit([], "a", "a", "x")], [Clip(sound, 1.0)], {"x": old}))
+    assert abs(len(clip.pcm) / RATE - 1.25) < 0.06 and abs(clip.speech - 1.25) < 0.06
+    google = asyncio.run(get_engine("gemini").voices())
+    assert all(v.real != bool(c and (c.pitch or c.timbre or c.quaver)) for v in google for c in [CHARACTERS.get(v.id)])
 
 
 # ====================================================================== matndagi belgilar
@@ -183,7 +206,7 @@ def test_saida_needs_its_own_model(local, monkeypatch):
     with pytest.raises(TTSError, match="Saida ovozi.*yuklab olinmagan"):
         asyncio.run(_render("[ovoz: saida] Salom."))
     two = "Malika: Salom, qalaysan?\nLola: Yaxshi, rahmat!"
-    assert [r.voice for r in _plan(two).roles] == ["f1", "f1-ingichka"]                       # modeli yo'q ovoz o'zi tanlanmaydi
+    assert [r.voice for r in _plan(two).roles] == ["f1", "f1-qiz18"]                          # modeli yo'q ovoz o'zi tanlanmaydi
     monkeypatch.setattr(ENGINE.store, "folder", lambda q: "shu yerda")
     assert [r.voice for r in _plan(two).roles] == ["f1", "saida"]
 
@@ -664,12 +687,12 @@ def test_voices_answer_describes_this_system(client):
 
 
 def test_every_local_sample_can_be_heard(client):
-    """43 uslub ikkala ovozda, 9 ovoz, kulgi, 8 misol, 6 fon va 9 effekt: tugmasi bor joyda tayyor audio ham bor."""
+    """43 uslub ikkala ovozda, 33 ovoz, kulgi, 8 misol, 6 fon va 9 effekt: tugmasi bor joyda tayyor audio ham bor."""
     v, status = client.get("/api/voices?engine=gapiring").json(), client.get("/api/status").json()
     styles = [url for s in v["styles"] for url in s["previews"].values()]
     voices, sounds = [x["preview"] for x in v["voices"]], [x["preview"] for x in v["sounds"]]
     scene = [x["preview"] for x in [*status["ambience"], *status["emotions"]["effects"]]]
-    assert [len(x) for x in (styles, voices, sounds, v["examples"], scene)] == [92, 9, 1, 8, 15]
+    assert [len(x) for x in (styles, voices, sounds, v["examples"], scene)] == [92, 33, 1, 8, 15]
     for url in [*styles, *voices, *sounds, *v["examples"].values(), *scene, "/static/namuna/gapiring.mp3"]:
         assert url, "namunasi yo'q"
         r = client.get(url)

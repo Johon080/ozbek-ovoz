@@ -520,7 +520,7 @@ def test_subtitle_file_with_blank_lines_is_fast(client):
 
 def test_voices_have_descriptions(client):
     data = client.get("/api/voices?engine=gemini").json()
-    assert data["default"] == "Kore" and len(data["voices"]) == 40
+    assert data["default"] == "Kore" and len(data["voices"]) == 73
     assert all({"id", "name", "note", "tone", "group", "tags", "preview"} <= set(v) for v in data["voices"])
 
 
@@ -536,7 +536,7 @@ def test_silence_from_google_does_not_break(client, google, monkeypatch):
 
 
 def test_every_sample_can_be_heard(client):
-    """Tinglash tugmasi bor joyda tayyor audio ham bor: 40 ovoz, 19 ohang, 10 tovush, 8 misol, bosh sahifadagi namuna."""
+    """Tinglash tugmasi bor joyda tayyor audio ham bor: 73 ovoz, 19 ohang, 10 tovush, 8 misol, bosh sahifadagi namuna."""
     page = (studio.STATIC / "studio.js").read_text(encoding="utf-8").split("const LOCAL_STARTS")
     google, local = (re.findall(r'^  \{ key: "(\w+)"', part, re.M) for part in page)
     status = client.get("/api/status").json()
@@ -544,7 +544,7 @@ def test_every_sample_can_be_heard(client):
     assert set(google) <= set(status["examples"])
     voices = [v["preview"] for v in client.get("/api/voices?engine=gemini").json()["voices"]]
     tones, sounds = ([x["preview"] for x in status["emotions"][k]] for k in ("emotions", "events"))
-    assert [len(x) for x in (voices, tones, sounds)] == [40, 19, 10]
+    assert [len(x) for x in (voices, tones, sounds)] == [73, 19, 10]
     for url in [*status["examples"].values(), *voices, *tones, *sounds, "/static/namuna/namuna.mp3"]:
         assert url, "namunasi yo'q"
         r = client.get(url)

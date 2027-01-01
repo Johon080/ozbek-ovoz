@@ -112,19 +112,19 @@ def body(voice, text="Salom, do\u02bbstlar!"):
 def test_voices_are_found_in_the_keys(net):
     n = net()
     got = run(listing())
-    assert names(got) == ["yangilik-erkak", "tosh-qiz"]               # begona nom, tayyor ovoz va shubhali id olinmaydi
-    assert sorted(n.asked) == ["k1", "k2", "k3"] and names(got[-2:]) == names(got)
-    assert len(got) == 42 and run(ENGINE.default_voice()) == "Kore"      # eski ovozlar joyida, yangilari oxirida
-    voice = got[-2]
-    assert voice.name == "Teleyangilik diktori (erkak)" and voice.group == "Diktorlar" and voice.real and voice.age == "orta"
+    assert set(names(got)) == {"yangilik-erkak", "tosh-qiz"}             # begona nom, tayyor ovoz va shubhali id olinmaydi
+    assert sorted(n.asked) == ["k1", "k2", "k3"] 
+    assert len(got) == 75 and run(ENGINE.default_voice()) == "Kore"
+    voice = next(v for v in got if v.id == "yangilik-erkak")
+    assert voice.name == "Teleyangilik diktori (erkak)" and voice.section == "diktor" and voice.group == "Erkak diktorlar" and voice.real and voice.age == "orta"
     assert "tavsifdan yaratilgan" in voice.model                        # odam ovozi deb ko'rsatilmaydi
-    assert ENGINE.info()["announcers"] == 1 and ENGINE.info()["talkers"] == 1
+    assert ENGINE.info()["announcers"] == 27 and ENGINE.info()["voices"] == sum(not v.hidden and not v.section for v in got)
 
 
 def test_a_site_without_such_voices_is_unchanged(net):
     n = net({})
     got = run(listing())
-    assert len(got) == 40 and not names(got) and ENGINE.info()["announcers"] == 0
+    assert len(got) == 73 and not names(got) and ENGINE.info()["announcers"] == 26
     assert not (settings.DATA_DIR / "diktorlar.json").exists()
     run(listing())
     assert len(n.asked) == 3                                              # ro'yxat har safar emas, olti soatda bir so'raladi
@@ -137,13 +137,13 @@ def test_list_survives_a_restart_and_a_silent_google(net, monkeypatch):
     assert set(json.loads(saved)) == {"yangilik-erkak", "tosh-qiz"} and "k1" not in saved and "k2" not in saved
     forget(monkeypatch)
     n.lists = {"k1": 503, "k2": OSError("tarmoq yo'q"), "k3": []}
-    assert names(run(listing())) == ["yangilik-erkak", "tosh-qiz"]
+    assert set(names(run(listing()))) == {"yangilik-erkak", "tosh-qiz"}
     assert gemini._made_next < time.time() + 400                           # javob bermagan kalit tezroq qayta so'raladi
 
     async def later():
         await gemini._made_task if gemini._made_task and not gemini._made_task.done() else None
         return await listing()
-    assert names(run(later())) == ["yangilik-erkak", "tosh-qiz"]
+    assert set(names(run(later()))) == {"yangilik-erkak", "tosh-qiz"}
     # kalit almashtirildi: uning ovozi ham ketadi
     forget(monkeypatch)
     monkeypatch.setattr(settings, "GEMINI_API_KEY", "k2")
@@ -155,7 +155,7 @@ def test_damaged_memory_file_is_ignored(net, monkeypatch):
     for bad in ("{", "[]", '{"tosh-qiz": 5}', '{"tosh-qiz": ["x", "voice_aaaa"]}', '"matn"'):
         (settings.DATA_DIR / "diktorlar.json").write_text(bad)
         forget(monkeypatch)
-        assert len(run(listing())) == 40
+        assert len(run(listing())) == 73
 
 
 def test_dead_key_takes_its_voice_away(net):
@@ -177,7 +177,7 @@ def test_a_strange_answer_does_not_hide_the_voices(net):
         await listing()
         await gemini._made_task
         return await listing()
-    assert names(run(again())) == ["yangilik-erkak", "tosh-qiz"]
+    assert set(names(run(again()))) == {"yangilik-erkak", "tosh-qiz"}
 
 
 # ====================================================================== o'z kaliti bilan o'qish
@@ -237,7 +237,7 @@ def test_its_day_limit_does_not_stop_the_others(net):
         await gemini.request_audio(body("Kore"))
         return e.value
     e = run(go())
-    assert e.code == "limit_day" and "\u00abToshkentlik qiz\u00bb" in str(e) and "«Ayol ovozlari»" in str(e)      # boshqa diktor shu kalitda bo'lishi mumkin
+    assert e.code == "limit_day" and "\u00abToshkentlik qiz\u00bb" in str(e) and "boshqa ovozni" in str(e)      # boshqa diktor shu kalitda bo'lishi mumkin
     assert [m for m, k in n.used if k == "k2"] == [settings.GEMINI_TTS_MODEL, settings.GEMINI_TTS_FALLBACK]     # zaxira model ham sinab ko'riladi
     assert gemini.limited_until(settings.GEMINI_TTS_MODEL) == 0
     assert studio.limit_state() is None and studio.limit_state(["Kore"]) is None
@@ -370,11 +370,11 @@ def test_catalogue_is_complete():
     page = (ROOT / "static/studio.js").read_text(encoding="utf-8")
     uses = set(re.findall(r'\["(\w+)"', re.search(r"const USES = (.+);", page)[1]))
     everyone = [v[0] for v in gemini.VOICES] + [c[0] for c in gemini.CHARACTERS.values()] + [m[0] for m in gemini.MADE.values()]
-    assert len(everyone) == len(set(everyone)) == 53
-    for vid, (_, sex, note, tags, age, tone, group) in gemini.MADE.items():
+    assert len(everyone) == len(set(everyone)) == 86
+    for vid, (_, sex, note, tags, age, tone) in gemini.MADE.items():
         assert (ROOT / f"static/namuna/ovoz-{vid}.mp3").stat().st_size > 30_000, vid
         assert sex in ("ayol", "erkak") and note and set(tags.split()) <= uses and age in ("yosh", "orta", "katta") and tone
-        assert group in (gemini.DIKTORLAR, gemini.SUHBAT) and vid not in gemini.PLAIN and home(vid) == "gemini"
+        assert vid not in gemini.PLAIN and home(vid) == "gemini"
     assert home("Kore") == home("@bobo") == "gemini" and home("f1") == "gapiring" and home(None) == DEFAULT_ENGINE
 
 
@@ -395,8 +395,8 @@ def test_page_lists_and_reads_with_the_new_voice(site):
     with TestClient(main.app) as c:
         got = c.get("/api/voices?engine=gemini").json()
         new = [v for v in got["voices"] if v["own_limit"]]
-        assert [v["id"] for v in new] == ["yangilik-erkak", "tosh-qiz"] and got["default"] == "Kore"
-        assert new[0]["preview"].startswith("/static/namuna/ovoz-yangilik-erkak.mp3")
+        assert {v["id"] for v in new} == {"yangilik-erkak", "tosh-qiz"} and got["default"] == "Kore"
+        assert all(v["preview"].startswith(f"/static/namuna/ovoz-{v['id']}.mp3") for v in new)
         done = make(c, voice="yangilik-erkak")
         assert done["voice"] == "Teleyangilik diktori (erkak)" and s.asked == ["yangilik-erkak"]
         make(c, voice="Kore")
@@ -475,7 +475,7 @@ def test_only_present_voices_are_suggested(site):
         assert hint("toshkentlik kiz") == ["ovoz: tosh-qiz"]
         vanish("tosh-qiz")
         assert hint("toshkentlik qiz") == [] and hint("toshkentlik kiz") == [""]       # aniq yozilgani taniladi, taklif esa qilinmaydi
-        assert hint("reklama") == ["ovoz: @reklama_ayol"]
+        assert hint("katta yoshli ayl") == [""]                      # ro'yxatda yo'q (HIDDEN) ovoz ham
 
 
 def test_voice_that_vanished_in_the_queue_is_told(site):

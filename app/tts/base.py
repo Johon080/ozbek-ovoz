@@ -11,7 +11,7 @@ import numpy as np
 from ..audio import FX_FILTERS, decode_to_pcm, read_wav, resample, to_float, to_int16, trim_silence, voice_fx
 from ..config import settings
 from ..emotions import EMOTIONS, Dialect, Segment
-from ..tone import shape
+from ..tone import quaver, shape
 
 RATE = 24000      # dvigatellar natijasi shu chastotada yig'iladi, tayyor fayl 48 kHz
 EMPTY = np.zeros(0, np.int16)
@@ -43,18 +43,24 @@ class Voice:
     note: str = ""
     cloned: bool = False
     tone: str = ""              # yo'g'on | o'rta | ingichka (o'lchangan)
-    group: str = ""             # ro'yxatdagi guruh: Ayol ovozlari, Erkak ovozlari, Personajlar
+    group: str = ""             # ro'yxatdagi guruh: Yoshlar, Otaxon va onaxonlar ...
     tags: list[str] = field(default_factory=list)     # nimaga mos: reklama, hikoya, bola ...
     real: bool = True           # False - boshqa ovozga effekt berilgan: ro'yxatda "effekt" deb yoziladi
     base: str = ""              # effekt qaysi ovozdan: asl yozuv saqlanadi, effekt oxirida beriladi
     pitch: float = 0.0          # effekt: ton va tembr, yarim tonlarda
     timbre: float = 0.0
+    pace: float = 1.0           # effekt: sur'at, 0.9 - o'ndan bir sekinroq
+    quaver: float = 0.0         # effekt: keksa ovoz titrog'i, 0..1
+    habit: str = ""             # uslub tanlanmasa, shu ovoz shu uslubda o'qiydi
     license: str = ""           # ovoz egasi va litsenziyasi
     age: str = ""               # faqat ma'lum bo'lsa: ogil | qiz | osmir | yosh | katta | bobo | buvi
     plain: bool = False         # bitta uslubda o'qiydi: ohang va tovush belgilari bu ovozda ishlamaydi
     here: bool = True           # False - modeli hali yuklab olinmagan: dialogda o'zi tanlanmaydi
     model: str = ""             # model nomi, tizimning asosiy modelidan boshqa bo'lsa
     own_limit: bool = False     # faqat bitta kalit bilan o'qiydi: kunlik limiti kichik, telefon agentiga yetmaydi
+
+    hidden: bool = False        # sahifadagi ro'yxatda ko'rsatilmaydi, lekin ishlayveradi (eski loyihalar, API)
+    section: str = ""           # "diktor" - sahifada alohida "Diktorlar" bo'limida turadi
 
     @property
     def gone(self) -> bool:
@@ -65,7 +71,7 @@ class Voice:
         return {"id": self.id, "name": self.name, "gender": self.gender, "note": self.note, "cloned": self.cloned,
                 "tone": self.tone, "group": self.group, "tags": self.tags, "real": self.real, "base": self.base,
                 "license": self.license, "age": self.age, "plain": self.plain, "here": self.here, "model": self.model,
-                "own_limit": self.own_limit}
+                "habit": self.habit, "own_limit": self.own_limit, "hidden": self.hidden, "section": self.section}
 
 
 @dataclass
@@ -275,9 +281,12 @@ async def polish(units: list[Unit], clips: list[Clip], voices: dict[str, Voice],
         pcm, speech, marks = clip.pcm, clip.speech, clip.marks
         if up or size:
             pcm = to_int16(await shape(to_float(pcm), RATE, up, size))
-        if abs(unit.rate - 1) > 0.01:
-            pcm = await resample(pcm, RATE, RATE, unit.rate)
-            speech, marks = speech / unit.rate, [(t / unit.rate, text) for t, text in marks]
+        if fx and fx.quaver:
+            pcm = to_int16(await asyncio.to_thread(quaver, to_float(pcm), RATE, fx.quaver))
+        rate = unit.rate * (fx.pace if fx else 1.0)
+        if abs(rate - 1) > 0.01:
+            pcm = await resample(pcm, RATE, RATE, rate)
+            speech, marks = speech / rate, [(t / rate, text) for t, text in marks]
         if pcm is not clip.pcm:
             out[n] = replace(clip, pcm=pcm, speech=min(speech, len(pcm) / RATE), marks=marks)
     return out

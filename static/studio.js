@@ -3,7 +3,7 @@
 "use strict";
 
 const STARTS = [
-  { key: "reklama", name: "Reklama", about: "Chegirma eʼloni, diktor ovozida", voice: "@reklama_erkak", text: `[reklama] Diqqat! «Bahor» doʻkonlarida faqat shu hafta barcha kiyimlarga 30 foiz chegirma!
+  { key: "reklama", name: "Reklama", about: "Chegirma eʼloni, diktor ovozida", voice: "Orus", text: `[reklama] Diqqat! «Bahor» doʻkonlarida faqat shu hafta barcha kiyimlarga 30 foiz chegirma!
 [pichirlab] Sizga bir sir aytaymi? Birinchi 100 ta xaridorga sovgʻa bor.
 [hayajon] Shoshiling, aksiya yakshanbagacha!
 [jiddiy] Manzil: Toshkent, Chilonzor tumani. Telefon: +998 90 123 45 67.` },
@@ -15,18 +15,18 @@ Birinchisi juda oddiy: ekran yorugʻligini 50% ga tushiring.
 Malika: [hayron] Ali? Seni koʻrmaganimga ancha boʻldi-ku!
 Ali: [kulib] Ha, ishlar koʻp edi. [kulgi] Lekin endi boʻshman.
 Malika: [mehribon] Unda bugun choyga kel, maza qilib gaplashamiz.` },
-  { key: "hikoya", name: "Hikoya", about: "Ertak va audiokitob", voice: "Charon", text: `[hikoya] Qadim zamonda, togʻlar orasidagi kichik qishloqda bir chol yashagan ekan. [pauza 1s]
+  { key: "hikoya", name: "Hikoya", about: "Ertak va audiokitob", voice: "@ertakchi", text: `[hikoya] Qadim zamonda, togʻlar orasidagi kichik qishloqda bir chol yashagan ekan. [pauza 1s]
 [sokin] Har tong u bogʻiga chiqib, daraxtlari bilan gaplashar ekan.
 [qorqib] Bir kuni yarim tunda eshik taqillabdi...
 [pichirlab] «Kim u?» deb soʻrabdi chol.` },
-  { key: "multfilm", name: "Multfilm", about: "Bola va bobo gaplashadi", voice: "", text: `Bola: [xursand] Bobojon, qarang, qorbobo yasadim!
-Bobo: [kulib] Voy, barakalla! [kulgi] Burni sabzidanmi?
-Bola: [gamgin] Yoʻq... burnini quyon yeb qoʻydi.
-Bobo: [mehribon] Mayli, bolam, oshxonada yana sabzi bor.` },
+  { key: "multfilm", name: "Multfilm", about: "Bola va bobo gaplashadi", voice: "", text: `Bola: Bobojon, qarang, qorbobo yasadim!
+Bobo: Voy, barakalla! [yengil kulgi] Burni sabzidanmi?
+Bola: Yoʻq... burnini quyon yeb qoʻydi.
+Bobo: Mayli, bolam, oshxonada yana sabzi bor.` },
   { key: "tabrik", name: "Tabrik", about: "Tugʻilgan kun, bayram", voice: "Sulafat", text: `[mehribon] Aziz ustozim! Bugungi qutlugʻ kuningiz muborak boʻlsin.
 [xursand] Sizga mustahkam sogʻlik, uzoq umr va oilaviy baxt tilayman!
 [kulib] Shogirdlaringiz sizni juda yaxshi koʻradi.` },
-  { key: "yangilik", name: "Yangilik", about: "Rasmiy diktor oʻqishi", voice: "Rasalgethi", text: `[jiddiy] Assalomu alaykum. Kunning asosiy xabarlari.
+  { key: "yangilik", name: "Yangilik", about: "Rasmiy diktor oʻqishi", voice: "Charon", text: `[jiddiy] Assalomu alaykum. Kunning asosiy xabarlari.
 [jiddiy] Toshkentda yangi metro bekati ochildi. U kuniga 45 000 yoʻlovchiga xizmat koʻrsatadi.
 [jiddiy] Ertaga havo ochiq, harorat 12–14 °C boʻladi.` },
   { key: "avtojavob", name: "Avtojavob", about: "Kompaniya telefoni uchun", voice: "Achernar", text: `[mehribon] Assalomu alaykum! «Bahor» kompaniyasiga qoʻngʻiroq qilganingiz uchun rahmat.
@@ -61,8 +61,9 @@ Malika: [yordamchi samimiy] Unda bugun choyga kel, maza qilib gaplashamiz.` },
 ];
 const starts = () => (local() ? LOCAL_STARTS : STARTS);
 const CHIPS = [
-  ["Hammasi", () => true], ["Sevimli", (v) => S.stars.has(v.id)], ["Diktorlar", (v) => v.group === "Diktorlar"],
-  ["Ayol", (v) => v.gender === "ayol"], ["Erkak", (v) => v.gender === "erkak"], ["Bolalar", (v) => v.gender === "bola"],
+  ["Hammasi", () => true], ["Sevimli", (v) => S.stars.has(v.id)], 
+  ["Ayol", (v) => v.gender === "ayol"], ["Erkak", (v) => v.gender === "erkak"], ["Yoshlar", (v) => v.group === "Yoshlar"],
+  ["Bolalar", (v) => v.group === "Bolalar va oʻsmirlar"], ["Keksalar", (v) => v.group === "Otaxon va onaxonlar"], ["Dublaj", (v) => v.group === "Dublaj va personajlar"],
 ];
 /* Yosh toifalari toʻliq turadi: bunday ovoz boʻlmasa, sahifa buni yashirmaydi va nima qilish mumkinligini aytadi */
 const AGES = [["ogil", "Oʻgʻil bola"], ["qiz", "Qiz bola"], ["osmir", "Oʻsmir"], ["yosh", "Yosh"], ["orta", "Oʻrta yosh"], ["katta", "Katta yosh"], ["bobo", "Bobo"], ["buvi", "Buvi"]];
@@ -70,7 +71,7 @@ const TIMBRES = [["ingichka", "Ingichka"], ["oʻrta", "Oʻrtacha"], ["yoʻgʻon"
 const USES = [["reklama", "Reklama"], ["yangilik", "Diktor, yangilik"], ["hikoya", "Hikoya, ertak"], ["video", "Video"], ["podkast", "Podkast"], ["taqdimot", "Taqdimot"], ["dialog", "Dialog"], ["tabrik", "Tabrik"], ["multfilm", "Multfilm"]];
 const PAUSES = [["0,5 soniya", "[pauza 0.5s]"], ["1 soniya", "[pauza 1s]"], ["2 soniya", "[pauza 2s]"], ["3 soniya", "[pauza 3s]"]];
 /* talaffuz: "diktor" - yozilganidek, adabiy; "toshkent" - jonli suhbatdagidek; "" - talaffuz tanlovi boʻlmagan paytdagi audio va loyihalar */
-const DEFAULTS = { engine: "", per: {}, talaffuz: "diktor", voice: "", tone: "", speed: 1, pace: "", pitch: 0, timbre: 0, seconds: 0, numbers: true, dialog: true, cast: {}, lexicon: [],
+const DEFAULTS = { engine: "", per: {}, picked: {}, talaffuz: "diktor", voice: "", tone: "", speed: 1, pace: "", pitch: 0, timbre: 0, seconds: 0, numbers: true, dialog: true, cast: {}, lexicon: [],
   music: null, musicVolume: 0.25, ambience: "", ambienceVolume: 0.3, effectsVolume: 0.6, model: "", swap: null, volume: 0 };
 const SPEECH = {
   diktor: "Professional diktordek: adabiy, aniq va ravon.",
@@ -85,12 +86,17 @@ const LINE_HEAD = /^\s*(?:(?:\[[^\[\]\n]{1,40}\]\s*)*)(\p{L}[\p{L}\p{N}_ ʻʼ'�
 const NAME = /^(\p{L}[\p{L}\p{N}_ ʻʼ'’‘`-]{0,39}?)\s*:\s+/u;
 
 const S = {
-  set: { ...DEFAULTS }, voices: [], stars: new Set(), chip: 0, find: "", age: "", timbre: "", use: "", role: "", wholeText: false, tray: "", group: "",
+  set: { ...DEFAULTS }, voices: [], stars: new Set(), chip: 0, find: "", age: "", timbre: "", use: "", role: "", wholeText: false, tray: "", group: "", section: "",
   catalogs: {}, tones: [], speech: {}, names: {}, presets: [], sounds: [], view: "matn",
   check: null, job: null, result: null, demo: null, mine: null, uploading: null, limit: null, ready: false, linesOpen: false, findMine: "", mineShown: PAGE,
 };
 const engine = () => S.set.engine;
 const system = () => STATUS.engines.find((e) => e.name === S.set.engine) || STATUS.engines[0];
+/* Sahifadagi boʻlim: Google tizimi ikkiga boʻlinadi, "google" va "diktor". Server uchun ikkalasi ham bitta tizim */
+const DIKTOR = "diktor";
+const sectionOf = (v) => (v && v.section) || "";
+const listed = () => S.voices.filter((v) => (!v.hidden || v.id === S.set.voice) && sectionOf(v) === S.section);
+const place = () => (S.section === DIKTOR ? DIKTOR : engine());
 const local = () => Boolean(STATUS && S.set.engine && system().local);
 const maxChars = () => (STATUS && S.set.engine ? system().max_chars : 20000);
 const text = () => $("#text").value;
@@ -328,7 +334,7 @@ function drawTools() {
 }
 /* Uslub tanlanmasa qaysi biri ishlaydi: talaffuz va ovozga qarab (server ham shuni qoʻyadi) */
 function usualTone() {
-  const ways = S.speech[S.set.talaffuz] || {}, v = voiceOf(S.role ? roleVoice(S.role) : S.set.voice) || {}, key = ways[v.base || v.id] || ways[""];
+  const ways = S.speech[S.set.talaffuz] || {}, v = voiceOf(S.role ? roleVoice(S.role) : S.set.voice) || {}, key = v.habit || ways[v.base || v.id] || ways[""];
   return S.tones.find((t) => (key ? t.key === key : t.usual));
 }
 /* Uslub namunasi hozir tanlangan ovozda (F1 yoki M1) eshitiladi */
@@ -516,7 +522,7 @@ function drawCheck() {
       return `<button type="button" class="btn secondary small" ${tag ? `data-lose="${esc(tag)}">Belgini oʻchirish` : `data-other="${r ? esc(r.name) : ""}">Ovoz tanlash`}</button>`;
     };
     (c.lost || []).slice(0, 3).forEach((id) => parts.push(`<div class="tip"><p>«${esc(nameOf(id))}» ovozi hozir ishlamayapti. Boshqa ovozni tanlang.</p>${other(id)}</div>`));
-    if (c.limit && c.limit.voice) parts.push(`<div class="tip"><p>${esc(nameOf(c.limit.voice))}: bugungi limiti tugadi, yangisi soat ${hour(c.limit.until)} da ochiladi. Hozircha «Ayol ovozlari» yoki «Erkak ovozlari» dan birini tanlang.</p>${other(c.limit.voice)}</div>`);
+    if (c.limit && c.limit.voice) parts.push(`<div class="tip"><p>${esc(nameOf(c.limit.voice))}: bugungi limiti tugadi, yangisi soat ${hour(c.limit.until)} da ochiladi. Hozircha boshqa ovozni tanlang.</p>${other(c.limit.voice)}</div>`);
     (c.cannot || []).slice(0, 4).forEach((name) => parts.push(`<div class="tip"><p><b translate="no">[${esc(typed(name))}]</b> Gapiring modelida yoʻq: shu joy oddiy oʻqiladi, soxta effekt qoʻyilmaydi.</p><button type="button" class="btn secondary small" data-lose="${esc(name)}">Oʻchirish</button></div>`));
     (c.flat || []).forEach((name) => parts.push(`<div class="tip"><p><b translate="no">${esc(name)}</b> bitta uslubda oʻqiydi: tanlangan uslub va tovushlar bu ovozda ishlamaydi.</p></div>`));
     (c.weak || []).slice(0, 2).forEach((name) => parts.push(`<div class="tip"><p><b translate="no">[${esc(typed(name))}]</b> Gapiringda koʻpincha eshitilmaydi.</p><button type="button" class="btn secondary small" data-lose="${esc(name)}">Oʻchirish</button></div>`));
@@ -564,7 +570,7 @@ const wordsOf = (find) => find.split(/\s+/).map(plain).filter(Boolean);
 const fits = (words, ...about) => { const all = plain([...about, ...(Til.lang === "uz" ? [] : about.map(Til.say))].join(" ")); return words.every((w) => all.includes(w)); };
 function matching() {
   const words = wordsOf(S.find), uses = (v) => v.tags.map((t) => (USES.find((u) => u[0] === t) || ["", ""])[1]);
-  return S.voices.filter((v) => CHIPS[S.chip][1](v) && (!S.age || v.age === S.age) && (!S.timbre || v.tone === S.timbre) && (!S.use || v.tags.includes(S.use))
+  return listed().filter((v) => CHIPS[S.chip][1](v) && (!S.age || v.age === S.age) && (!S.timbre || v.tone === S.timbre) && (!S.use || v.tags.includes(S.use))
     && (!words.length || fits(words, v.name, describe(v), ...uses(v), v.real === false ? "effekt" : "")));
 }
 function badge(v) {
@@ -574,11 +580,12 @@ function badge(v) {
 }
 function drawVoices() {
   const now = S.role ? roleVoice(S.role) : S.set.voice, sys = STATUS ? system() : {};
-  $("#find-voice").placeholder = local() ? "Qidirish: tiniq, bosiq, multfilm…" : "Qidirish: yumshoq, diktor, Kore…";
-  const shown = CHIPS.map((c, i) => ({ name: c[0], i, n: S.voices.filter(c[1]).length })).filter((c) => c.i < 2 || c.n);
-  $("#filters").innerHTML = shown.map(({ name, i }) => `<button type="button" data-chip="${i}" aria-pressed="${i === S.chip}">${name}</button>`).join("");
+  $("#find-voice").placeholder = local() ? "Qidirish: tiniq, bosiq, multfilm…" : S.section ? "Qidirish: reklama, yangilik, ayol…" : "Qidirish: yumshoq, bobo, dublaj…";
+  const shown = CHIPS.map((c, i) => ({ name: c[0], i, n: listed().filter(c[1]).length })).filter((c) => c.i < 2 || c.n);
+  $("#filters").innerHTML = shown.map(({ name, i }) => `<button type="button" data-chip="${i}" aria-pressed="${i === S.chip}">${name}</button>`).join("")
+    + (local() ? "" : `<button type="button" class="hop" data-hop>${S.section ? "Google ovozlari" : "Diktorlar"}</button>`);
   const pick = (id, title, list, value, key) => {
-    const count = (x) => S.voices.filter((v) => (key === "tags" ? v.tags.includes(x) : v[key] === x)).length;
+    const count = (x) => listed().filter((v) => (key === "tags" ? v.tags.includes(x) : v[key] === x)).length;
     $(id).innerHTML = `<option value="">${title}</option>` + list.map(([k, label]) => `<option value="${esc(k)}" ${k === value ? "selected" : ""}>${esc(label)} (${count(k)})</option>`).join("");
     $(id).classList.toggle("on", Boolean(value));
   };
@@ -675,8 +682,15 @@ function drawWho() {
 
 function setupVoices() {
   $("#filters").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-chip]");
+    const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.hop !== undefined) {                         // rolga ovoz tanlanayotganda faqat roʻyxat almashadi, butun matnning ovozi emas
+      const next = S.section ? "" : DIKTOR;
+      if (S.role) { S.section = next; S.chip = 0; drawVoices(); } else switchSystem(next || engine());
+      $("#filters").scrollLeft = 0; $("#voices-tab").scrollTop = 0;
+      $("#filters button").focus({ preventScroll: true });
+      return;
+    }
     S.chip = Number(b.dataset.chip);
     const x = $("#filters").scrollLeft;
     drawVoices();
@@ -715,6 +729,7 @@ const clearFilters = () => { S.chip = 0; S.find = S.age = S.timbre = S.use = "";
 /* Panel kompyuterda yonda turadi, telefonda pastdan chiqadi: ikkalasida bitta element. */
 function openPanel(tab, role = "") {
   S.role = tab === "voices" ? role : "";
+  S.section = sectionOf(voiceOf(S.role ? roleVoice(S.role) : S.set.voice));
   showTab(tab);
   drawVoices();
   const sheet = $("#sheet");
@@ -1485,17 +1500,22 @@ function setupMine() {
   });
 }
 
-/* ====================================================================== ovoz tizimi: Gapiring yoki Google */
+/* ====================================================================== ovoz boʻlimi: Gapiring, Google yoki Diktorlar */
+function places() {
+  return STATUS.engines.flatMap((e) => (e.local ? [{ key: e.name, e, name: e.label, what: `${e.voices} ta ovoz: yoshlar, bolalar, keksalar, dublaj`, how: !e.available ? "hali oʻrnatilmagan" : STATUS.personal ? "bepul, cheksiz, shu kompyuterda" : "bepul, saytning oʻz serverida" }]
+    : !e.announcers ? [{ key: e.name, e, name: e.label, what: "internet orqali", how: e.available ? "" : "kalit kiritilmagan" }]
+    : [{ key: e.name, e, name: "Google", what: `${e.voices} ta ovoz: yoshlar, bolalar, keksalar, dublaj`, how: e.available ? "internet orqali, kunlik limiti bor" : "kalit kiritilmagan" },
+      { key: DIKTOR, e, name: "Diktorlar", what: `${e.announcers} ta ovoz: diktorlar, bolalar, keksalar, dublaj`, how: e.available ? "Google orqali, kunlik limiti bor" : "kalit kiritilmagan" }]));
+}
 function drawSystems() {
-  const box = $("#systems"), list = STATUS.engines;
+  const box = $("#systems"), list = places();
   box.hidden = list.length < 2;
+  box.classList.toggle("three", list.length > 2);
   if (box.hidden) return;
-  const about = (e) => (e.local ? ["Haqiqiy oʻzbekcha ovoz", !e.available ? "hali oʻrnatilmagan" : STATUS.personal ? "bepul, cheksiz, shu kompyuterda" : "bepul, saytning oʻz serverida"]
-    : [`${e.announcers ? `${e.announcers} ta diktor, ` : ""}${30 + (e.talkers || 0)} ta ovoz va 10 ta personaj`, e.available ? "internet orqali, kunlik limiti bor" : "kalit kiritilmagan"]);
-  box.innerHTML = list.map((e) => {
-    const on = e.name === engine(), [what, how] = about(e);
-    return `<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-system="${esc(e.name)}" class="${e.available ? "" : "off"}">
-      <b>${esc(e.local ? e.label : "Google")}</b><span>${what}</span><small>${how}</small></button>`;
+  box.innerHTML = list.map(({ key, e, name, what, how }) => {
+    const on = key === place();
+    return `<button type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-system="${esc(key)}" class="${e.available ? "" : "off"}">
+      <b>${esc(name)}</b><span>${what}</span><small>${how}</small></button>`;
   }).join("");
 }
 /* Saqlangan ovoz bu saytda umuman boʻlmasligi mumkin: oʻrniga boshqasi qoʻyiladi, lekin bu aytiladi. Vaqtincha ishlamayotgan diktorga tegilmaydi (voiceOf) */
@@ -1512,7 +1532,7 @@ async function useSystem(name) {
   if (!S.catalogs[name]) {
     const got = await api(`/api/voices?engine=${name}`);
     const rows = got.voices.map((v) => ({ tags: [], note: "", tone: "", ...v }));
-    S.catalogs[name] = { ...got, voices: [...rows.filter((v) => v.cloned || v.own_limit), ...rows.filter((v) => !v.cloned && !v.own_limit)] };      // diktorlar roʻyxat boshida
+    S.catalogs[name] = { ...got, voices: rows };
   }
   const old = S.set.engine, set = S.set, now = S.catalogs[name];
   if (old && old !== name) set.per = { ...set.per, [old]: { voice: set.voice, tone: set.tone, cast: set.cast } };
@@ -1530,6 +1550,7 @@ async function useSystem(name) {
   S.names = now.names || {};                                   // boshqa tizimda yozilgan belgi ham taniladi
   const gone = dropLost(set);
   if (!voiceOf(set.voice)) set.voice = now.default || (S.voices[0] || {}).id || "";
+  S.section = sectionOf(voiceOf(set.voice));
   if (set.tone && !S.tones.some((t) => t.key === set.tone)) set.tone = "";
   clearFilters();
   save();
@@ -1543,14 +1564,23 @@ async function joinSystem(name) {
   return ` ${name === "gapiring" ? "Gapiring" : "Google"} hozir ishlamaydi: ${(voiceOf(S.set.voice) || { name: "boshqa" }).name} ovozi qoldi.`;
 }
 async function switchSystem(name) {
-  const target = STATUS.engines.find((e) => e.name === name);
-  if (!target || name === engine()) return;
+  const to = places().find((p) => p.key === name), target = to && to.e, section = name === DIKTOR ? DIKTOR : "";
+  if (!target || name === place()) return;
   if (!target.available) {
     toast(target.local ? `Gapiring hali ishlamaydi: ${target.trouble}. Oʻrnatish buyrugʻini qayta ishga tushiring.` : "Google ovozlari uchun bepul Gemini kaliti kerak: uni .env faylidagi GEMINI_API_KEY ga yozing.", "info", 8000);
     return;
   }
   let gone = "";
-  try { gone = await useSystem(name); } catch (e) { toast(e.message, "error"); return; }
+  S.set.picked = { ...S.set.picked, [place()]: S.set.voice };        // har boʻlimda oxirgi tanlangan ovoz esda qoladi
+  if (target.name !== engine()) try { gone = await useSystem(target.name); } catch (e) { toast(e.message, "error"); return; }
+  S.section = section;
+  if (sectionOf(voiceOf(S.set.voice)) !== section) {
+    const before = voiceOf(S.set.picked[name]), all = S.voices.filter((v) => !v.hidden && sectionOf(v) === section);
+    const first = before && sectionOf(before) === section ? before : all.find((v) => !v.own_limit) || all[0];
+    if (first) S.set.voice = first.id;
+  }
+  clearFilters();
+  save();
   S.check = null;
   $("#preview").pause();
   fault("");
@@ -1558,10 +1588,11 @@ async function switchSystem(name) {
   check();
   if (S.result && S.result.demo) { S.result = null; $("#result").hidden = true; showDemo(); }
   tellLimit(); tellLost(gone);
-  say(`${target.local ? "Gapiring" : "Google"} ovozlari tanlandi`);
+  say(section ? "Diktorlar tanlandi" : `${target.local ? "Gapiring" : "Google"} ovozlari tanlandi`);
 }
 const tellLimit = () => { if (S.limit && !S.limit.voice && !S.job && !local()) fault(`Bugungi limit tugagan. Yangi limit soat ${hour(S.limit.until)} da ochiladi.`, true); };
 function drawEverything() {
+  if (!S.role) S.section = sectionOf(voiceOf(S.set.voice));
   drawSystems(); drawSpeech(); drawStarts(); drawTools(); if (S.tray) drawTray(); drawVoices(); drawWho(); drawSettings(); drawLexicon(); drawHome(); drawCheck(); onText(); drawRows(true);
 }
 /* Bir matn ikki xil aytiladi: diktordek (yozilganidek) yoki Toshkentda gaplashilgandek */

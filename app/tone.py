@@ -75,3 +75,22 @@ async def shape(x: np.ndarray, rate: int, pitch: float = 0.0, timbre: float = 0.
             raise AudioError("ton o'zgarganda davomiylik buzildi")
         x = np.pad(x, (0, max(0, size - len(x))))[:size]
     return await asyncio.to_thread(shift_timbre, x, timbre - pitch)          # asetrate tembrni ham pitch ga surgan edi
+
+
+def quaver(x: np.ndarray, rate: int, depth: float) -> np.ndarray:
+    """float32 mono: keksa ovozning yengil titrog'i (depth 1 - yetmish yoshlardagidek). Titrashning tezligi va kuchi o'zi o'zgarib turadi:
+    bir tekis titroq (oldingi vibrato/tremolo) mashinaga o'xshab eshitilardi. Davomiyligi o'zgarmaydi, natija har safar bir xil."""
+    if depth <= 0 or not len(x):
+        return x
+    size, t = len(x), np.arange(len(x)) / rate
+    dice = np.random.default_rng(7)
+
+    def drift(hz: float) -> np.ndarray:                       # -1..1 oralig'ida sekin o'zgaradigan son
+        points = int(size / rate * hz) + 3
+        return np.interp(t * hz, np.arange(points), dice.uniform(-1, 1, points))
+
+    phase = 2 * np.pi * np.cumsum(5.1 + 0.9 * drift(1.5)) / rate
+    power = 0.55 + 0.45 * drift(0.8)
+    lag = depth * 0.029 / (2 * np.pi * 5.1) * rate            # ton ko'pi bilan yarim ton atrofida suriladi
+    moved = np.interp(np.arange(size) + lag * power * np.sin(phase), np.arange(size), x)
+    return (moved * (1 - 0.1 * depth * (0.5 + 0.5 * power * np.sin(phase + 0.8)))).astype(np.float32)

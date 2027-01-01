@@ -15,8 +15,8 @@ from .base import TTSError, Unit, Voice, chunk_text, sentences
 SHORT, LONG = 26, 170        # bo'lak uzunligi: juda qisqa gap keyingisiga qo'shiladi
 SILENCE = 900                 # so'zsiz qoldirilgan navbat ("Bola: ..."), ms
 # Dialogda birinchi navbatda shu ovozlar beriladi: bir-biridan aniq farq qiladi
-CAST = {"ayol": ["Leda", "Sulafat", "Zephyr", "Aoede", "Vindemiatrix", "Kore"],
-        "erkak": ["Puck", "Charon", "Achird", "Orus", "Umbriel", "Fenrir"]}
+CAST = {"ayol": ["Leda", "Sulafat", "Callirrhoe", "Aoede", "Achernar", "Kore"],
+        "erkak": ["Puck", "Charon", "Achird", "Orus", "Algieba", "Alnilam"]}
 
 
 @dataclass
@@ -85,6 +85,8 @@ def cast(names: list[str], given: dict[str, str], default: str, voices: list[Voi
             before = known[out[-1].voice].gender if out[-1].voice in known else ""
             continue
         part, sex = role(name), gender(name)
+        if part and part not in known:                       # har tizimning o'z personaji bor: Google'da "@bobo", Gapiringda "m1-bobo"
+            part = next((v.id for v in voices if v.base and v.id.endswith("-" + part.lstrip("@"))), part)
         if part in known and part not in used:
             pick = part
         else:
@@ -93,8 +95,8 @@ def cast(names: list[str], given: dict[str, str], default: str, voices: list[Voi
                 sex = {"ayol": "erkak", "erkak": "ayol"}.get(before, mine)
             order = ([default] if default in known and known[default].gender == sex else []) + CAST.get(sex, [])
             free = [v for v in voices if v.here and not v.own_limit]           # kunlik limiti kichik ovozni faqat odamning o'zi tanlaydi
-            own = [v.id for v in free if v.gender == sex and v.real and not v.id.startswith("@")]
-            order += own + [v.id for v in voices if v.gender == sex and v.base] + [v.id for v in free if v.real]
+            own = [v.id for v in free if v.gender == sex and v.real and not v.base and not v.id.startswith("@")]
+            order += own + [v.id for v in sorted(voices, key=lambda v: v.age != "yosh") if v.gender == sex and v.base] + [v.id for v in free if v.real]
             pick = next((v for v in order if v in known and v not in used), own[0] if own else default)
         used.add(pick)
         out.append(Role(name, pick))
@@ -176,7 +178,7 @@ def _words(text: str, lexicon: dict[str, str] | None, dialect: Dialect | None) -
 
 def voice_names(voices: list[Voice]) -> dict[str, str]:
     """[ovoz: ...] da yozsa bo'ladigan nomlar: id, ism, "ayol" va "erkak" (shu jinsdagi birinchi ovoz)."""
-    out = {fold(sex): v.id for sex in ("ayol", "erkak") for v in reversed(voices) if v.gender == sex and v.real}
+    out = {fold(sex): v.id for sex in ("ayol", "erkak") for v in reversed(voices) if v.gender == sex and v.real and not v.base}
     return out | {fold(v.name): v.id for v in reversed(voices)} | {fold(v.id): v.id for v in voices}
 
 
@@ -192,7 +194,7 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
     names = find_dialog(text)
     on = bool(names) if dialog is None else dialog
     # ovozi tanlanmagan so'zlovchi ham topiladi: ismi o'qilib ketmaydi
-    script = parse_script(text, on, set(names), dialect, voice_names(voices), {v.id for v in voices if v.gone})
+    script = parse_script(text, on, set(names), dialect, voice_names(voices), {v.id for v in voices if v.gone or v.hidden})
     plan = Plan(unknown=script.unknown, voice=default, dialog=on)
     plan.roles = cast(script.speakers, speakers or {}, default, voices) if on else []
     voice_of = {r.name: r.voice for r in plan.roles}
@@ -209,7 +211,7 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
         own = next((s.voice for s in group if s.voice), None) or (voice_of.get(who, default) if who else default)
         mood = tone(next((s.emotion for s in group if s.emotion), None)) or style
         if not mood and dialect:
-            mood = dialect.manner(talaffuz, origin.get(own, own))
+            mood = dialect.habits.get(own) or dialect.manner(talaffuz, origin.get(own, own))
         raw = [replace(s, emotion=mood, speaker=who) for s in group]
         spoken = _spoken(raw, read_numbers, lexicon, dialect.sounds if dialect else None, talaffuz, own_words)
         if not re.search(r"\w", spoken):                         # o'qiladigan so'z yo'q: "—", emoji
@@ -265,6 +267,7 @@ def make_plan(text: str, voices: list[Voice], default: str, *, dialog: bool | No
     plan.flat = _flatten(plan.units, {v.id: v.name for v in voices if v.plain}, dialect)
     for u in plan.units:                                     # effekt va tezlik oxirida beriladi: ular o'zgarsa qayta o'qitilmaydi
         own = [salt, origin.get(u.voice, u.voice), u.emotion or "", u.text] + ([u.pace or "", u.model] if u.pace or u.model else [])
+        own += ["2"] if u.voice.startswith("@") else []      # personajlar 2027-01-01 da boshqacha bo'ldi: eskisi bilan aralashib ketmasin
         u.key = hashlib.sha1("\x1f".join(own).encode()).hexdigest()[:16]
     return plan
 

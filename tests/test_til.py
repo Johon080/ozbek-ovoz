@@ -79,6 +79,17 @@ def test_styles_and_sounds_have_russian():
     assert not [w for w in words if w not in known]
 
 
+def test_voices_have_russian():
+    import asyncio
+
+    from app.tts import ALL_ENGINES, gapiring, gemini
+    known, words = dictionary(), set()
+    for v in [*asyncio.run(ALL_ENGINES["gemini"].voices()), *map(gemini._made_voice, gemini.MADE), *(x for x in gapiring.VOICES if x.base)]:
+        words |= {v.group, *v.note.split(", "), *([] if v.id in gemini.PLAIN else [v.name])}
+    assert not [w for w in words if w not in known]
+    assert not {w for w in re.findall(r'\["([^"]+)", \(v\) =>', (STATIC / "studio.js").read_text(encoding="utf-8"))} - known
+
+
 def test_what_is_heard_in_the_audio_has_russian(monkeypatch):
     """Tayyor audio yonidagi ogohlantirishlar serverdan keladi: ular ham ruscha boʻlsin."""
     from app import listen

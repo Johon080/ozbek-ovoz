@@ -129,13 +129,13 @@ def test_dragged_google_reading_is_brought_to_an_announcers_pace():
     assert abs(paced(text, 1.0) - 1) < 0.01 and abs(paced(amount, 1.6) - 1) < 0.01
     assert abs(paced(text, 1.25, "reklama") - 1.08 / 1.25) < 0.02
     assert abs(paced(text, 1.9) - 1 / 1.2) < 0.02
-    assert abs(paced(text, 1.5, "sokin") - 1) < 0.01 and abs(paced(text, 1.5, None, "@bobo") - 1) < 0.01
+    assert abs(paced(text, 1.5, "sokin") - 1) < 0.01 and abs(paced(text, 1.0, None, "@bobo") - 1 / 0.88) < 0.02     # bobo shoshilmaydi
 
 
 def test_google_is_not_told_to_sound_like_an_advert_and_skips_the_plus_of_a_phone_number():
     from app.tts import gemini
     from app.tts.breath import PHONE_PLUS
     assert gemini._style("reklama", "Puck") == "" and gemini._style("xursand", "Puck")
-    assert "announcer" in gemini._style("reklama", "@reklama_erkak")
+    assert gemini._style(None, "@qizaloq") == "" and "mocking" in gemini._style(None, "@yovuz") and gemini._style("xursand", "@yovuz") != gemini._style(None, "@yovuz")
     line = "plyus to'qqiz yuz to'qson sakkiz to'qson bir yuz yigirma uch raqamiga"
     assert PHONE_PLUS.sub("", line).startswith("to'qqiz") and PHONE_PLUS.sub("", "plyus besh daraja") == "plyus besh daraja"

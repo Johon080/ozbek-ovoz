@@ -494,19 +494,51 @@ SAIDA_VOICE = Voice("saida", "Saida", "ayol", "aniq va ravon, uslubi bitta", ton
                     tags=["kitob", "e\u02bclon", "avtojavob"], license="MIT", plain=True, model="Silero v5")
 
 
-def _effect(base: Voice, key: str, name: str, note: str, tone: str, pitch: float, timbre: float, *tags: str) -> Voice:
-    return Voice(f"{base.id}-{key}", name, base.gender, note, tone=tone, group="Effektlar", tags=list(tags), real=False,
-                 base=base.id, pitch=pitch, timbre=timbre, license=base.license)
+REAL, ANNOUNCE, EFFECTS = "Haqiqiy ovozlar", "Diktor uslubida", "Effektlar"
+YOUNG, KIDS, OLD, DUB = "Yoshlar", "Bolalar va o\u02bbsmirlar", "Otaxon va onaxonlar", "Dublaj va personajlar"
+
+
+def _effect(base: Voice, key: str, name: str, note: str, tone: str, pitch: float, timbre: float, tags: str, group: str = EFFECTS,
+            habit: str = "", pace: float = 1.0, quaver: float = 0.0, age: str = "", sex: str = "") -> Voice:
+    """F1 yoki M1 ga berilgan rol. Haqiqiy bola yoki keksa odam ovozi emas: ro'yxatda "effekt" deb yozilib turadi."""
+    changed = bool(pitch or timbre or quaver)
+    what = f"{note}, {base.name} ovoziga effekt" if changed else f"{note}, {base.name} ovozi"
+    return Voice(f"{base.id}-{key}", name, sex or base.gender, what, tone=tone, group=group, tags=tags.split(), real=not changed,
+                 base=base.id, pitch=pitch, timbre=timbre, pace=pace, quaver=quaver, habit=habit, age=age, license=base.license)
 
 
 VOICES = [
     F1, M1, SAIDA_VOICE,
-    _effect(F1, "ingichka", "F1 ingichka", "F1 ovoziga ingichkalash effekti", "ingichka", 2.0, 1.2, "video"),
-    _effect(F1, "yogon", "F1 yo\u02bbg\u02bbon", "F1 ovoziga yo\u02bbg\u02bbonlash effekti", "yo\u02bbg\u02bbon", -2.5, -1.2, "podkast"),
-    _effect(M1, "ingichka", "M1 ingichka", "M1 ovoziga ingichkalash effekti", "ingichka", 2.0, 1.2, "video"),
-    _effect(M1, "yogon", "M1 yo\u02bbg\u02bbon", "M1 ovoziga yo\u02bbg\u02bbonlash effekti", "yo\u02bbg\u02bbon", -2.5, -1.5, "reklama"),
-    _effect(F1, "multfilm", "Multfilm (F1)", "multfilm effekti, haqiqiy bola ovozi emas", "ingichka", 5.0, 3.0, "multfilm"),
-    _effect(M1, "multfilm", "Multfilm (M1)", "multfilm effekti, haqiqiy bola ovozi emas", "ingichka", 6.0, 3.5, "multfilm"),
+    _effect(F1, "yangilik", "Yangilik diktori (ayol)", "tiniq, rasmiy", "o\u02bbrta", 0, 0, "yangilik taqdimot", ANNOUNCE, "narrator-news"),
+    _effect(M1, "yangilik", "Yangilik diktori (erkak)", "bosiq, rasmiy", "o\u02bbrta", 0, 0, "yangilik taqdimot", ANNOUNCE, "narrator-news"),
+    _effect(F1, "reklama", "Reklama diktori (ayol)", "quvnoq, jonli", "o\u02bbrta", 0, 0, "reklama video", ANNOUNCE, "assistant-cheerful"),
+    _effect(M1, "reklama", "Reklama diktori (erkak)", "kuchli, jonli", "o\u02bbrta", 0, 0, "reklama video", ANNOUNCE, "assistant-cheerful"),
+    _effect(F1, "qiz18", "Yosh qiz", "18 yoshlarda", "ingichka", 1.9, 1.3, "video dialog reklama", YOUNG, "emotional-friendly", age="yosh"),
+    _effect(M1, "yigit18", "Yosh yigit", "18 yoshlarda", "o\u02bbrta", 2.0, 1.2, "video dialog reklama", YOUNG, "emotional-friendly", age="yosh"),
+    _effect(F1, "bola", "O\u02bbg\u02bbil bola", "6\u20138 yosh", "ingichka", 3.0, 3.8, "multfilm dialog", KIDS, "assistant-cheerful", age="ogil", sex="bola"),
+    _effect(F1, "qizaloq", "Qizaloq", "5\u20137 yosh", "ingichka", 4.5, 3.5, "multfilm dialog", KIDS, "assistant-cheerful", age="qiz", sex="bola"),
+    _effect(M1, "osmir_yigit", "O\u02bbsmir yigit", "15 yoshlarda", "o\u02bbrta", 4.0, 2.2, "video dialog", KIDS, "emotional-friendly", age="osmir"),
+    _effect(F1, "osmir_qiz", "O\u02bbsmir qiz", "15 yoshlarda", "ingichka", 2.6, 2.0, "video dialog", KIDS, "emotional-friendly", age="osmir"),
+    _effect(M1, "otaxon", "Otaxon", "60 yoshlarda, salobatli", "yo\u02bbg\u02bbon", -1.0, -0.5, "hikoya dialog tabrik", OLD, "assistant-calm", 0.95, 0.5, "katta"),
+    _effect(F1, "onaxon", "Onaxon", "60 yoshlarda, mehribon", "o\u02bbrta", -2.0, -1.0, "hikoya dialog tabrik", OLD, "assistant-warm", 0.95, 0.5, "katta"),
+    _effect(M1, "bobo", "Bobo", "75 yoshlarda, dono", "yo\u02bbg\u02bbon", -1.5, -1.5, "hikoya dialog", OLD, "emotional-elderly", 1.1, 1.0, "bobo"),
+    _effect(F1, "buvi", "Buvi", "75 yoshlarda, yumshoq", "o\u02bbrta", -3.0, -1.5, "hikoya dialog", OLD, "emotional-elderly", 1.05, 1.0, "buvi"),
+    _effect(M1, "qahramon", "Bosh qahramon (yigit)", "jasur, dadil", "o\u02bbrta", 1.0, 0.5, "multfilm dialog video", DUB, "assistant-serious"),
+    _effect(F1, "qahramon_qiz", "Bosh qahramon (qiz)", "mayin, dadil", "o\u02bbrta", 0.7, 0.5, "multfilm dialog video", DUB, "assistant-serious"),
+    _effect(M1, "yovuz", "Yovuz odam", "kinoyali, sovuq", "yo\u02bbg\u02bbon", -2.5, -2.0, "multfilm dialog", DUB, "emotional-sceptical", 0.95),
+    _effect(F1, "jodugar", "Jodugar kampir", "ayyor, qaltiroq", "ingichka", 2.5, -0.5, "multfilm dialog", DUB, "emotional-sceptical", 0.97, 0.8),
+    _effect(M1, "podshoh", "Podshoh", "salobatli", "yo\u02bbg\u02bbon", -2.0, -1.5, "multfilm hikoya dialog", DUB, "assistant_formal-serious", 0.93),
+    _effect(M1, "dev", "Dev", "juda yo\u02bbg\u02bbon, ulkan", "yo\u02bbg\u02bbon", -4.5, -4.5, "multfilm dialog", DUB, "assistant_formal-serious", 0.9),
+    _effect(F1, "quyoncha", "Kichkina jonivor", "chaqqon, ingichka", "ingichka", 4.8, 3.2, "multfilm", DUB, "assistant-cheerful", 1.0, sex="bola"),
+    _effect(M1, "ertakchi", "Ertakchi (erkak)", "bosiq, sirli", "o\u02bbrta", 0, 0, "hikoya multfilm", DUB, "narrator-tale"),
+    _effect(F1, "ertakchi_ayol", "Ertakchi (ayol)", "muloyim", "o\u02bbrta", 0, 0, "hikoya multfilm", DUB, "narrator-tale"),
+    _effect(M1, "treyler", "Kino treyleri", "yo\u02bbg\u02bbon, ta\u02bcsirli", "yo\u02bbg\u02bbon", -3.5, -3.0, "reklama video", DUB, "narrator-news-serious", 0.95),
+    _effect(F1, "ingichka", "F1 ingichka", "ingichkalash", "ingichka", 2.0, 1.2, "video"),
+    _effect(F1, "yogon", "F1 yo\u02bbg\u02bbon", "yo\u02bbg\u02bbonlash", "yo\u02bbg\u02bbon", -2.5, -1.2, "podkast"),
+    _effect(M1, "ingichka", "M1 ingichka", "ingichkalash", "ingichka", 2.0, 1.2, "video"),
+    _effect(M1, "yogon", "M1 yo\u02bbg\u02bbon", "yo\u02bbg\u02bbonlash", "yo\u02bbg\u02bbon", -2.5, -1.5, "reklama"),
+    _effect(F1, "multfilm", "Multfilm (F1)", "multfilm ovozi, haqiqiy bola emas", "ingichka", 5.0, 3.0, "multfilm"),
+    _effect(M1, "multfilm", "Multfilm (M1)", "multfilm ovozi, haqiqiy bola emas", "ingichka", 6.0, 3.5, "multfilm"),
 ]
 
 
@@ -536,7 +568,7 @@ class GapiringEngine(TTSEngine):
     # diktorlarnikiga eng yaqin chiqqan; "operator" uslublari esa so'z oxirini yutadi ("bozorlarda" - "bozorlada")
     speech = {"diktor": {"": "narrator-news"}, "toshkent": {"": "emotional-friendly", "m1": "assistant-cheerful"}}
     dialect = Dialect(styles={fold(m.write): k for k, m in MANNERS.items()}, write={k: m.write for k, m in MANNERS.items()},
-                      tones=TONES, sounds=SOUNDS, weak=WEAK, usual=default_style, speech=speech, paces=True, words=breath.WHOLE)
+                      tones=TONES, sounds=SOUNDS, weak=WEAK, usual=default_style, speech=speech, habits={v.id: v.habit for v in VOICES if v.habit}, paces=True, words=breath.WHOLE)
 
     def __init__(self) -> None:
         self.store, self.speaker = Store(), Speaker()
@@ -560,7 +592,7 @@ class GapiringEngine(TTSEngine):
         return [self.store.status(k) | {"loaded": self.speaker.quality == k or extra.get(k) is not None} for k in offered()]
 
     def info(self) -> dict:
-        return super().info() | {"trouble": self.trouble(), "models": self.models(), "version": VERSION, "default_model": usual(),
+        return super().info() | {"voices": sum(v.id != "saida" or "saida" in offered() for v in VOICES) + len(own_voices()), "trouble": self.trouble(), "models": self.models(), "version": VERSION, "default_model": usual(),
                                  "source": f"https://huggingface.co/{REPO}"}
 
     def quality(self, name: str | None) -> str:
@@ -670,7 +702,7 @@ class GapiringEngine(TTSEngine):
 
     async def voices(self) -> list[Voice]:
         ours = [replace(v, here=bool(self.store.folder("saida"))) if v.id == "saida" else v for v in VOICES if v.id != "saida" or "saida" in offered()]
-        return [*(v for v in ours if v.real), *(o.voice for o in own_voices().values()), *(v for v in ours if not v.real)]
+        return [*(v for v in ours if not v.base), *(o.voice for o in own_voices().values()), *(v for v in ours if v.base)]
 
     async def default_voice(self) -> str:
         return "f1"

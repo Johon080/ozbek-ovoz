@@ -4,7 +4,7 @@ Oʻzbek tilida gapiradigan ovoz studiyasi va telefon agenti. Bitta serverda:
 
 - **Ovoz studiyasi.** Matnni ravon oʻzbekcha ovozga aylantiradi. Avval ovoz tizimi, keyin uning ovozi va uslubi tanlanadi:
   - **Gapiring** (kompyuterning oʻzida, bepul, cheksiz, internetsiz): F1 ayol va M1 erkak ovozi, 43 xil uslub va ohang; yoniga Saida ayol ovozi (Silero).
-  - **Google** (internet orqali, kunlik limiti bor): 30 ta ovoz va 10 ta personaj, yana 7 ta diktor va 6 ta jonli suhbat ovozi, 19 xil ohang (pichirlab, baqirib, kulib, yigʻlab ...), 10 xil tovush.
+  - **Google** (internet orqali, kunlik limiti bor): 30 ta ovoz va 43 ta rol (bolalar, yoshlar, keksalar, dublaj), yana 13 ta yaratilgan ovoz; sahifada **Google** va **Diktorlar** boʻlimlariga ajratilgan, 19 xil ohang (pichirlab, baqirib, kulib, yigʻlab ...), 10 xil tovush.
   - **Ikki xil talaffuz.** «Diktorcha»: yozilganidek, adabiy, aniq. «Toshkentcha»: jonli suhbatdagidek, «men ham» emas, «manam» deydi.
   - Ikkalasida: dialog va har bir qatorga alohida ovoz, uslub, tezlik; talaffuz lugʻati; aniq pauzalar; ovoz toni va tembr; fon tovushi, effekt va musiqa alohida trekda; kerakli soniyaga sigʻdirish; MP3, WAV, Telegram uchun OGG va SRT subtitr. Bitta gapni qayta oʻqitish mumkin, qolgani oʻzgarmaydi. Loyihalar saqlanadi va qayta ochiladi. Sahifa oʻzbek va rus tilida.
 - **Ovozni tinglab tekshirish.** Google audiolari foydalanuvchiga berilishidan oldin nutqni tanish modeliga eshittiriladi: soʻz tushib qolgan yoki buzilgan gap qayta oʻqitiladi.
@@ -96,7 +96,7 @@ Hech bir model 100% xatosiz emas. Raqam, sana va summalar «Qanday oʻqiladi» q
 | Dvigatel | Kalit | Emotsiyalar | Klonlash | Qachon tanlash kerak |
 |---|---|---|---|---|
 | Gapiring va Saida | kerak emas | 43 ta uslub, kulgi | yoʻq | Oʻz kompyuterida bepul va cheksiz: diktor, reklama, ertak, telefon matnlari |
-| Gemini TTS | `GEMINI_API_KEY` | haqiqiy | yoʻq | Diktor ovozlari, pichirlash, baqirish, yigʻlash, 30 ta ovoz va 10 ta personaj |
+| Gemini TTS | `GEMINI_API_KEY` | haqiqiy | yoʻq | Diktor ovozlari, pichirlash, baqirish, yigʻlash, 30 ta ovoz va 43 ta rol |
 | ElevenLabs v3 | `ELEVENLABS_API_KEY` | eng ifodali | ha | Oʻz ovozingizni klonlash, mijoz gapini tanish |
 | Aisha / VoiceLab | `AISHA_API_KEY` | qisman (kayfiyat) | oʻz kabinetida | VoiceLab.uz ovozlari, rasmiy API orqali |
 | Edge (Madina, Sardor) | kerak emas | faqat taqlid | yoʻq | Oddiy oʻqish, eʼlon |
@@ -107,7 +107,7 @@ Shaxsiy kompyuterda faqat Gapiring va Google koʻrinadi, boshqasi `ENABLED_ENGIN
 
 ## Tayyor namunalar
 
-Bosh sahifadagi 8 ta namuna (reklama, video, dialog, hikoya, multfilm, tabrik, yangilik, avtojavob), 30 ta ovoz, 10 ta personaj, 13 ta diktor va suhbat ovozi, 19 ohang va 10 tovushning har birida tinglash tugmasi bor. Ular oldindan yozib qoʻyilgan (`static/namuna`), shuning uchun eshitish Google limitini sarflamaydi. Namunadan boshlash uchun kartani bosing: matn va ovoz tayyor qoʻyiladi, oʻzingiznikiga almashtirasiz.
+Bosh sahifadagi 8 ta namuna (reklama, video, dialog, hikoya, multfilm, tabrik, yangilik, avtojavob), Google'ning 30 ta ovozi, 43 ta rol va 13 ta yaratilgan ovoz, Gapiringning 33 ta ovozi (2 tasi asl, 1 tasi Saida, qolgani shu ikki ovozga berilgan uslub va effekt), 19 ohang va 10 tovushning har birida tinglash tugmasi bor. Ular oldindan yozib qoʻyilgan (`static/namuna`), shuning uchun eshitish Google limitini sarflamaydi. Namunadan boshlash uchun kartani bosing: matn va ovoz tayyor qoʻyiladi, oʻzingiznikiga almashtirasiz.
 
 ## Emotsiya teglari
 

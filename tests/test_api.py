@@ -535,8 +535,8 @@ def test_gemini_phone_line_retries_cut_audio(monkeypatch):
     assert len(bodies) == 2 and len(out[0].data) == 20 * 48000 and out[0].pitch == 0
     out = asyncio.run(eng.synth_line([Segment("text", "Salom bolalar, qalaysizlar", None)], "@bobo", SynthOptions()))
     speech = bodies[2]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"]
-    assert speech == "Algenib" and "grandfather" in bodies[2]["contents"][0]["parts"][0]["speechMetadata"]["style"]
-    assert out[0].pitch < 0 and out[0].tremor
+    assert speech == "Enceladus" and "speechMetadata" not in bodies[2]["contents"][0]["parts"][0]      # yoshi Google'ga aytilmaydi
+    assert len(out[0].data) > 4.3 * 48000                                                         # sekinroq: bobo shoshilmaydi
 
 
 def test_voice_fx_keeps_duration():
