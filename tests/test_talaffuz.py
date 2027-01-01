@@ -29,41 +29,41 @@ def say(text, own=()):
 
 @pytest.mark.parametrize("written, spoken", [
     ("Men ham keldim, menga ayting.", "Manam keldim, manga ayting."),
-    ("Do'stlar, bolalarni bog'chalarga olib keldilar.", "Do'stla, bolalani bog'chalaga opkeldila."),
+    ("Do'stlar, bolalarni bog'chalarga olib keldilar.", "Do'stlar, bolalarni bog'chalarga opkeldilar."),
     ("Bizning do'konimizning narxlari arzon.", "Bizni do'konimizni narxlari arzon."),
     ("Kerak emas, yaxshi emas.", "Keremas, yaxshimas."),
     ("Sotib olyapsizmi? Olib ketdim, olib borasiz.", "Sotvolvosizmi? Opketdim, oborasiz."),
-    ("U ishlayapti, men yozyapman, ular gaplashmoqda.", "U ishlavotti, man yozvomman, ula gaplashvotti."),
-    ("Kelayotgan mijozlar, qilayotganingiz.", "Kelvotgan mijozla, qilvotganiz."),
-    ("Kelsangiz, narsangiz, ismingiz, uyingizga.", "Kelsez, narsayiz, ismiz, uyizga."),
-    ("Xohlaysizmi? Bilmaydi.", "Xohliysizmi? Bilmiydi."),
-    ("Katta chegirma, eng kattasi, kattalarga.", "Kotta chegirma, eng kottasi, kottalaga."),
+    ("U ishlayapti, men yozyapman, ular gaplashmoqda.", "U ishlavotti, man yozvomman, ular gaplashvotti."),
+    ("Kelayotgan mijozlar, qilayotganingiz.", "Kelvotgan mijozlar, qilvotganingiz."),
+    ("Kelsangiz, narsangiz, ismingiz, uyingizga.", "Kelsangiz, narsangiz, ismingiz, uyingizga."),
+    ("Xohlaysizmi? Bilmaydi.", "Xohlaysizmi? Bilmaydi."),
+    ("Katta chegirma, eng kattasi, kattalarga.", "Kotta chegirma, eng kottasi, kottalarga."),
     ("Shunday qilib, qanday narx?", "Shunaqa qilib, qanaqa narx?"),
     ("Aytgan edim, qilmoqchi edim.", "Aytgandim, qilmoqchidim."),
-    ("Yozib yuboring, tashlab yubordi.", "Yozvoring, tashlavordi."),
-    ("O'zingiz ham, ular ham.", "O'zizam, ulayam."),
-    ("Uning uyi, ularning ishi.", "Uni uyi, ulani ishi."),
-    ("Kampir yig'lar edi, chol ishlar edi, ular do'stlar edi.", "Kampir yig'lardi, chol ishlardi, ula do'stlardi."),
+    ("Yozib yuboring, tashlab yubordi.", "Yozib yuboring, tashlab yubordi."),
+    ("O'zingiz ham, ular ham.", "O'zingizam, ularam."),
+    ("Uning uyi, ularning ishi.", "Uni uyi, ularni ishi."),
+    ("Kampir yig'lar edi, chol ishlar edi, ular do'stlar edi.", "Kampir yig'lardi, chol ishlardi, ular do'stlardi."),
     ("Olib kelganlar edi, kattalar emas.", "Opkelganlardi, kottalarmas."),
     ("Uyni tozalayotgan, devorni o'lchayotgan, sovuqdan titrayotgan edi.", "Uyni tozalavotgan, devorni o'lchavotgan, sovuqdan titravotgandi."),
     ("Tuzalayotgan, bo'layotgan, yuksaltayotgan, tortayotgan.", "Tuzalvotgan, bo'lvotgan, yuksaltvotgan, tortvotgan."),
     ("Kelayapti, qilayapman, chidayapti, o'ynayapti.", "Kelvotti, qilvomman, chidavotti, o'ynavotti."),      # ko'pchilik shunday yozadi
-    ("Shifokor bo'lib ishlaydi, ega bo'lib oldi.", "Shifokor bo'p ishliydi, ega bo'p oldi."),
-    ("Senlar ham kelinglar, chapga bursangiz.", "Sanlayam kelingla, chapga bursez."),
+    ("Shifokor bo'lib ishlaydi, ega bo'lib oldi.", "Shifokor bo'lib ishlaydi, ega bo'lib oldi."),
+    ("Senlar ham kelinglar, chapga bursangiz.", "Sanlaram kelinglar, chapga bursangiz."),
     ("Men-ku bilaman, sen-chi?", "Man-ku bilaman, san-chi?"),
-    ("Mahallangiz, reklamangiz, narsangiz.", "Mahallayiz, reklamayiz, narsayiz."),
-    ("Kvartirangiz, opachangiz, buyurtmalaringiz.", "Kvartirayiz, opachayiz, buyurtmalariz."),
-    ("Domlalar, villalar, katta-katta binolar.", "Domlala, villala, kotta-kotta binola."),
+    ("Mahallangiz, reklamangiz, narsangiz.", "Mahallangiz, reklamangiz, narsangiz."),
+    ("Kvartirangiz, opachangiz, buyurtmalaringiz.", "Kvartirangiz, opachangiz, buyurtmalaringiz."),
+    ("Domlalar, villalar, katta-katta binolar.", "Domlalar, villalar, kotta-kotta binolar."),
     ("Qidirayotgan, to'xtayotgan, silayotgan, ko'mayotgan.", "Qidirvotgan, to'xtavotgan, silavotgan, ko'mvotgan."),
     ("Yozib turmoqda edi, kelmoqda ekan.", "Yozib turvotgandi, kelvotgan ekan."),
     ("Men ham sen ham boramiz.", "Manam sanam boramiz."),                                      # juft "ham" - faqat "ham u, ham bu"da
     ("Arzon ham emas, kerak ham emas.", "Arzonammas, kere ham emas."),
     ("Narxi ham, sifati ham yaxshi.", "Narxiyam, sifatiyam yaxshi."),
     ("Jahon chempioni bo'lib qaytdi, qo'shni bo'lib qoldik, xursand bo'lib berdi.",
-     "Jahon chempioni bo'p qaytdi, qo'shni bo'p qoldik, xursand bo'p berdi."),
+     "Jahon chempioni bo'lib qaytdi, qo'shni bo'lib qoldik, xursand bo'lib berdi."),
     ("Sovg'a olib kelingan, uyga olib chiqib qo'ying, olib borgim keldi.", "Sovg'a opkelingan, uyga opchiqib qo'ying, oborgim keldi."),
     ("Olib qo'y dedi. Olib bor uyga.", "Opqo'y dedi. Obor uyga."),
-    ("O'qib yuboring, haydab yubordi, so'rab yuboraman.", "O'qivoring, haydavordi, so'ravoraman."),
+    ("O'qib yuboring, haydab yubordi, so'rab yuboraman.", "O'qib yuboring, haydab yubordi, so'rab yuboraman."),
     ("Film qiziq emas, u yosh emas.", "Film qiziqmas, u yoshmas."),
     ("U ham keldi, MEN ham.", "Uyam keldi, MANAM."),
 ])
@@ -116,16 +116,16 @@ def test_announcer_reads_as_written():
 
 
 def test_own_dictionary_wins():
-    assert say("Men ham keldim, do'stlar.", ["men ham"]) == "Men ham keldim, do'stla."
-    rows = reading_changes("Men ham keldim, do'stlar!", True, {"Men ham": "Men ham"}, None, "toshkent")
-    assert [(r["from"].replace(TAYYOR, "'"), r["to"].replace(TAYYOR, "'")) for r in rows] == [("do'stlar", "do'stla")]
+    assert say("Men ham keldim, do'stlar.", ["men ham"]) == "Men ham keldim, do'stlar."
+    rows = reading_changes("Men ham keldim, menga ayting!", True, {"Men ham": "Men ham"}, None, "toshkent")
+    assert [(r["from"].replace(TAYYOR, "'"), r["to"].replace(TAYYOR, "'")) for r in rows] == [("menga", "manga")]
     voices = asyncio.run(ENGINE.voices())
     plan = make_plan("Men ham keldim.", voices, "f1", lexicon={"men ham": "men ham"}, dialect=ENGINE.dialect, talaffuz="toshkent")
     assert plan.units[0].text.lower() == "men ham keldim."
 
 
 def test_capitals_and_line_breaks_stay():
-    assert say("DO'STLAR!\nMen Ham boraman") == "DO'STLA!\nManam boraman"
+    assert say("DO'STLAR!\nMen Ham boraman") == "DO'STLAR!\nManam boraman"
     assert say("KERAK EMAS") == "KEREMAS"
     for text in ("AQSH ham keldi.", "9-B emas, 9-A."):                                         # harflab o'qiladi: keyingi so'z qo'shilmaydi
         assert aytilishi(text, "toshkent") == text
@@ -150,7 +150,7 @@ def test_preview_shows_words_and_numbers_together():
     rows = {r["from"].replace(TAYYOR, "'"): r["to"].replace(TAYYOR, "'") for r in
             reading_changes("Men ham oldim, 25 000 so'm ekan. MFY binosida!", True, None, ENGINE.dialect, "toshkent")}
     assert rows["Men ham"] == "Manam" and rows["25 000 so'm"] == "yigirma besh ming so'm"
-    assert rows["MFY"] == "mahalla fuqarola yig'ini" and len(rows) == 3          # bitta yozuv - bitta qator, oxirgi aytilishi bilan
+    assert rows["MFY"] == "mahalla fuqarolar yig'ini" and len(rows) == 3          # bitta yozuv - bitta qator, oxirgi aytilishi bilan
 
 
 def test_plan_picks_the_manner_that_suits_the_pronunciation():
@@ -173,7 +173,7 @@ def test_nothing_changes_for_programs_that_do_not_send_it():
     voices = asyncio.run(ALL_ENGINES["gemini"].voices())
     keys = lambda t=None: [u.key for u in make_plan(TEXT, voices, "Kore", salt="gemini", talaffuz=t).units]  # noqa: E731
     assert keys()[0] == hashlib.sha1("\x1f".join(["gemini", "Kore", "", "Assalomu alaykum, aziz mijozlar!"]).encode()).hexdigest()[:16]
-    assert keys("diktor") == keys() and keys("toshkent")[0] != keys()[0] and keys("toshkent")[-1] == keys()[-1]      # "Sizni kutamiz!" bir xil aytiladi
+    assert keys("diktor") == keys() and keys("toshkent")[0] == keys()[0] and keys("toshkent")[1] != keys()[1]      # "katta" - "kotta", birinchi gap bir xil aytiladi
 
 
 def test_google_gets_the_words_but_no_acting_advice():
@@ -222,8 +222,8 @@ def test_request_is_checked_saved_and_reread_the_same_way(client, google):
     assert start(client, talaffuz="xorazm").status_code == 422
     assert client.post("/api/check", json={"text": "Men ham keldim.", "engine": "gemini", "voice": "Kore", "talaffuz": "toshkent"}).json()["changes"] \
         == [{"from": "Men ham", "to": "Manam"}]
-    res = make(client, talaffuz="toshkent", text="Men ham keldim, do'stlar!\nBugun do'konda katta chegirma boshlandi.\nSizni kutamiz!")
-    assert res["request"]["talaffuz"] == "toshkent" and [x["text"] for x in res["lines"]][0] == "Men ham keldim, do'stlar!"      # subtitr - yozilganidek
+    res = make(client, talaffuz="toshkent", text="Men ham keldim, menga ayting!\nBugun do'konda katta chegirma boshlandi.\nSizni kutamiz!")
+    assert res["request"]["talaffuz"] == "toshkent" and [x["text"] for x in res["lines"]][0] == "Men ham keldim, menga ayting!"      # subtitr - yozilganidek
     calls = len(google.bodies)
     again = wait(client, start(client, **{**res["request"], "base": res["id"], "redo": [res["lines"][0]["key"]]}).json()["id"])["result"]
     assert again["fresh"] == 1 and len(google.bodies) == calls + 1

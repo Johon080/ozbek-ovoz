@@ -139,3 +139,9 @@ def test_google_is_not_told_to_sound_like_an_advert_and_skips_the_plus_of_a_phon
     assert gemini._style(None, "@qizaloq") == "" and "mocking" in gemini._style(None, "@yovuz") and gemini._style("xursand", "@yovuz") != gemini._style(None, "@yovuz")
     line = "plyus to'qqiz yuz to'qson sakkiz to'qson bir yuz yigirma uch raqamiga"
     assert PHONE_PLUS.sub("", line).startswith("to'qqiz") and PHONE_PLUS.sub("", "plyus besh daraja") == "plyus besh daraja"
+
+
+def test_pauses_vary_but_stay_the_same_for_the_same_line():
+    from app.tts.render import UNEVEN, vary
+    got = [vary(f"Gap {i}.") for i in range(40)]
+    assert got == [vary(f"Gap {i}.") for i in range(40)] and UNEVEN[0] <= min(got) < max(got) <= UNEVEN[1] and max(got) - min(got) > 0.4

@@ -491,7 +491,7 @@ F1 = Voice("f1", "F1", "ayol", "tiniq, tabiiy, jonli", tone="o\u02bbrta", group=
 M1 = Voice("m1", "M1", "erkak", "bosiq, ishonchli", tone="o\u02bbrta", group="Haqiqiy ovozlar",
            tags=["yangilik", "taqdimot", "hikoya"], license="CC BY 4.0")
 SAIDA_VOICE = Voice("saida", "Saida", "ayol", "aniq va ravon, uslubi bitta", tone="o\u02bbrta", group="Haqiqiy ovozlar",
-                    tags=["kitob", "e\u02bclon", "avtojavob"], license="MIT", plain=True, model="Silero v5")
+                    tags=["kitob", "e\u02bclon", "avtojavob"], license="MIT", plain=True, model="Silero v5", hidden=True)
 
 
 REAL, ANNOUNCE, EFFECTS = "Haqiqiy ovozlar", "Diktor uslubida", "Effektlar"
@@ -503,7 +503,7 @@ def _effect(base: Voice, key: str, name: str, note: str, tone: str, pitch: float
     """F1 yoki M1 ga berilgan rol. Haqiqiy bola yoki keksa odam ovozi emas: ro'yxatda "effekt" deb yozilib turadi."""
     changed = bool(pitch or timbre or quaver)
     what = f"{note}, {base.name} ovoziga effekt" if changed else f"{note}, {base.name} ovozi"
-    return Voice(f"{base.id}-{key}", name, sex or base.gender, what, tone=tone, group=group, tags=tags.split(), real=not changed,
+    return Voice(f"{base.id}-{key}", name, sex or base.gender, what, tone=tone, group=group, tags=tags.split(), real=not changed, hidden=group == OLD,
                  base=base.id, pitch=pitch, timbre=timbre, pace=pace, quaver=quaver, habit=habit, age=age, license=base.license)
 
 
@@ -526,7 +526,7 @@ VOICES = [
     _effect(M1, "qahramon", "Bosh qahramon (yigit)", "jasur, dadil", "o\u02bbrta", 1.0, 0.5, "multfilm dialog video", DUB, "assistant-serious"),
     _effect(F1, "qahramon_qiz", "Bosh qahramon (qiz)", "mayin, dadil", "o\u02bbrta", 0.7, 0.5, "multfilm dialog video", DUB, "assistant-serious"),
     _effect(M1, "yovuz", "Yovuz odam", "kinoyali, sovuq", "yo\u02bbg\u02bbon", -2.5, -2.0, "multfilm dialog", DUB, "emotional-sceptical", 0.95),
-    _effect(F1, "jodugar", "Jodugar kampir", "ayyor, qaltiroq", "ingichka", 2.5, -0.5, "multfilm dialog", DUB, "emotional-sceptical", 0.97, 0.8),
+    _effect(F1, "jodugar", "Jodugar kampir", "ayyor, kinoyali", "ingichka", 2.5, -0.5, "multfilm dialog", DUB, "emotional-sceptical", 0.97),
     _effect(M1, "podshoh", "Podshoh", "salobatli", "yo\u02bbg\u02bbon", -2.0, -1.5, "multfilm hikoya dialog", DUB, "assistant_formal-serious", 0.93),
     _effect(M1, "dev", "Dev", "juda yo\u02bbg\u02bbon, ulkan", "yo\u02bbg\u02bbon", -4.5, -4.5, "multfilm dialog", DUB, "assistant_formal-serious", 0.9),
     _effect(F1, "quyoncha", "Kichkina jonivor", "chaqqon, ingichka", "ingichka", 4.8, 3.2, "multfilm", DUB, "assistant-cheerful", 1.0, sex="bola"),
@@ -592,7 +592,7 @@ class GapiringEngine(TTSEngine):
         return [self.store.status(k) | {"loaded": self.speaker.quality == k or extra.get(k) is not None} for k in offered()]
 
     def info(self) -> dict:
-        return super().info() | {"voices": sum(v.id != "saida" or "saida" in offered() for v in VOICES) + len(own_voices()), "trouble": self.trouble(), "models": self.models(), "version": VERSION, "default_model": usual(),
+        return super().info() | {"voices": sum(not v.hidden for v in VOICES) + len(own_voices()), "trouble": self.trouble(), "models": self.models(), "version": VERSION, "default_model": usual(),
                                  "source": f"https://huggingface.co/{REPO}"}
 
     def quality(self, name: str | None) -> str:

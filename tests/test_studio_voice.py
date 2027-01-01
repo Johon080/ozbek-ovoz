@@ -40,7 +40,7 @@ def test_dialog_is_found_and_cast_by_name():
     assert [sex[r.voice] for r in p.roles] == ["erkak", "ayol"]
     assert [u.text for u in p.units] == ["Salom!", "Voy, salom!", "Qalaysan?"]
     p = plan("Bobo: Ertak aytaymi?\nBola: Ha, bobojon!", "Kore")
-    assert [r.voice for r in p.roles] == ["@bobo", "@bola"]
+    assert [r.voice for r in p.roles] == ["Algieba", "@bola"]                          # yasama keksa ovoz o'rniga yetuk tabiiy ovoz
     # faqat bitta ismga ovoz tanlansa ham, ikkinchi ism o'qilmaydi va o'z ovozini oladi
     p = plan("Ali: Salom!\nMalika: Voy, salom!", speakers={"Ali": "Orus"})
     assert [(r.voice == "Orus", r.guessed) for r in p.roles] == [(True, False), (False, True)]
@@ -163,7 +163,7 @@ def test_two_plain_voices_share_a_request_but_characters_do_not():
     assert gemini.make_runs(p.units) == [[0, 1, 2]]
     speech = gemini.build_body(p.units, [0, 1, 2])["generationConfig"]["speechConfig"]
     assert [c["speaker"] for c in speech["multiSpeakerVoiceConfig"]["speakerVoiceConfigs"]] == ["A", "B"]
-    p = plan("Bobo: Salom!\nMalika: Salom!\nBobo: Xayr!")
+    p = plan("Dev: Salom!\nMalika: Salom!\nDev: Xayr!")
     assert gemini.make_runs(p.units) == [[0, 2], [1]]
 
 
@@ -243,7 +243,7 @@ def test_three_voices_are_put_back_in_order(studio):
     text = "Bobo: Birinchi gap mana shu.\nBola: Ikkinchisi esa bu.\nBobo: Uchinchi gapni eshiting.\nBuvi: Tamom, uxlang endi."
     r = run(render(text, "gemini", "Kore"))
     assert len(studio.bodies) == 3
-    assert [u.voice for u in r.plan.units] == ["@bobo", "@bola", "@bobo", "@buvi"]
+    assert [u.voice for u in r.plan.units] == ["Algieba", "@bola", "Algieba", "Gacrux"]
     assert all(a[1] <= b[0] for a, b in zip(r.spans, r.spans[1:]))
 
 
@@ -410,11 +410,11 @@ def test_finished_runs_survive_when_another_one_fails(studio, monkeypatch):
     assert sum(len(keys) for keys, _ in keep) == 45
 
 
-@pytest.mark.parametrize("line, silence", [("Bola: ...", 0.9), ("Bola: \u2026", 0.9), ("Bola: \U0001F600", 0.35), ("Bola: -", 0.35)])
+@pytest.mark.parametrize("line, silence", [("Bola: ...", 0.9), ("Bola: \u2026", 0.9), ("Bola: \U0001F600", 0.3), ("Bola: -", 0.3)])
 def test_dialog_line_without_words_costs_nothing(studio, line, silence):
     """So'zsiz navbat uchun Google'ga so'rov ketmaydi; uch nuqta esa jimlik bo'lib eshitiladi."""
     r = run(render(f"Bobo: Salom, qalaysan bolam?\n{line}\nBobo: Nega jimsan, ayt.", "gemini", "Kore"))
-    assert len(studio.bodies) == 1 and [u.voice for u in r.plan.units] == ["@bobo"] * 2
+    assert len(studio.bodies) == 1 and [u.voice for u in r.plan.units] == ["Algieba"] * 2
     assert r.spans[1][0] - r.spans[0][1] == pytest.approx(silence, abs=0.15)
 
 
@@ -720,14 +720,15 @@ def test_voices_are_described():
 def test_the_page_lists_voices_in_order_and_hides_the_broken_one():
     shown = [v for v in VOICES if not v.hidden]
     assert gemini.HIDDEN <= {v.id for v in VOICES} | set(gemini.MADE) and not gemini.HIDDEN & gemini.ANNOUNCERS
-    assert len(shown) >= 70 and all(gemini.GeminiEngine().owns(v) for v in gemini.HIDDEN)
+    assert len(shown) >= 64 and all(gemini.GeminiEngine().owns(v) for v in gemini.HIDDEN)
     groups = [v.group for v in shown]
     first, second = [[v.group for v in shown if bool(v.section) == side] for side in (False, True)]
-    assert list(dict.fromkeys(first)) == gemini.GROUPS and groups == first + second                       # guruhlar tartibda, diktorlar alohida
-    assert list(dict.fromkeys(second)) == ["Ayol diktorlar", "Erkak diktorlar", *gemini.GROUPS[2:]]
+    seen = [x for x in gemini.GROUPS if x != gemini.OLD]                 # yasama keksalar ro'yxatda yo'q
+    assert list(dict.fromkeys(first)) == seen and groups == first + second                       # guruhlar tartibda, diktorlar alohida
+    assert list(dict.fromkeys(second)) == ["Ayol diktorlar", "Erkak diktorlar", *seen[2:]]
     for side in (first, second):
         assert side == sorted(side, key=list(dict.fromkeys(side)).index) and all(side.count(x) >= 2 for x in side)
-    assert {"ogil", "qiz", "osmir", "yosh", "orta", "katta", "bobo", "buvi"} <= {v.age for v in shown}
+    assert {"ogil", "qiz", "osmir", "yosh", "orta", "katta"} <= {v.age for v in shown} and not {"bobo", "buvi"} & {v.age for v in shown}
     assert {v.id for v in shown if v.section == "diktor" and not v.id.startswith("@")} == gemini.ANNOUNCERS
     for name, voice in (("Bobo", "@bobo"), ("Otaxon", "@otaxon"), ("Quyon", "@quyoncha"), ("Podshoh", "@podshoh"), ("Dev", "@dev")):
         assert role(name) == voice and voice in gemini.CHARACTERS

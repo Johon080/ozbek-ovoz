@@ -118,13 +118,13 @@ def test_voices_are_found_in_the_keys(net):
     voice = next(v for v in got if v.id == "yangilik-erkak")
     assert voice.name == "Teleyangilik diktori (erkak)" and voice.section == "diktor" and voice.group == "Erkak diktorlar" and voice.real and voice.age == "orta"
     assert "tavsifdan yaratilgan" in voice.model                        # odam ovozi deb ko'rsatilmaydi
-    assert ENGINE.info()["announcers"] == 27 and ENGINE.info()["voices"] == sum(not v.hidden and not v.section for v in got)
+    assert ENGINE.info()["announcers"] == 23 and ENGINE.info()["voices"] == sum(not v.hidden and not v.section for v in got)
 
 
 def test_a_site_without_such_voices_is_unchanged(net):
     n = net({})
     got = run(listing())
-    assert len(got) == 73 and not names(got) and ENGINE.info()["announcers"] == 26
+    assert len(got) == 73 and not names(got) and ENGINE.info()["announcers"] == 22
     assert not (settings.DATA_DIR / "diktorlar.json").exists()
     run(listing())
     assert len(n.asked) == 3                                              # ro'yxat har safar emas, olti soatda bir so'raladi

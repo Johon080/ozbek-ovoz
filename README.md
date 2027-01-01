@@ -3,8 +3,8 @@
 Oʻzbek tilida gapiradigan ovoz studiyasi va telefon agenti. Bitta serverda:
 
 - **Ovoz studiyasi.** Matnni ravon oʻzbekcha ovozga aylantiradi. Avval ovoz tizimi, keyin uning ovozi va uslubi tanlanadi:
-  - **Gapiring** (kompyuterning oʻzida, bepul, cheksiz, internetsiz): F1 ayol va M1 erkak ovozi, 43 xil uslub va ohang; yoniga Saida ayol ovozi (Silero).
-  - **Google** (internet orqali, kunlik limiti bor): 30 ta ovoz va 43 ta rol (bolalar, yoshlar, keksalar, dublaj), yana 13 ta yaratilgan ovoz; sahifada **Google** va **Diktorlar** boʻlimlariga ajratilgan, 19 xil ohang (pichirlab, baqirib, kulib, yigʻlab ...), 10 xil tovush.
+  - **Gapiring** (kompyuterning oʻzida, bepul, cheksiz, internetsiz): F1 ayol va M1 erkak ovozi, 43 xil uslub va ohang; yana 20 ta rol (bolalar, yoshlar, dublaj).
+  - **Google** (internet orqali, kunlik limiti bor): 30 ta ovoz va 35 ta rol (bolalar, yoshlar, dublaj), yana 13 ta yaratilgan ovoz; sahifada **Google** va **Diktorlar** boʻlimlariga ajratilgan, 19 xil ohang (pichirlab, baqirib, kulib, yigʻlab ...), 10 xil tovush.
   - **Ikki xil talaffuz.** «Diktorcha»: yozilganidek, adabiy, aniq. «Toshkentcha»: jonli suhbatdagidek, «men ham» emas, «manam» deydi.
   - Ikkalasida: dialog va har bir qatorga alohida ovoz, uslub, tezlik; talaffuz lugʻati; aniq pauzalar; ovoz toni va tembr; fon tovushi, effekt va musiqa alohida trekda; kerakli soniyaga sigʻdirish; MP3, WAV, Telegram uchun OGG va SRT subtitr. Bitta gapni qayta oʻqitish mumkin, qolgani oʻzgarmaydi. Loyihalar saqlanadi va qayta ochiladi. Sahifa oʻzbek va rus tilida.
 - **Ovozni tinglab tekshirish.** Google audiolari foydalanuvchiga berilishidan oldin nutqni tanish modeliga eshittiriladi: soʻz tushib qolgan yoki buzilgan gap qayta oʻqitiladi.
@@ -107,7 +107,7 @@ Shaxsiy kompyuterda faqat Gapiring va Google koʻrinadi, boshqasi `ENABLED_ENGIN
 
 ## Tayyor namunalar
 
-Bosh sahifadagi 8 ta namuna (reklama, video, dialog, hikoya, multfilm, tabrik, yangilik, avtojavob), Google'ning 30 ta ovozi, 43 ta rol va 13 ta yaratilgan ovoz, Gapiringning 33 ta ovozi (2 tasi asl, 1 tasi Saida, qolgani shu ikki ovozga berilgan uslub va effekt), 19 ohang va 10 tovushning har birida tinglash tugmasi bor. Ular oldindan yozib qoʻyilgan (`static/namuna`), shuning uchun eshitish Google limitini sarflamaydi. Namunadan boshlash uchun kartani bosing: matn va ovoz tayyor qoʻyiladi, oʻzingiznikiga almashtirasiz.
+Bosh sahifadagi 8 ta namuna (reklama, video, dialog, hikoya, multfilm, tabrik, yangilik, avtojavob), Google'ning 30 ta ovozi, 35 ta rol va 13 ta yaratilgan ovoz, Gapiringning 28 ta ovozi (2 tasi asl, qolgani shu ikki ovozga berilgan uslub va effekt), 19 ohang va 10 tovushning har birida tinglash tugmasi bor. Ular oldindan yozib qoʻyilgan (`static/namuna`), shuning uchun eshitish Google limitini sarflamaydi. Namunadan boshlash uchun kartani bosing: matn va ovoz tayyor qoʻyiladi, oʻzingiznikiga almashtirasiz.
 
 ## Emotsiya teglari
 
@@ -141,12 +141,12 @@ Raqamlar, sanalar, summalar va telefon raqamlari avtomatik soʻz bilan oʻqiladi
 | Yozilgani | Diktorcha | Toshkentcha |
 |---|---|---|
 | Men ham keldim, menga ayting. | oʻzidek | Manam keldim, manga ayting. |
-| Doʻstlar sovgʻa olyapti. | oʻzidek | Doʻstla sovgʻa olvotti. |
+| Doʻstlar sovgʻa olyapti. | oʻzidek | Doʻstlar sovgʻa olvotti. |
 | Bizning narxlarimiz qanday? | oʻzidek | Bizni narxlarimiz qanaqa? |
 
 «Diktorcha» reklama, yangilik, taqdimot va eʼlonga mos: professional diktorlar matnni yozilganidek oʻqiydi. «Toshkentcha» bloger, doʻstona reklama va dialogga mos. Son, summa, sana va telefon raqamlari ikkalasida ham bir xil, oʻzgarmaydi. Nima qanday aytilishi «Qanday oʻqiladi» qatorida oldindan koʻrinadi; yoqmagan soʻzni oʻz lugʻatingizga yozasiz, lugʻat hamma qoidadan ustun.
 
-**Dialog.** Qatorlarni `Ism: gap` koʻrinishida yozing: sayt suhbat ekanini oʻzi taniydi va har bir ismga mos ovoz tanlaydi (Malikaga ayol, Aliga erkak, Boboga keksa ovoz). Ovozni almashtirish uchun ism ustiga bosing. Sozlamalarda oʻchirib qoʻyish ham mumkin.
+**Dialog.** Qatorlarni `Ism: gap` koʻrinishida yozing: sayt suhbat ekanini oʻzi taniydi va har bir ismga mos ovoz tanlaydi (Malikaga ayol, Aliga erkak, Boboga yetuk erkak ovozi). Ovozni almashtirish uchun ism ustiga bosing. Sozlamalarda oʻchirib qoʻyish ham mumkin.
 
 **Video uchun.** «Ovozlashtirish» dan keyin MP3 yoki WAV va SRT subtitrni yuklab oling. Fon musiqasini yuklasangiz, u ovoz ostiga qoʻshiladi va gapirilayotganda pasayadi. «Davomiylik» da kerakli soniyani yozsangiz, nutq shunga sigʻdiriladi. Ish serverda bajariladi: sahifani yopsangiz ham toʻxtamaydi.
 

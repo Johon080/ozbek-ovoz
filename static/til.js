@@ -24,7 +24,7 @@ const Til = (() => {
     /* ovoz boʻlimlari va guruhlari */
     "Diktorlar tanlandi": "Выбраны дикторы", "Google ovozlari": "Голоса Google", "Google orqali": "через Google", "Yoshlar": "Молодые", "Keksalar": "Пожилые", "Dublaj": "Дубляж",
     "Oʻrta yoshli ayollar": "Женщины средних лет", "Oʻrta yoshli erkaklar": "Мужчины средних лет", "Bolalar va oʻsmirlar": "Дети и подростки", "Otaxon va onaxonlar": "Бабушки и дедушки", "Dublaj va personajlar": "Дубляж и персонажи",
-    "Ayol diktorlar": "Женщины-дикторы", "Erkak diktorlar": "Мужчины-дикторы", "Qidirish: reklama, yangilik, ayol…": "Поиск: реклама, новости, женский…", "Qidirish: yumshoq, bobo, dublaj…": "Поиск: мягкий, дедушка, герой…",
+    "Ayol diktorlar": "Женщины-дикторы", "Erkak diktorlar": "Мужчины-дикторы", "Qidirish: reklama, yangilik, ayol…": "Поиск: реклама, новости, женский…", "Qidirish: yumshoq, yosh, dublaj…": "Поиск: мягкий, молодой, дубляж…",
     "Yosh yigit": "Молодой парень", "Yosh qiz": "Молодая девушка", "Otaxon": "Отец семейства", "Onaxon": "Матушка", "Bosh qahramon (yigit)": "Главный герой", "Bosh qahramon (qiz)": "Главная героиня", "Yovuz odam": "Злодей",
     "Jodugar kampir": "Ведьма", "Podshoh": "Царь", "Dev": "Великан", "Kichkina jonivor": "Маленький зверёк", "Ertakchi (erkak)": "Сказочник", "Ertakchi (ayol)": "Сказочница", "Kino treyleri": "Кинотрейлер",
     "7–9 yosh": "7–9 лет", "Bobo (diktor)": "Дедушка (диктор)", "Buvi (diktor)": "Бабушка (диктор)", "Dev dublaji": "Дубляж: великан", "Diktor uslubida": "В стиле диктора",
@@ -54,7 +54,7 @@ const Til = (() => {
     "Ikki odam suhbati, har kimga oʻz ovozi": "Разговор двоих, у каждого свой голос", "Ertak": "Сказка", "Bolalarga, shoshilmasdan": "Детям, не торопясь", "Yangiliklar": "Новости", "Yangilik": "Новости",
     "Diktor oʻqishi": "Читает диктор", "Rasmiy diktor oʻqishi": "Официальный дикторский тон", "Eslatma": "Напоминание", "Rasmiy, xotirjam ohang": "Официально и спокойно", "Avtojavob": "Автоответчик",
     "Kompaniya telefoni uchun": "Для телефона компании", "Audio kitob": "Аудиокнига", "Uzoq tinglashga qulay": "Удобно слушать долго", "Video": "Видео", "YouTube, Reels va TikTok uchun": "Для YouTube, Reels и TikTok",
-    "Hikoya": "История", "Ertak va audiokitob": "Сказка и аудиокнига", "Multfilm": "Мультфильм", "Bola va bobo gaplashadi": "Разговаривают мальчик и дедушка", "Tabrik": "Поздравление", "Tugʻilgan kun, bayram": "День рождения, праздник",
+    "Hikoya": "История", "Ertak va audiokitob": "Сказка и аудиокнига", "Multfilm": "Мультфильм", "Bola va dadasi gaplashadi": "Разговаривают ребёнок и папа", "Tabrik": "Поздравление", "Tugʻilgan kun, bayram": "День рождения, праздник",
     /* varaq osti */
     "Qatorlar": "По строкам", "Fayldan": "Из файла", "Saqlash": "Сохранить", "Tozalash": "Очистить", "Sozlamalar": "Настройки", "Qator qoʻshish": "Добавить строку",
     "Har bir qatorga alohida ovoz, uslub, tezlik va balandlik": "Свой голос, стиль, темп и громкость для каждой строки", "Matn, ovoz va sozlamalarni loyiha qilib saqlash": "Сохранить текст, голос и настройки как проект",
@@ -231,8 +231,8 @@ const Til = (() => {
     [/^Matn ([\d\s]+) belgi, koʻpi bilan ([\d\s]+) belgi boʻlsin\. .+$/, (m) => `В тексте ${chars(m[1])}, можно не больше ${m[2]}. Озвучьте его по частям.`],
     [/^Ovoz tayyor, (.+)$/, (m, t) => `Аудио готово, ${t(m[1])}`], [/^Server yangilandi\. (\d+) ta gap tayyor: .+$/, (m) => `Сервер обновился. Готово: ${phrases(m[1])}. Нажмите «Озвучить», чтобы продолжить с этого места.`],
     [/^Toʻxtatildi\. Tayyor boʻlgan (\d+) ta gap saqlandi\.$/, (m) => `Остановлено. Сохранено: ${phrases(m[1])}.`], [/^(.+) (\d+) ta gap tayyor, davom ettirsangiz qayta oʻqilmaydi\.$/, (m, t) => `${t(m[1])} Готово: ${phrases(m[2])}, при продолжении они не читаются заново.`],
-    [/^(\d+) ta ovoz: yoshlar, .+$/, (m) => `${m[1]} ${many(m[1], "голос", "голоса", "голосов")}: молодые, дети, пожилые, дубляж`],
-    [/^(\d+) ta ovoz: diktorlar, .+$/, (m) => `${m[1]} ${many(m[1], "голос", "голоса", "голосов")}: дикторы, дети, пожилые, дубляж`],
+    [/^(\d+) ta ovoz: yoshlar, .+$/, (m) => `${m[1]} ${many(m[1], "голос", "голоса", "голосов")}: молодые, дети, дубляж`],
+    [/^(\d+) ta ovoz: diktorlar, .+$/, (m) => `${m[1]} ${many(m[1], "голос", "голоса", "голосов")}: дикторы, дети, дубляж`],
     [/^(.+): bugungi limiti tugadi, yangisi soat (\S+) da ochiladi\. .+$/, (m, t) => `${t(m[1])}: дневной лимит закончился, новый откроется в ${m[2]}. Пока выберите другой голос.`],
     [/^«(.+)» ovozining bugungi limiti tugadi\. Yangi limit soat (\S+) da ochiladi\. .+$/, (m, t) => `Дневной лимит голоса «${t(m[1])}» закончился. Новый откроется в ${m[2]}. Пока выберите другой голос.`],
     [/^(.+ ochildi\.) (.+ hozir yoʻq, oʻrniga boshqasi qoʻyildi\.)$/, (m, t) => `${t(m[1])} ${t(m[2])}`],

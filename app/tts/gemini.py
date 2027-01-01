@@ -110,7 +110,7 @@ CHARACTERS: dict[str, Character] = {
     "@qahramon": Character("Bosh qahramon (yigit)", "erkak", "Fenrir", 0, 0, 1.0, 0, "jasur, kuchli", "multfilm dialog video", DUB),
     "@qahramon_qiz": Character("Bosh qahramon (qiz)", "ayol", "Despina", 0, 0, 1.0, 0, "mayin, dadil", "multfilm dialog video", DUB),
     "@yovuz": Character("Yovuz odam", "erkak", "Algenib", -1.0, -1.0, 1.0, 0, "kinoyali, sovuq", "multfilm dialog", DUB, "", "kinoya"),
-    "@jodugar": Character("Jodugar kampir", "ayol", "Gacrux", 3.0, 1.0, 1.0, 0.6, "ayyor, qaltiroq", "multfilm dialog", DUB, "", "kinoya"),
+    "@jodugar": Character("Jodugar kampir", "ayol", "Gacrux", 3.0, 1.0, 1.0, 0, "ayyor, kinoyali", "multfilm dialog", DUB, "", "kinoya"),
     "@podshoh": Character("Podshoh", "erkak", "Alnilam", -1.0, -1.0, 0.95, 0, "salobatli", "multfilm hikoya dialog", DUB),
     "@dev": Character("Dev", "erkak", "Iapetus", -4.0, -4.5, 0.85, 0, "juda yo\u02bbg\u02bbon, ulkan", "multfilm dialog", DUB),
     "@multfilm": Character("Multfilm qahramoni", "bola", "Puck", 4.5, 3.5, 1.0, 0, "quvnoq, ingichka", "multfilm video", DUB),
@@ -134,7 +134,7 @@ CHARACTERS: dict[str, Character] = {
     "@d_qahramon": Character("Qahramon dublaji (yigit)", "erkak", "Sadaltager", 0, 0, 1.0, 0, "ishonchli, dadil", "multfilm dialog video", DUB),
     "@d_qahramon_qiz": Character("Qahramon dublaji (qiz)", "ayol", "Autonoe", 0, 0, 1.0, 0, "ochiq, dadil", "multfilm dialog video", DUB),
     "@d_yovuz": Character("Yovuz dublaji", "erkak", "Schedar", -2.0, -1.5, 1.0, 0, "kinoyali, sovuq", "multfilm dialog", DUB, "", "kinoya"),
-    "@d_jodugar": Character("Jodugar dublaji", "ayol", "Erinome", 3.0, 0.5, 1.0, 0.6, "ayyor, qaltiroq", "multfilm dialog", DUB, "", "kinoya"),
+    "@d_jodugar": Character("Jodugar dublaji", "ayol", "Erinome", 3.0, 0.5, 1.0, 0, "ayyor, kinoyali", "multfilm dialog", DUB, "", "kinoya"),
     "@d_podshoh": Character("Podshoh dublaji", "erkak", "Charon", -2.0, -1.5, 0.95, 0, "salobatli", "multfilm hikoya dialog", DUB),
     "@d_dev": Character("Dev dublaji", "erkak", "Orus", -4.5, -4.5, 0.87, 0, "juda yo\u02bbg\u02bbon, ulkan", "multfilm dialog", DUB),
     "@d_quyoncha": Character("Jonivor dublaji", "bola", "Achernar", 6.0, 4.5, 1.05, 0, "chaqqon, ingichka", "multfilm", DUB),
@@ -142,9 +142,10 @@ CHARACTERS: dict[str, Character] = {
     "@d_ertakchi_ayol": Character("Ertak diktori (ayol)", "ayol", "Callirrhoe", 0, 0, 1.0, 0, "muloyim, ravon", "hikoya multfilm", DUB),
     "@d_treyler": Character("Treyler diktori", "erkak", "Orus", -2.0, -2.0, 1.0, 0, "yo\u02bbg\u02bbon, ta\u02bcsirli", "reklama video", DUB),
 }
-# Hamma ovoz ko'rinadi: qaysi biri qolishini sayt egasi eshitib tanlaydi. Yashirilgani - o'lchovda buzib o'qigani: u ham
-# ishlayveradi (saqlangan loyihalar va API buzilmaydi), faqat ro'yxatda turmaydi
-HIDDEN = {"tosh-katta-ayol"}
+# Yashirilgani ro'yxatda turmaydi, lekin ishlayveradi: saqlangan loyihalar va API buzilmaydi.
+# Keksalar: effekt bilan yasalgan keksa ovoz haqiqiyga o'xshamaydi (sayt egasi eshitib rad etdi, 2027-01-01).
+# "tosh-katta-ayol" - o'lchovda so'zni buzib o'qigani. Qolganini sayt egasi o'zi eshitib saralaydi
+HIDDEN = {c for c, x in CHARACTERS.items() if x.group == OLD} | {"tosh-katta-ayol"}
 # "Diktorlar" bo'limi: yaratilgan diktorlar yonida ravon, tiniq o'qiydigan Google ovozlari (ular istalgan kalit bilan, katta limitda ishlaydi)
 ANNOUNCERS = {"Charon", "Orus", "Alnilam", "Callirrhoe", "Erinome", "Achernar"}
 TALKERS = {"tosh-qiz", "tosh-yigit", "tosh-katta-ayol"}          # yaratilgan, lekin diktor emas: Google bo'limida
@@ -587,7 +588,7 @@ class GeminiEngine(TTSEngine):
         return bool(gemini_keys())
 
     def info(self) -> dict:
-        return super().info() | {"announcers": len(ANNOUNCERS) + sum(c.startswith("@d_") for c in CHARACTERS) + len(_made.keys() - TALKERS),
+        return super().info() | {"announcers": len(ANNOUNCERS) + sum(c.startswith("@d_") for c in CHARACTERS.keys() - HIDDEN) + len(_made.keys() - TALKERS - HIDDEN),
                                  "voices": len((PLAIN | {c for c in CHARACTERS if not c.startswith("@d_")} | (_made.keys() & TALKERS)) - HIDDEN - ANNOUNCERS)}
 
     async def warm(self) -> None:

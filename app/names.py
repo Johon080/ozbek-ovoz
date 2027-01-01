@@ -8,6 +8,8 @@ from .normalize import cyr_to_lat
 
 ROLES = {"bobo": "@bobo", "bobojon": "@bobo", "buva": "@bobo", "chol": "@bobo", "qariya": "@bobo", "otaxon": "@otaxon",
          "buvi": "@buvi", "buvijon": "@buvi", "momo": "@buvi", "kampir": "@buvi", "enaxon": "@onaxon", "onaxon": "@onaxon", "ena": "@buvi",
+         "dada": "Algieba", "dadajon": "Algieba", "ota": "Algieba", "otajon": "Algieba",
+         "ona": "Sulafat", "onajon": "Sulafat", "oyi": "Sulafat", "oyijon": "Sulafat",      # yetuk, iliq ovozlar
          "bola": "@bola", "bolakay": "@bola", "ogilcha": "@bola", "ogil": "@bola", "nabira": "@bola",
          "qizaloq": "@qizaloq", "qizcha": "@qizaloq", "ogirtoy": "@bola",
          "osmir": "@osmir_yigit", "oquvchi": "@osmir_yigit", "diktor": "Alnilam", "elon": "Alnilam",

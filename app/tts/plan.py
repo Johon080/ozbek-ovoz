@@ -15,6 +15,8 @@ from .base import TTSError, Unit, Voice, chunk_text, sentences
 SHORT, LONG = 26, 170        # bo'lak uzunligi: juda qisqa gap keyingisiga qo'shiladi
 SILENCE = 900                 # so'zsiz qoldirilgan navbat ("Bola: ..."), ms
 # Dialogda birinchi navbatda shu ovozlar beriladi: bir-biridan aniq farq qiladi
+# Bobo, buvi: effektsiz, yetuk ovozlar
+ELDERS = {"erkak": ("Algieba", "Charon", "m1"), "ayol": ("Gacrux", "Sulafat", "f1")}
 CAST = {"ayol": ["Leda", "Sulafat", "Callirrhoe", "Aoede", "Achernar", "Kore"],
         "erkak": ["Puck", "Charon", "Achird", "Orus", "Algieba", "Alnilam"]}
 
@@ -87,6 +89,8 @@ def cast(names: list[str], given: dict[str, str], default: str, voices: list[Voi
         part, sex = role(name), gender(name)
         if part and part not in known:                       # har tizimning o'z personaji bor: Google'da "@bobo", Gapiringda "m1-bobo"
             part = next((v.id for v in voices if v.base and v.id.endswith("-" + part.lstrip("@"))), part)
+        if part in known and known[part].hidden:             # ro'yxatdan olingan rol: o'rniga yoshi kattaroq tabiiy ovoz
+            part = next((x for x in ELDERS.get(sex or known[part].gender, ()) if x in known and x not in used), "")
         if part in known and part not in used:
             pick = part
         else:
@@ -94,9 +98,9 @@ def cast(names: list[str], given: dict[str, str], default: str, voices: list[Voi
                 mine = known[default].gender if default in known else ""
                 sex = {"ayol": "erkak", "erkak": "ayol"}.get(before, mine)
             order = ([default] if default in known and known[default].gender == sex else []) + CAST.get(sex, [])
-            free = [v for v in voices if v.here and not v.own_limit]           # kunlik limiti kichik ovozni faqat odamning o'zi tanlaydi
+            free = [v for v in voices if v.here and not v.own_limit and not v.hidden]           # kunlik limiti kichik ovozni faqat odamning o'zi tanlaydi
             own = [v.id for v in free if v.gender == sex and v.real and not v.base and not v.id.startswith("@")]
-            order += own + [v.id for v in sorted(voices, key=lambda v: v.age != "yosh") if v.gender == sex and v.base] + [v.id for v in free if v.real]
+            order += own + [v.id for v in sorted(voices, key=lambda v: v.age != "yosh") if v.gender == sex and v.base and not v.hidden] + [v.id for v in free if v.real]
             pick = next((v for v in order if v in known and v not in used), own[0] if own else default)
         used.add(pick)
         out.append(Role(name, pick))

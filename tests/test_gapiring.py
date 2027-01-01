@@ -84,15 +84,15 @@ def test_effects_are_labelled_as_effects():
 
 
 def test_every_section_has_its_own_people():
-    """Uchala bo'limda ham bolalar, yoshlar, keksalar va dublaj ovozlari bor; dialogda har tizim o'zinikini oladi."""
+    """Uchala bo'limda ham bolalar, yoshlar va dublaj ovozlari bor, yasama keksalar yo'q; dialogda har tizim o'zinikini oladi."""
     google = asyncio.run(get_engine("gemini").voices())
     for mine in (asyncio.run(ENGINE.voices()), [v for v in google if not v.section], [v for v in google if v.section]):
         mine = [v for v in mine if not v.hidden]
-        assert {"ogil", "qiz", "osmir", "yosh", "katta", "bobo", "buvi"} <= {v.age for v in mine}
-        for group in (g.YOUNG, g.KIDS, g.OLD, g.DUB):
+        assert {"ogil", "qiz", "osmir", "yosh"} <= {v.age for v in mine} and not {"bobo", "buvi"} & {v.age for v in mine}
+        for group in (g.YOUNG, g.KIDS, g.DUB):
             assert len({v.name for v in mine if v.group == group}) >= 2, group
     plan = _plan("Bobo: Kel, bolam.\nBuvi: Choy tayyor.\nDev: Kim u?", style=None)
-    assert [(u.voice, u.emotion) for u in plan.units] == [("m1-bobo", "emotional-elderly"), ("f1-buvi", "emotional-elderly"), ("m1-dev", "assistant_formal-serious")]
+    assert [(u.voice, u.emotion) for u in plan.units] == [("m1", "assistant-warm"), ("f1", "assistant-warm"), ("m1-dev", "assistant_formal-serious")]
     assert _plan("[ovoz: m1-bobo] [xursand] Zo'r!").units[0].emotion == "assistant-cheerful"          # tanlangan uslub ustun
 
 
@@ -208,7 +208,7 @@ def test_saida_needs_its_own_model(local, monkeypatch):
     two = "Malika: Salom, qalaysan?\nLola: Yaxshi, rahmat!"
     assert [r.voice for r in _plan(two).roles] == ["f1", "f1-qiz18"]                          # modeli yo'q ovoz o'zi tanlanmaydi
     monkeypatch.setattr(ENGINE.store, "folder", lambda q: "shu yerda")
-    assert [r.voice for r in _plan(two).roles] == ["f1", "saida"]
+    assert [r.voice for r in _plan(two).roles] == ["f1", "f1-qiz18"]                          # ro'yxatdan olingan ovoz ham o'zi tanlanmaydi
 
 
 # ====================================================================== o'qish

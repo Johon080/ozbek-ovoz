@@ -19,10 +19,10 @@ Malika: [mehribon] Unda bugun choyga kel, maza qilib gaplashamiz.` },
 [sokin] Har tong u bogʻiga chiqib, daraxtlari bilan gaplashar ekan.
 [qorqib] Bir kuni yarim tunda eshik taqillabdi...
 [pichirlab] «Kim u?» deb soʻrabdi chol.` },
-  { key: "multfilm", name: "Multfilm", about: "Bola va bobo gaplashadi", voice: "", text: `Bola: Bobojon, qarang, qorbobo yasadim!
-Bobo: Voy, barakalla! [yengil kulgi] Burni sabzidanmi?
+  { key: "multfilm", name: "Multfilm", about: "Bola va dadasi gaplashadi", voice: "", text: `Bola: Dadajon, qarang, qorbobo yasadim!
+Dada: Voy, barakalla! [yengil kulgi] Burni sabzidanmi?
 Bola: Yoʻq... burnini quyon yeb qoʻydi.
-Bobo: Mayli, bolam, oshxonada yana sabzi bor.` },
+Dada: Mayli, bolam, oshxonada yana sabzi bor.` },
   { key: "tabrik", name: "Tabrik", about: "Tugʻilgan kun, bayram", voice: "Sulafat", text: `[mehribon] Aziz ustozim! Bugungi qutlugʻ kuningiz muborak boʻlsin.
 [xursand] Sizga mustahkam sogʻlik, uzoq umr va oilaviy baxt tilayman!
 [kulib] Shogirdlaringiz sizni juda yaxshi koʻradi.` },
@@ -580,7 +580,7 @@ function badge(v) {
 }
 function drawVoices() {
   const now = S.role ? roleVoice(S.role) : S.set.voice, sys = STATUS ? system() : {};
-  $("#find-voice").placeholder = local() ? "Qidirish: tiniq, bosiq, multfilm…" : S.section ? "Qidirish: reklama, yangilik, ayol…" : "Qidirish: yumshoq, bobo, dublaj…";
+  $("#find-voice").placeholder = local() ? "Qidirish: tiniq, bosiq, multfilm…" : S.section ? "Qidirish: reklama, yangilik, ayol…" : "Qidirish: yumshoq, yosh, dublaj…";
   const shown = CHIPS.map((c, i) => ({ name: c[0], i, n: listed().filter(c[1]).length })).filter((c) => c.i < 2 || c.n);
   $("#filters").innerHTML = shown.map(({ name, i }) => `<button type="button" data-chip="${i}" aria-pressed="${i === S.chip}">${name}</button>`).join("")
     + (local() ? "" : `<button type="button" class="hop" data-hop>${S.section ? "Google ovozlari" : "Diktorlar"}</button>`);
@@ -1502,10 +1502,10 @@ function setupMine() {
 
 /* ====================================================================== ovoz boʻlimi: Gapiring, Google yoki Diktorlar */
 function places() {
-  return STATUS.engines.flatMap((e) => (e.local ? [{ key: e.name, e, name: e.label, what: `${e.voices} ta ovoz: yoshlar, bolalar, keksalar, dublaj`, how: !e.available ? "hali oʻrnatilmagan" : STATUS.personal ? "bepul, cheksiz, shu kompyuterda" : "bepul, saytning oʻz serverida" }]
+  return STATUS.engines.flatMap((e) => (e.local ? [{ key: e.name, e, name: e.label, what: `${e.voices} ta ovoz: yoshlar, bolalar, dublaj`, how: !e.available ? "hali oʻrnatilmagan" : STATUS.personal ? "bepul, cheksiz, shu kompyuterda" : "bepul, saytning oʻz serverida" }]
     : !e.announcers ? [{ key: e.name, e, name: e.label, what: "internet orqali", how: e.available ? "" : "kalit kiritilmagan" }]
-    : [{ key: e.name, e, name: "Google", what: `${e.voices} ta ovoz: yoshlar, bolalar, keksalar, dublaj`, how: e.available ? "internet orqali, kunlik limiti bor" : "kalit kiritilmagan" },
-      { key: DIKTOR, e, name: "Diktorlar", what: `${e.announcers} ta ovoz: diktorlar, bolalar, keksalar, dublaj`, how: e.available ? "Google orqali, kunlik limiti bor" : "kalit kiritilmagan" }]));
+    : [{ key: e.name, e, name: "Google", what: `${e.voices} ta ovoz: yoshlar, bolalar, dublaj`, how: e.available ? "internet orqali, kunlik limiti bor" : "kalit kiritilmagan" },
+      { key: DIKTOR, e, name: "Diktorlar", what: `${e.announcers} ta ovoz: diktorlar, bolalar, dublaj`, how: e.available ? "Google orqali, kunlik limiti bor" : "kalit kiritilmagan" }]));
 }
 function drawSystems() {
   const box = $("#systems"), list = places();

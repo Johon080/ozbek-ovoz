@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import zlib
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -40,6 +41,16 @@ LINE, TURN = 0.04, 0.3                                 # yangi qatorga qo'shilad
 COMMA, INNER = 0.2, 0.12                               # gap ichida: tinish belgisida va belgisiz joyda ("ikki", "o'ttiz"dagi undosh ham 0,12 gacha jim)
 DIGITS = 0.32                                          # telefon raqami, summa: guruhlar orasi yozib olishga yetsin
 _FREE = re.compile(r"[<\[]|\.{3}|\u2026")              # kulgi, nafas yoki uch nuqta: bu yerda jimlik ataylab
+
+
+# Odam har gapdan keyin bir xil to'xtamaydi (252 parcha YouTube yangiliklari va Toshkent podkasti, 2027-01-01). Bo'g'inlarni kuchaytirish va
+# "xona foni" qo'shish ham sinaldi: ovozni xiralashtirdi (MOS 3,40 -> 3,32), odamga yaqinlashtirmadi - olinmadi
+UNEVEN = (0.8, 1.5)
+
+
+def vary(text: str) -> float:
+    """Shu gapdan keyingi pauza odatdagidan necha barobar: gapga bog'liq, qayta yig'ilganda o'zgarmaydi."""
+    return UNEVEN[0] + (UNEVEN[1] - UNEVEN[0]) * (zlib.crc32(text.encode()) % 1000) / 999
 
 
 def roomy(unit: Unit) -> bool:
@@ -231,7 +242,7 @@ def _hush(tail: np.ndarray) -> np.ndarray:
 def assemble(units: list[Unit], clips: list[Clip], lead: int = 0, polish: bool = False) -> Track:
     """Gaplarni ketma-ket ulaydi: aniq so'ralgan pauza millisekundigacha, qolganlari tabiiy, lekin cho'zilmagan.
 
-    polish - bo'g'iq ovoz tiniqlashtiriladi (clear.py)."""
+    polish - bo'g'iq ovoz tiniqlashtiriladi (clear.py) va pauzalar har xil bo'ladi."""
     fix = clear.curves(units, clips) if polish else {}
     groups: list[list[int]] = []
     for i, c in enumerate(clips):
@@ -279,6 +290,8 @@ def assemble(units: list[Unit], clips: list[Clip], lead: int = 0, polish: bool =
             same = bool(clip.breath) and clips[groups[n + 1][0]].breath == clip.breath
             floor = 0.0 if same else 0.2 if turn or after.line != last.line else 0.08
             most = between(last, after, len(body) / RATE)
+            if polish and not roomy(last) and not roomy(after):
+                most *= vary(last.text)                       # odam har gapdan keyin bir xil to'xtamaydi
             gap = min(max(natural, floor), most)
             if natural > gap and not roomy(last):
                 tail = _hush(tail)

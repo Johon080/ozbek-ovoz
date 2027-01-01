@@ -2,18 +2,16 @@
 
 Yozuv bitta, aytilishi ikki xil:
   "diktor"   - adabiy: so'zlar yozilganicha qoladi, yangilik o'qiydigan professional diktor kabi;
-  "toshkent" - Toshkentdagi jonli suhbat: "men ham" - "manam", "do'stlar" - "do'stla", "kerak emas" - "keremas".
+  "toshkent" - Toshkentdagi jonli suhbat: "men ham" - "manam", "kelyapti" - "kelvotti", "kerak emas" - "keremas".
 
 "toshkent" qoidalari taxmin emas. Toshkentdagi jonli suhbatlar yozuvida (240 parcha, ikki soat) har bir so'z
-yozilganidek aytilganmi yoki qisqarib, harfma-harf sanab chiqilgan. Bu yerda faqat ko'pchilik hollarda qisqarib
-aytiladiganlari bor (qavsda nechtadan nechtasi):
-  men - man (49/50), meni - mani (29/29), menga - manga (13/13), sen - san (8/8), -lar - -la (119/138),
-  -larni, -larga - -lani, -laga (40/62), X ham - Xyam, Xam (40/41), X emas - Xmas (17/21), kerak - kere (38/57),
-  -ngiz - -iz (40/40), -sangiz - -sez, -sayiz (12/12), -ning - -ni (25/25), -yapti - -votti (15/15),
-  -ayotgan - -votgan (9/12), -aydi - -iydi (11/11), -maydi - -miydi (22/23), olib kel - opkel (15/15),
-  bo'lib - bo'p (8/11), katta - kotta (10/10), bo'lar edi - bo'lardi (3/4).
-Yozilganicha aytiladiganlari ham o'sha yerda ko'ringan va tegilmaydi: bir, hamma, chunki, juda, agar, bo'ladi, deb,
-boshqa, masalan, sizga, sizni, -ib, -adigan.
+yozilganidek aytilganmi yoki qisqarib, harfma-harf sanab chiqilgan (qavsda nechtadan nechtasi). Olinganlari:
+  men - man (49/50), meni - mani (29/29), menga - manga (13/13), sen - san (8/8), X ham - Xyam, Xam (40/41),
+  X emas - Xmas (17/21), kerak - kere (38/57), -ning - -ni (25/25), -yapti - -votti (15/15), -ayotgan - -votgan (9/12),
+  olib kel - opkel (15/15), katta - kotta (10/10), bo'lar edi - bo'lardi (3/4).
+Odam suhbatda -lar, -ngiz, -aydi, bo'lib, yozib yuborni ham qisqartiradi (-la, -iz, -iydi, bo'p, yozvor), lekin ovozlar
+bularni yutib yuboradi: "ochiqmisizla", "ismizni aytvoring" tushunarsiz chiqdi. Shuning uchun ular to'liq aytiladi:
+jonli, lekin sheva emas (sayt egasining talabi va o'lchov, 2027-01-01).
 
 So'z faqat o'zagi tanish bo'lsa o'zgaradi. Notanish so'z yozilganicha qoladi: adabiy o'qilgan so'z har doim to'g'ri, noto'g'ri
 qisqartirilgani ("tomoqda" - "tovotti", "qamoqda" - "qavotti") esa boshqa so'zga aylanadi. Son, pul, sana, telefon va
@@ -45,10 +43,10 @@ _BOGLOVCHI = frozenset("va lekin ammo biroq yoki agar chunki ham esa hamda".spli
 _OLMOSH = {"men": "man", "meni": "mani", "mening": "mani", "menga": "manga", "menda": "manda", "mendan": "mandan",
            "menimcha": "manimcha", "menmi": "manmi", "menman": "manman", "meniki": "maniki",
            "sen": "san", "seni": "sani", "sening": "sani", "senga": "sanga", "senda": "sanda", "sendan": "sandan",
-           "senmi": "sanmi", "seningcha": "saningcha", "seniki": "saniki", "senlar": "sanla", "senlarga": "sanlaga",
-           "senlarni": "sanlani", "senlarning": "sanlani", "senlarda": "sanlada", "senlardan": "sanladan",
-           "uning": "uni", "ularning": "ulani",
-           "kerak": "kere", "kerakmi": "keremi", "kerakku": "kereku", "bo'lib": "bo'p"}
+           "senmi": "sanmi", "seningcha": "saningcha", "seniki": "saniki", "senlar": "sanlar", "senlarga": "sanlarga",
+           "senlarni": "sanlarni", "senlarning": "sanlarni", "senlarda": "sanlarda", "senlardan": "sanlardan",
+           "uning": "uni", "ularning": "ularni",
+           "kerak": "kere", "kerakmi": "keremi", "kerakku": "kereku"}
 _BUNDAY = {"bund": "bunaqa", "shund": "shunaqa", "qand": "qanaqa", "und": "unaqa", "o'shand": "o'shanaqa"}
 
 # "qanday qilib", "qanday ishlaydi" ham ko'pincha "qanaqa" (132/187), lekin "qanday desam" (18/22), "qanday tanishgansiz" (14/14) shunday qoladi
@@ -96,10 +94,6 @@ _LAR_EMAS = re.compile(r"""
     angu|ay|cellu|cha|charaq|emak|chor|col|dol|ekzemp|es|formu|granu|insu|kapil|kol|kut|miyov|modu|moleku|musku|oku|perpendiku|pil|po|
     polya|popu|por|poy|qut|regu|sa|saq|seku|sellu|si|simi|singu|siy|ska|skaly|so|so'|tabu|tan|tash|temp|termu|ti|ting|toza|tu|tuyu|
     scho|u'n|ush|ux|ve|vovul|xoh|ya|yig'|yo'|yu|(?:bi|tri)po|[ck]aterpil|(?:mono|bi)?noku|.*stel|[st]?sirku|.*vasku""", re.X)
-_NG_EMAS = re.compile(r"(?:.*(?:dengiz|chingiz|tengiz)|changiz|(?:mehr|far|zarr|nur|xur|mohr|gulr)angiz)")
-# "-ma" bilan tugaydigan otlar; boshqasi buyruq: "olmangiz", "isitmangiz"
-_MA_OT = re.compile(r"""(?:.*no|am|ham|ni|fir|.*for|nor|sum|sxe|te|progra?m|rekla|kelish|tarji|qo'llan|uyush|siste|dra|pija|gam|
-    do'l|xur|kli|para|buyurt|quril|chegir|sozla|yo'llan|ishlan|birlash|dimla|bo'lin|qatla)ma""", re.X)
 # "-ing" - "sizning"niki emas, "-in" bilan tugaydigan otning o'ziniki: "logining", "o'yining" (lekin "kitobining" - "kitobini")
 _IN_OT = re.compile(r"""(?:
     adm|adrenal|album|am|apels|arsl|aspir|benz|bikk?|bitko|bo'g'|bo'y|ch|chem?p|delf|dizel|dolf|domen|dor?ch|ek|erk|folb|
@@ -123,13 +117,9 @@ yara""".split())
 _IN_EMAS = frozenset("""
 art b bukil chek chidam cho'm d ek h iltimos j ker keyi kiy ko'r m og'r olt o't ovut qiy quy sev sig' sil silk sur t taq
 tir tiy top tort ur xot yaq yashir yech yop yupan yut yuv z""".split())
-# "-la" bilan tugaydigan otlar: "mahallangiz" - "mahallayiz"; "tinglangiz" esa buyruq
-_LA_OT = re.compile(r"(?:mahal|kal|vil|g'al|til|mol|jum|ham|shu'|pil)la")
 # "-moq" bilan tugaydigan otlar: "tomoqda", "barmoqda" - "yozmoqda" emas
 _MOQ_OT = re.compile(r"""(?:besh|bosh|jimjiloq|shirin|oq|qora)?
     (?:bar|tar|to|qa|qar|(?:muz)?qay|chaq|il|so'q|ir|to'q|ah|quy|ya|may|tu|qu|sirt|chim|tuy|cho'q)""", re.X)
-# "kamay-di", "jilmay-di" - inkor emas
-_AY_EMAS = frozenset("amma bujma displa g'ilma g'ujma hamma jilma kama nima pla qula tinma xayma".split())
 
 # ------------------------------------------------------------- qo'shilib ketadigan so'zlar
 _OLIB = {"kel": "opkel", "ket": "opket", "bor": "obor", "chiqaz": "opchiqaz", "chiq": "opchiq", "qo'y": "opqo'y",
@@ -147,10 +137,6 @@ _OLIB_EMAS = re.compile(r"kelish(?:uv|ik|il)|chiqindi|boril|qolgani(?:ni|ga)?$|t
 # "olib bor kuchi bilan", "olib kir mashinaga", "olib qo'y sotib", "olib tush paytida", "olib chiqish eshigi": ikkinchi so'z ot
 _OLIB_OT = {"bor": "kuch|gap|bisot|imkon", "kir": "yuv|mosh|mash|poroshok|sovun|kiyim", "qo'y": "sot|so'y|boq",
             "tush": "payt|vaqt|mahal|ko'r", "chiqish": "eshi|yo'l|joy|qism|tomon", "kirish": "eshi|yo'l|joy|qism|tomon"}
-# "bo'lib" faqat "bo'lmoq"dan "bo'p" bo'ladi. "12 oyga bo'lib to'lang", "teng bo'lib" (qismlarga), "gapini bo'lib" hech qachon qisqarmaydi
-_BOLIB_KEYIN = re.compile(r"to'l[ao]|sot|beril|bo'lib$|ye(?!t)|tarqat|tashla|o'qit|o'rgan")
-_BOLIB_OLDIN = re.compile(r"(?!ega$|birga$|.*aqaga$).*(?:ga|kka|qqa)|teng|"
-                          r"(?!(?:u|bu|shu|o'zi|qo'sh|jin|ay|xoti|keli|dushma|kapita|.*[^e]o)ni$).{2,}ni")      # "nonni", lekin "chempioni"
 _SEN_NOM = frozenset("pol jermen loran lui etyen tropez deni moris daryosi".split())              # "Sen Pol" - klub, "san Pol" emas
 _KATTA = re.compile(r"katta(?:|lar.*|roq.*|si.*|m|miz.*|ng|ngiz.*|ga|ni|da|dan|ning|dagi|kon.*|gina.*|cha.*|lik.*|lig.*|lash.*|mi|ku|dir)")
 _YUKLAMA = frozenset("ku chi da a ya yu u mi ham am yam oq yoq ov e de".split())
@@ -204,34 +190,6 @@ def _lar(w: str) -> str | None:
     return asos + "la" + ("ni" if qosh == "ning" else qosh)
 
 
-def _ngiz(w: str) -> str | None:
-    m = re.fullmatch(r"([a-z']+?)([aiu])ngiz(ni|ga|da|dan|ning|mi|chi|ku|cha|dek|day|lar|)", w)
-    if not m or _NG_EMAS.match(w):
-        return None
-    asos, unli, qosh = m[1], m[2], {"ning": "ni", "lar": "la"}.get(m[3], m[3])
-    if len(asos) < 2 or not qosh and _buyruq(asos, unli):
-        return None
-    if unli == "i":
-        return asos + "iz" + qosh
-    if unli == "u":
-        return asos + "uyiz" + qosh
-    # "borsangiz" - "borsez", lekin "narsangiz" - "narsayiz"
-    shart = asos.endswith("s") and (_undosh(asos[:-1]) or _unli(asos[:-1]) or re.search(r"(?:ma|ver|vor|[^aeiou']ol)s$", asos))
-    return asos + ("ez" if shart else "ayiz") + qosh
-
-
-def _buyruq(asos: str, unli: str) -> bool:
-    """"keling-iz", "yashang-iz", "olmang-iz" - hurmat bilan buyurish: "sizning..." degan "-ngiz"dek qisqarmaydi."""
-    if unli == "i":
-        if asos + "i" in _I_OZAK or asos in ("gaplash", "shosh", "ishlat", "boshlat"):
-            return True
-        return asos not in _FEL_OT and _undosh(asos) and not asos.endswith(("sh", "lat"))     # "kelishingiz kerak" - harakat nomi, "holatingiz" - ot
-    fel = asos + "a"
-    if unli != "a" or fel in _NING_OT or _LA_OT.fullmatch(fel):
-        return False
-    return not _MA_OT.fullmatch(fel) if asos.endswith("m") else _unli(fel)
-
-
 def _ning(w: str) -> str | None:
     if not w.endswith("ning") or w in _NING_EMAS or len(w) < 6 or _IN_OT.fullmatch(w[:-3]):
         return None
@@ -255,31 +213,18 @@ def _yapti(w: str) -> str | None:
     if fel == "moqda" and _MOQ_OT.fullmatch(asos):
         return None
     if asos.endswith("ma") and len(asos) > 3 and not _unli(asos):      # "ishlamayapti": inkor shu holicha aytiladi
-        return asos + "yap" + {"": "ti", "lar": "tila", "tilar": "tila", "sizlar": "sizla"}.get(shaxs, shaxs) + qosh
+        return asos + "yap" + {"": "ti", "lar": "tilar"}.get(shaxs, shaxs) + qosh
     if asos.endswith("a"):
         asos = _ozak(asos) or asos                                     # "kelayapti" deb ham yozishadi: "kelvotti"
-    yangi = {"ti": "tti", "": "tti", "man": "mman", "siz": "siz", "san": "ssan", "miz": "miz", "tilar": "tila",
-             "lar": "tila", "sizlar": "sizla"}[shaxs]
+    yangi = {"ti": "tti", "": "tti", "man": "mman", "siz": "siz", "san": "ssan", "miz": "miz", "tilar": "tilar",
+             "lar": "tilar", "sizlar": "sizlar"}[shaxs]
     return asos + "vo" + yangi + qosh
 
 
 def _ayotgan(w: str) -> str | None:
     m = re.fullmatch(r"([a-z']+?)yotgan([a-z]*)", w)
     asos = m and _ozak(m[1])
-    return asos + "vot" + (_ngiz("gan" + m[2]) or "gan" + _qoldiq(m[2])) if asos else None
-
-
-def _qoldiq(q: str) -> str:
-    """Sifatdoshdan keyingi qo'shimcha: "-larni" - "-lani", "-ning" - "-ni"."""
-    m = re.fullmatch(r"(|ing|dir?)lar(ni|ga|da|dan|ning|)", q)
-    return m[1] + "la" + ("ni" if m[2] == "ning" else m[2]) if m else "ni" if q == "ning" else q
-
-
-def _aydi(w: str) -> str | None:
-    m = re.fullmatch(r"([a-z']{2,}a)y(di|man|miz|siz|san|dilar|sizlar)(mi|ku|)", w)
-    if not m or not (_unli(m[1]) or m[1].endswith("ma") and len(m[1]) > 3) or m[1] in _AY_EMAS:
-        return None
-    return m[1][:-1] + "iy" + m[2].replace("lar", "la") + m[3]
+    return asos + "votgan" + re.sub(r"ning$", "ni", m[2]) if asos else None
 
 
 def _bitta(w: str) -> str | None:
@@ -290,8 +235,8 @@ def _bitta(w: str) -> str | None:
         return _OLMOSH[w]
     m = re.fullmatch(r"(bund|shund|qand|und|o'shand)ay(mi|lar|larni|larga|)", w)
     if m:
-        return _BUNDAY[m[1]] + m[2].replace("lar", "la")
-    yangi = _yapti(w) or _ayotgan(w) or _lar(w) or _ngiz(w) or _aydi(w) or _ning(w)
+        return _BUNDAY[m[1]] + m[2]
+    yangi = _yapti(w) or _ayotgan(w) or _ning(w)
     return "kotta" + (yangi or w)[5:] if _KATTA.fullmatch(w) else yangi
 
 
@@ -301,15 +246,14 @@ def _qosh(a: str, b: str, a2: str) -> str | None:
         return None
     if b == "ham":
         return a2 + ("yam" if a2[-1] in "aeiou" or a2.endswith("'") and a2[-2:] == "o'" else "am") if a not in ("kerak", "kere") else None
-    toliq = a2 + "r" if a.endswith("lar") and a2.endswith("la") else a2       # unli oldida to'liq: "odamlarmas", "ishlardi"
     m = re.fullmatch(r"emas(mi|ku|man|siz|san|miz|)", b)
     if m:                                                                                    # "bu tush emas" - "tushmas" (yiqilmas) emas
-        return ("kere" if a == "kerak" else toliq) + "mas" + m[1] if a not in _FEL_OT and a not in ("och", "yot") else None
+        return ("kere" if a == "kerak" else a2) + "mas" + m[1] if a not in _FEL_OT and a not in ("och", "yot") else None
     m = re.fullmatch(r"ed(i|im|ik|ing|ingiz|ilar|imi)", b)
     if m:
-        oxir = "d" + {"ingiz": "iz", "ilar": "ila"}.get(m[1], m[1])
+        oxir = "d" + m[1]
         if a.endswith("lar"):
-            return toliq + oxir
+            return a2 + oxir
         if a.endswith("moqda"):                                                              # "kelmoqda edi" - "kelvotgandi"
             return a2.removesuffix("tti") + "tgan" + oxir if a2.endswith("votti") else None
         if re.search(r"(?:gan|kan|qan|moqchi)$", a) or re.search(r"[^aeiou']?mas$", a) or a.endswith("ar") and _lar(a) is None:
@@ -322,12 +266,6 @@ def _qosh(a: str, b: str, a2: str) -> str | None:
         return None
     if a == "sotib" and b.startswith("ol") and not _OLIB_EMAS.match(b) and _TUSLANGAN.fullmatch(_MAJHUL.sub(r"\1", b[2:], count=1)):
         return "sotv" + (_bitta(b) or b)
-    if b.startswith("yubor") and a.endswith("b") and a not in ("atab", "adashib", "qaytib"):    # "sizga atab yubordim", "pulni adashib yuboribman"
-        yangi = "vor" + (_bitta(b) or b)[5:]
-        if _unli(a[:-1]):                                                                    # "tashlab yubordi", "o'qib yuboring"
-            return a[:-1] + yangi
-        if a.endswith("ib") and _undosh(a[:-2]):                                             # "yozib", lekin "Habib yubordi" emas
-            return a[:-2] + yangi
     return None
 
 
@@ -363,11 +301,6 @@ def _bolaklar(text: str, ozgarmas: frozenset[str]) -> list[tuple[int, int, str]]
         """Yozilishi qoidadagi so'zdek, ma'nosi boshqa: "Sen-Jermen", "For Men", "ikkiga bo'lib", "bolalar ekan"."""
         w, oldin = sozlar[k][3], sozlar[k - 1][3] if yonma_yon(k - 1) else ""
         keyin = sozlar[k + 1][3] if yonma_yon(k) else ""
-        if w == "bo'lib" and (_BOLIB_OLDIN.fullmatch(oldin) or _BOLIB_KEYIN.match(keyin)
-                              or keyin.startswith("ber") and (not oldin or oldin in _SON)):
-            return True
-        if w.endswith("lar") and (keyin.startswith(("ekan", "emish")) or tire(k) and sozlar[min(k + 1, n - 1)][3].endswith("mas")):
-            return True
         if w in ("men", "sen"):
             return (tire(k) or oldin == "for" or w == "sen" and keyin in _SEN_NOM
                     or ism(k) and yonma_yon(k - 1) and sozlar[k - 1][2][:1].isupper())
@@ -391,7 +324,7 @@ def _bolaklar(text: str, ozgarmas: frozenset[str]) -> list[tuple[int, int, str]]
             alohida = (b == "ham" and _ham_ham(text, sozlar, i + 1)
                        or w in ("olib", "sotib") and (ism(i + 1) or oldin in _OLIB_OLDIN
                                                     or b in _OLIB_OT and yonma_yon(i + 1) and re.match(_OLIB_OT[b], sozlar[i + 2][3]))
-                       or b.startswith(("yubor", "ed")) and ism(i))                 # "Habib yubordi", "ismi Olmas edi"
+                       or b.startswith("ed") and ism(i))                 # "ismi Olmas edi"
             juft = None if alohida else _qosh(w, b, yangi or w)
             if juft:
                 # "boshlagan edim ham" bo'lmaydi, lekin "olib kelgan edim" bor: uchinchi so'z ham qo'shilishi mumkin
