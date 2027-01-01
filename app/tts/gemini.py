@@ -31,6 +31,7 @@ from ..cutter import cut, weight
 from ..emotions import EMOTIONS, EVENTS, Segment
 from ..manners import preset_list
 from .base import EMPTY, RATE, AudioChunk, Clip, SynthOptions, TTSEngine, TTSError, Unit, Voice, _all, half, http
+from .breath import PHONE_PLUS
 
 log = logging.getLogger("ozbek-ovoz.gemini")
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -128,6 +129,12 @@ PACE = {"pichirlab": 1.15, "gamgin": 1.25, "sokin": 1.3, "yiglab": 1.3, "hikoya"
 # Bu ohanglar tezlikni va'da qiladi: gap oddiy o'qishdan necha barobar uzun chiqishi kerak. Model bajarmasa, audio
 # shu chegaraga keltiriladi (zaxira model "tez"ni 1.2 barobar SEKIN o'qigan, asosiysi "sekin"ni 2.3 barobar cho'zgan).
 TEMPO = {"tez": (0.5, 0.74), "sekin": (1.3, 1.7)}
+# Ko'rsatma berilsa, Google so'zni cho'zib, teatrday o'qiydi: bir xil reklama "reklama" ko'rsatmasi bilan 15-18 soniya, ko'rsatmasiz
+# 12-14 soniya chiqdi (8 ovoz, 2027-01-01). Diktorlar soniyasiga 14 harf aytadi, ya'ni 1,0 atrofida. Shundan sust o'qilgani
+# DRAG gacha tezlatiladi, ko'pi bilan HASTE marta: ovoz tabiiy qolsin. Ataylab sekin uslublar (sokin, gamgin ...) bunga kirmaydi
+DRAG = {"": 1.12, "reklama": 1.08, "xursand": 1.12, "hayajon": 1.08, "mehribon": 1.15, "jiddiy": 1.15, "hikoya": 1.25}
+HASTE = 1.2
+PLAIN_READ = {"reklama"}                             # bu ohangda ko'rsatma yuborilmaydi: matnning o'zi yetadi
 
 # ====================================================================== kalitlar va limitlar
 _key_index: dict[str, int] = {}                      # model -> navbatdagi kalit: so'rovlar teng taqsimlanadi, hech birining limiti erta tugamaydi
@@ -382,7 +389,7 @@ def _style(emotion: str | None, voice: str) -> str:
     """Google uchun ko'rsatma: personaj fe'li + ohang. Oddiy ovoz va oddiy ohangda ko'rsatma berilmaydi: talaffuz uchun ham
     ("diktordek o'qi", "toshkentchasiga gapir") berilmaydi - sinovda pauza ko'paydi, so'zlar noaniqroq chiqdi."""
     manner = CHARACTERS[voice][3] if voice in CHARACTERS else ""
-    mood = EMOTIONS.get(emotion or "", {}).get("style", "")
+    mood = "" if emotion in PLAIN_READ else EMOTIONS.get(emotion or "", {}).get("style", "")
     return ", ".join(p for p in (manner, mood) if p)
 
 
@@ -564,6 +571,7 @@ class GeminiEngine(TTSEngine):
 
     # ------------------------------------------------------------------ studiya
     async def speak(self, units: list[Unit], on_done=None, check: bool = True) -> list[Clip]:
+        units = [replace(u, text=PHONE_PLUS.sub("", u.text)) for u in units]         # "plyus"ni Google ham buzadi ("ply yuz")
         clips: list[Clip | None] = [None] * len(units)
         gate = asyncio.Semaphore(3)
 
@@ -677,6 +685,7 @@ class GeminiEngine(TTSEngine):
             return []
         if voice in MADE:                                          # qo'ng'iroqda ro'yxat ochilmaydi: diktor shu yerda qidiriladi
             await find_made()
+        units = [replace(u, text=PHONE_PLUS.sub("", u.text)) for u in units]
         body = build_body(units, list(range(len(units))))
         letters = len(listen.letters(" ".join(u.text for u in units)))
         for _ in range(2):
@@ -728,18 +737,26 @@ def _clips(x: np.ndarray, run: list[Unit], spans, trust: list[float], words, rep
     return clips
 
 
+def _paused(text: str) -> bool:
+    """Son, telefon raqami, kulgi yoki uch nuqta: bu yerda sekinlik o'rinli, yozib olishga yoki kulishga ulgurilsin."""
+    return bool(re.search(r"\d|[<\[]|\.{3}|\u2026", text)) or listen.counting(text) > 0
+
+
 async def _tempo(clips: list[Clip], run: list[Unit]) -> list[Clip]:
-    """"Tez" haqiqatan tez, "sekin" haqiqatan sekin chiqsin (TEMPO): farq katta bo'lsa, ohangni buzmay tezlatadi."""
+    """"Tez" haqiqatan tez, "sekin" haqiqatan sekin chiqsin (TEMPO), cho'zilgani diktor sur'atiga kelsin (DRAG): ohangni buzmay tezlatadi."""
     out = list(clips)
     for n, (clip, unit) in enumerate(zip(clips, run)):
         low, high = TEMPO.get(unit.emotion or "", (0.0, 0.0))
+        most = 1.4
+        if not high and unit.voice not in CHARACTERS and not _paused(unit.text):
+            high, most = DRAG.get(unit.emotion or "", 0.0), HASTE
         if not high or clip.joined or clip.speech < 0.3:
             continue
         more = next((k for k in range(n + 1, len(clips)) if not clips[k].joined), len(clips))
         if any(u.emotion != unit.emotion for u in run[n:more]):    # boshqa ohang bilan qo'shilib ketgan
             continue
         ratio = clip.speech / (0.118 * sum(weight(u.text) for u in run[n:more]))
-        speed = min(max(ratio / min(max(ratio, low), high), 0.75), 1.4)
+        speed = min(max(ratio / min(max(ratio, low), high), 0.75), most)
         if abs(speed - 1) < 0.04:
             continue
         pcm = await resample(clip.pcm, RATE, RATE, speed)

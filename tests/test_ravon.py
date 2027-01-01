@@ -109,3 +109,33 @@ def test_each_voice_in_a_dialog_gets_its_own_fix():
     found = clear.curves(units, clips)
     loud = lambda v: float(found[v][round(5600 * clear.SIZE / RATE)]) if v in found else 1.0  # noqa: E731
     assert loud("Kore") > 1.6 > 1.2 > loud("Puck")
+
+
+def test_dragged_google_reading_is_brought_to_an_announcers_pace():
+    """Cho'zib o'qilgan gap tezlashadi, me'yordagisi va sonlisi o'zgarmaydi, ko'pi bilan 1,2 marta."""
+    import asyncio
+
+    from app.cutter import weight
+    from app.tts import gemini
+    from app.tts.base import RATE, Clip, Unit
+    text = "Unda bizning do'konga keling, chiroyli sovg'alar sizni kutmoqda."
+    amount = "Qarzingiz bir million ikki yuz ellik ming so'm."
+
+    def paced(text, ratio, emotion=None, voice="Puck"):
+        speech = ratio * 0.118 * weight(text)
+        x = (3000 * np.sin(np.arange(int(speech * RATE)) * 0.05)).astype(np.int16)
+        unit = Unit([], text, text, voice, emotion)
+        return asyncio.run(gemini._tempo([Clip(x, speech)], [unit]))[0].speech / speech
+    assert abs(paced(text, 1.0) - 1) < 0.01 and abs(paced(amount, 1.6) - 1) < 0.01
+    assert abs(paced(text, 1.25, "reklama") - 1.08 / 1.25) < 0.02
+    assert abs(paced(text, 1.9) - 1 / 1.2) < 0.02
+    assert abs(paced(text, 1.5, "sokin") - 1) < 0.01 and abs(paced(text, 1.5, None, "@bobo") - 1) < 0.01
+
+
+def test_google_is_not_told_to_sound_like_an_advert_and_skips_the_plus_of_a_phone_number():
+    from app.tts import gemini
+    from app.tts.breath import PHONE_PLUS
+    assert gemini._style("reklama", "Puck") == "" and gemini._style("xursand", "Puck")
+    assert "announcer" in gemini._style("reklama", "@reklama_erkak")
+    line = "plyus to'qqiz yuz to'qson sakkiz to'qson bir yuz yigirma uch raqamiga"
+    assert PHONE_PLUS.sub("", line).startswith("to'qqiz") and PHONE_PLUS.sub("", "plyus besh daraja") == "plyus besh daraja"
